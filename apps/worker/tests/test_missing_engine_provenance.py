@@ -268,8 +268,12 @@ def test_partnership_annual_tags_state() -> None:
 def test_partnership_monthly_tags_state() -> None:
     out = PartnershipEngine().run(_partnership_monthly())
     _assert_partnership_prov(out)
-    # The monthly IRR trace lists the full monthly flow stream it solved over.
-    assert len(out.provenance["gp.irr"].inputs) == len(out.gp_cash_flows)
+    # The monthly IRR trace lists the full monthly flow stream it solved over
+    # (FON-66: ``gp_cash_flows`` is the hold-year roll-up on both paths; the
+    # stream the XIRR ran on is ``gp_cash_flows_monthly``).
+    assert out.period == "monthly"
+    assert len(out.provenance["gp.irr"].inputs) == len(out.gp_cash_flows_monthly)
+    assert len(out.gp_cash_flows) == (len(out.gp_cash_flows_monthly) - 1 + 11) // 12
 
 
 # ────────────────────────────── Sensitivity ──────────────────────────────
