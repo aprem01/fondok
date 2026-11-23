@@ -24,6 +24,7 @@ import EngineRunHistory from './EngineRunHistory';
 import WhatJustHappened from './WhatJustHappened';
 import { IntroCard } from '@/components/help/IntroCard';
 import { fmtCurrency, fmtPct, cn } from '@/lib/format';
+import { partnershipIrrTimingNote, type WaterfallPeriod } from '@/lib/partnershipTiming';
 import {
   allocationPreviewRows,
   promoteTierHurdleCell,
@@ -518,6 +519,10 @@ export default function PartnershipTab() {
   const totalDistributableFlat = getEngineField<number>(outputs, 'partnership', 'total_distributable');
   const reconcilesFlag = getEngineField<boolean>(outputs, 'partnership', 'reconciles');
   const catchUpAmount = getEngineField<number>(outputs, 'partnership', 'catch_up_amount');
+  // FON-66 — which calendar the waterfall ran on. Drives the one timing
+  // sentence under the IRR cards; absent on an older run → no sentence.
+  const waterfallPeriod = getEngineField<WaterfallPeriod>(outputs, 'partnership', 'period');
+  const irrTimingNote = partnershipIrrTimingNote(waterfallPeriod);
 
   // FON-67 (D3) — additional equity. A deficit period (negative project cash)
   // is funded by a dated PRO-RATA GP/LP capital call (by ownership split) that
@@ -946,6 +951,14 @@ export default function PartnershipTab() {
                     ]}
                   />
                 </div>
+                {irrTimingNote && (
+                  <div
+                    data-testid="partnership-irr-timing-footnote"
+                    style={{ fontSize: 11, color: palette.textMuted, lineHeight: 1.5, marginTop: 10 }}
+                  >
+                    {irrTimingNote}
+                  </div>
+                )}
               </SectionCard>
 
               {/* Waterfall Allocation Preview — the dollar waterfall */}
@@ -1064,7 +1077,7 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={`Annual · close through disposition in year ${has(holdYears) ? holdYears : '—'}`}
+                note={`By hold year · close through disposition in year ${has(holdYears) ? holdYears : '—'}`}
               >
                 <PartnerCashFlows
                   gpEquity={gpEquity}
