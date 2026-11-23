@@ -1456,6 +1456,62 @@ async def test_returns_input_forwards_the_monthly_balances_and_the_refi_balance(
     assert with_refi.loan_balance_at_exit == 50_000_000.0
 
 
+@pytest.mark.asyncio
+async def test_partnership_input_runs_monthly_whenever_returns_publishes_monthly_flows() -> None:
+    """FON-66 (Sam) — the partner IRRs run on the SAME monthly cash flows as
+    the deal IRR: the partnership input is ``period="monthly"`` whenever the
+    Returns engine published ``levered_monthly`` (the Kimpton seed has plain
+    whole-year timing, so this is no longer gated on sub-annual timing). The
+    ``waterfall_period`` override still forces annual, and annual is the
+    fallback when no monthly series exists."""
+    from app.database import get_session_factory
+    from app.services.engine_runner import (
+        ENGINE_REGISTRY,
+        _build_input_for,
+        _load_engine_inputs,
+    )
+
+    factory = get_session_factory()
+    async with factory() as session:
+        base = await _load_engine_inputs(
+            session, KIMPTON_FIXTURE_DEAL_ID, tenant_id=str(uuid4()),
+            assumptions=kimpton_seed(),
+        )
+    accumulated: dict = {}
+    for name in ("revenue", "fb", "expense", "capital", "debt", "returns"):
+        accumulated[name] = ENGINE_REGISTRY[name]().run(
+            _build_input_for(name, KIMPTON_FIXTURE_DEAL_ID, base, accumulated)
+        )
+    returns_out = accumulated["returns"]
+    assert len(returns_out.levered_monthly) == 61  # close + 60 months
+
+    inp = _build_input_for("partnership", KIMPTON_FIXTURE_DEAL_ID, base, accumulated)
+    assert inp.period == "monthly"
+    assert inp.cash_flows_monthly == list(returns_out.levered_monthly)
+    assert inp.cash_flows == list(returns_out.cash_flows[1:])  # the annual series rides along
+    out = ENGINE_REGISTRY["partnership"]().run(inp)
+    assert out.period == "monthly"
+    # The partner IRRs now bracket the deal IRR on the same timing — the
+    # Year N schedule keeps five hold-year buckets, the monthly stream is the
+    # 61-month series the IRRs were solved on.
+    assert len(out.gp_cash_flows) == 5 and len(out.gp_cash_flows_monthly) == 61
+    assert abs(out.lp.irr - returns_out.levered_irr) < 0.005
+    assert abs(out.gp.irr - returns_out.levered_irr) < 0.005
+
+    # The override forces the legacy annual timing.
+    forced = _build_input_for(
+        "partnership", KIMPTON_FIXTURE_DEAL_ID, {**base, "waterfall_period": "annual"}, accumulated
+    )
+    assert forced.period == "annual"
+    assert ENGINE_REGISTRY["partnership"]().run(forced).period == "annual"
+
+    # No monthly series → annual is the fallback.
+    accumulated["returns"] = returns_out.model_copy(update={"levered_monthly": []})
+    fallback = _build_input_for("partnership", KIMPTON_FIXTURE_DEAL_ID, base, accumulated)
+    assert fallback.period == "annual"
+    assert fallback.cash_flows_monthly == []
+
+
 def test_construction_end_month_reads_the_stated_window_only() -> None:
     from app.engines.timeline import RENOVATION_START_OFFSET_MONTHS
     from app.services.engine_runner import _construction_end_month
