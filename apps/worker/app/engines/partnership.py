@@ -11,6 +11,14 @@ Implements an annual European-style waterfall:
 Annual cash flows are walked year-by-year so cumulative LP IRR controls
 which tier the residual lands in.
 
+FON-66: the same walk runs on the MONTHLY levered series when the Returns
+engine publishes one (``period="monthly"``), so the partner IRRs are XIRRs on
+the same month-end dates as the deal IRR and an LP can reconcile the two. The
+preferred return then accrues actual/365 between cash-flow dates (a whole year
+of accrual equals ``unreturned × pref`` exactly, the annual definition) and the
+output carries the same rows (ROC, pref, catch-up, promote tiers) plus the
+hold-year roll-up of the partner flows so the Year N schedule keeps its shape.
+
 FON-67 (D3): a deficit period on EITHER path is funded by a dated pro-rata
 capital call (by ownership split) — a negative partner cash flow that adds to
 unreturned capital (the pref accrues on it). The output reports the partner
@@ -143,8 +151,20 @@ class TierAllocation(BaseModel):
 class PartnershipOutputExt(PartnershipOutput):
     model_config = ConfigDict(extra="forbid")
 
+    # FON-66 — which calendar the waterfall ran on. ``monthly`` whenever the
+    # Returns engine published its levered monthly series (partner IRRs then
+    # share the deal IRR's timing); ``annual`` is the fallback (year-end flows,
+    # annual IRR) and the two can differ by timing — the tabs footnote it.
+    period: Literal["annual", "monthly"] = "annual"
+    # Partner flows by HOLD YEAR (index 0 = Year 1; the close draw excluded) on
+    # both paths — the Year N schedule and the cash-flow statement read these.
+    # On a monthly run they are the hold-year roll-up of ``*_monthly``.
     gp_cash_flows: list[float] = Field(default_factory=list)
     lp_cash_flows: list[float] = Field(default_factory=list)
+    # The monthly partner streams (index 0 = close) the monthly IRRs are solved
+    # on; empty on an annual run.
+    gp_cash_flows_monthly: list[float] = Field(default_factory=list)
+    lp_cash_flows_monthly: list[float] = Field(default_factory=list)
     promote_amount: Annotated[float, Field(ge=0)] = 0.0
     # FON-72 — per-tier DOLLAR allocation ("Allocation of Projected Proceeds")
     # so the tab renders the dollar waterfall without re-deriving it, plus a
@@ -384,240 +404,91 @@ def _monthly_period_days(close_iso: str | None, n: int) -> list[float]:
     return days
 
 
+def _monthly_pref_accrual_rates(
+    pref_rate: float,
+    period_days: list[float],
+    flows: list[float],
+    calls: list[float],
+) -> list[float]:
+    """Per-month preferred-return accrual rate on unreturned capital (FON-66).
+
+    The annual path accrues ``unreturned × pref_rate`` once a year and never
+    compounds accrued-but-unpaid pref. The monthly path keeps that definition
+    on a monthly calendar: between cash-flow dates the pref accrues on an
+    actual/365 basis, ``U × ((1 + pref)^(days/365) − 1)``, compounding within
+    the stretch so that twelve months of accrual on constant capital equals
+    ``U × pref`` exactly. The compounding base resets at every period that
+    carries a cash flow (draw, distribution or capital call) and at every
+    twelve-month anniversary of the close, so unpaid pref never compounds
+    across years — the annual convention. Index 0 (the close) accrues nothing.
+    """
+    n = len(period_days)
+    rates = [0.0] * n
+    cum = 0.0
+    for k in range(1, n):
+        new_cum = cum + period_days[k] / 365.0
+        rates[k] = (1.0 + pref_rate) ** new_cum - (1.0 + pref_rate) ** cum
+        cum = new_cum
+        call = calls[k] if k < len(calls) else 0.0
+        if flows[k] != 0.0 or call > 1e-9 or k % 12 == 0:
+            cum = 0.0
+    return rates
+
+
+def _rollup_by_year(stream: list[float]) -> list[float]:
+    """Hold-year buckets of a monthly partner stream (index 0 = close, excluded):
+    months 1–12 → Year 1, 13–24 → Year 2, … (a trailing partial year is its own
+    bucket). This is what the Year N schedule and the cash-flow statement read
+    on a monthly run, so they keep the annual path's shape."""
+    out: list[float] = []
+    for m in range(1, len(stream)):
+        y = (m - 1) // 12
+        if y >= len(out):
+            out.append(0.0)
+        out[y] += stream[m]
+    return out
+
+
 class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
-    """Distribute annual cash through a tiered preferred-return waterfall."""
+    """Distribute cash through a tiered preferred-return waterfall.
+
+    One walk serves both periods (FON-66): the annual path runs it over the
+    yearly series (period 0 = the close equity), the monthly path over the
+    levered monthly series (period 0 = the close draw) with actual/365 pref
+    accrual and date-based XIRRs. Every tier — return of capital, preferred
+    return, GP catch-up, the IRR-hurdle promote bands — is the same code, so
+    the two paths reproduce each other exactly wherever the timing is the same.
+    """
 
     name = "partnership"
 
-    def _run_monthly(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
-        """Institutional monthly IRR-hurdle waterfall.
+    def _walk(
+        self,
+        payload: PartnershipInputExt,
+        *,
+        flows: list[float],
+        calls: list[float],
+        accrual: list[float],
+        lp_irr_to_date,
+    ) -> dict:
+        """Walk ``flows`` (period 0 included) through the waterfall.
 
-        Walks the levered monthly cash-flow series (month 0 = close): negative
-        months are equity draws funded pro-rata (LP/GP %), positive months are
-        distributions split tier-by-tier. Each tier tracks the LP capital
-        account compounded at that tier's hurdle rate; the LP has cleared a
-        hurdle when its balance is paid down to zero, at which point the split
-        steps to the next tier. Mirrors a standard PE promote waterfall (and
-        the Kimpton source model's monthly Waterfall tab).
+        ``accrual[k]`` is the preferred-return rate accrued on unreturned
+        capital at the start of period ``k``; ``lp_irr_to_date(stream)`` is the
+        cumulative LP IRR over a partner stream that starts at period 0.
         """
         gp_pct = payload.gp_equity_pct
         lp_pct = payload.lp_equity_pct
-        tiers = sorted(payload.waterfall, key=lambda t: t.hurdle_rate)
-        n = len(tiers)
-        lp_bal = [0.0] * n  # LP capital compounded at each tier's hurdle
 
-        gp_cf: list[float] = []
-        lp_cf: list[float] = []
-        gp_contrib_total = 0.0
-        lp_contrib_total = 0.0
-        # FON-67 (D3) — draws AFTER the close (month 0) are additional
-        # contributions; the month-0 draw is the initial equity.
-        gp_additional = 0.0
-        lp_additional = 0.0
-        promote_total = 0.0
-        # FON-72 — dollar waterfall by hurdle band (monthly path folds return of
-        # capital + preferred into the lowest hurdle's LP balance, so tiers are
-        # reported per hurdle band rather than as separate ROC/Pref rows).
-        mono_alloc: dict[str, list[float]] = {}  # tier label → [gp, lp]
-
-        # Actual/365 day counts between the real month-end cash-flow dates.
-        period_days = _monthly_period_days(payload.close_date, len(payload.cash_flows_monthly))
-
-        gp_dist_total = 0.0
-        lp_dist_total = 0.0
-        calls_m = payload.capital_calls_monthly
-        for idx, cf in enumerate(payload.cash_flows_monthly):
-            # Accrue the preferred return on an actual/365 fractional-year basis:
-            # Begin*(1+hurdle)^(days/365) - Begin, matching an institutional model.
-            frac = period_days[idx] / 365.0
-            if frac > 0:
-                for i, t in enumerate(tiers):
-                    lp_bal[i] *= (1.0 + t.hurdle_rate) ** frac
-
-            # A gross capital call (the refinance equity contribution): a
-            # pro-rata contribution in full; the period's operating cash (the
-            # flow with the call added back) then runs on its own.
-            call = calls_m[idx] if idx < len(calls_m) else 0.0
-            gp_call = lp_call = 0.0
-            if call > 1e-9:
-                lp_call = call * lp_pct
-                gp_call = call * gp_pct
-                for i in range(n):
-                    lp_bal[i] += lp_call
-                lp_contrib_total += lp_call
-                gp_contrib_total += gp_call
-                if idx > 0:
-                    gp_additional += gp_call
-                    lp_additional += lp_call
-                cf = cf + call
-
-            gp_take = 0.0
-            lp_take = 0.0
-            if cf < -1e-9:
-                # Equity draw funded pro-rata; adds to every hurdle balance.
-                draw = -cf
-                lp_c = draw * lp_pct
-                gp_c = draw * gp_pct
-                for i in range(n):
-                    lp_bal[i] += lp_c
-                gp_cf.append(-gp_c - gp_call)
-                lp_cf.append(-lp_c - lp_call)
-                lp_contrib_total += lp_c
-                gp_contrib_total += gp_c
-                if idx > 0:
-                    gp_additional += gp_c
-                    lp_additional += lp_c
-                continue
-
-            remaining = cf
-            for i, t in enumerate(tiers):
-                if remaining <= 1e-9:
-                    break
-                if lp_bal[i] <= 1e-9:
-                    continue  # LP already cleared this hurdle
-                lp_split = t.lp_split
-                # Cash needed at this tier so the LP's share zeroes its balance.
-                dist_to_clear = lp_bal[i] / lp_split if lp_split > 1e-9 else remaining
-                dist = min(remaining, dist_to_clear)
-                lp_share = dist * lp_split
-                gp_share = dist * t.gp_split
-                promote_total += max(0.0, gp_share - dist * gp_pct)
-                lp_take += lp_share
-                gp_take += gp_share
-                for j in range(n):
-                    lp_bal[j] -= lp_share  # distribution counts toward every hurdle
-                remaining -= dist
-                _slot = mono_alloc.setdefault(t.label, [0.0, 0.0])
-                _slot[0] += gp_share
-                _slot[1] += lp_share
-            if remaining > 1e-9:  # residual → top tier
-                top = tiers[-1]
-                ls = remaining * top.lp_split
-                gs = remaining * top.gp_split
-                promote_total += max(0.0, gs - remaining * gp_pct)
-                lp_take += ls
-                gp_take += gs
-                for j in range(n):
-                    lp_bal[j] -= ls
-                _slot = mono_alloc.setdefault(top.label, [0.0, 0.0])
-                _slot[0] += gs
-                _slot[1] += ls
-            gp_cf.append(gp_take - gp_call if gp_call else gp_take)
-            lp_cf.append(lp_take - lp_call if lp_call else lp_take)
-            gp_dist_total += gp_take
-            lp_dist_total += lp_take
-
-        # Annualized IRRs via XIRR over the actual/365 elapsed time at each
-        # month-end — the cumulative day count from `period_days`, matching the
-        # source model's date-based XIRR (a nominal m/12 grid drifts ~0.5 pt on
-        # the more-levered GP leg). Falls back to nominal 365/12-day periods
-        # when no close date is set, which reduces exactly to m/12.
-        _cum = 0.0
-        times = []
-        for m in range(len(gp_cf)):
-            _cum += period_days[m] if m < len(period_days) else 365.0 / 12.0
-            times.append(_cum / 365.0)
-        gp_irr = xirr(times, gp_cf)
-        lp_irr = xirr(times, lp_cf)
-
-        # Distributions are what the waterfall paid out (a call is a
-        # contribution, never a negative distribution). Without calls this is
-        # exactly Σ positive partner flows, as before.
-        gp_dist = gp_dist_total
-        lp_dist = lp_dist_total
-        gp_em = gp_dist / gp_contrib_total if gp_contrib_total else 0.0
-        lp_em = lp_dist / lp_contrib_total if lp_contrib_total else 0.0
-
-        # FON-72 — dollar waterfall (by hurdle band), in ascending hurdle order.
-        tier_allocations: list[TierAllocation] = []
-        for t in tiers:
-            slot = mono_alloc.get(t.label)
-            if slot and (slot[0] or slot[1]):
-                tier_allocations.append(
-                    TierAllocation(
-                        label=t.label,
-                        kind="promote",
-                        gp_amount=slot[0],
-                        lp_amount=slot[1],
-                        total_amount=slot[0] + slot[1],
-                    )
-                )
-        total_distributed = gp_dist + lp_dist
-        reconciles = _reconciles(tier_allocations, total_distributed)
-
-        gp_return = PartnerReturn(
-            partner="GP",
-            contributed_equity=gp_contrib_total,
-            distributions=gp_dist,
-            irr=gp_irr,
-            equity_multiple=gp_em,
-        )
-        lp_return = PartnerReturn(
-            partner="LP",
-            contributed_equity=lp_contrib_total,
-            distributions=lp_dist,
-            irr=lp_irr,
-            equity_multiple=lp_em,
-        )
-        prov = _partnership_provenance(
-            gp=gp_return,
-            lp=lp_return,
-            gp_irr_flows=gp_cf,
-            lp_irr_flows=lp_cf,
-            promote=promote_total,
-            tier_allocations=tier_allocations,
-            total_distributed=total_distributed,
-            contributed_formula="contributed_equity = Σ pro-rata monthly equity draws",
-            contributed_inputs_gp=[
-                ValueInput(
-                    name="gp_equity_pct",
-                    value=gp_pct,
-                    assumption_key="gp_equity_pct",
-                )
-            ],
-            contributed_inputs_lp=[
-                ValueInput(
-                    name="lp_equity_pct",
-                    value=lp_pct,
-                    assumption_key="lp_equity_pct",
-                )
-            ],
-            period_label="month",
-            gp_additional=gp_additional,
-            lp_additional=lp_additional,
-            total_contributions=gp_contrib_total + lp_contrib_total,
-        )
-
-        return PartnershipOutputExt(
-            deal_id=payload.deal_id,
-            gp=gp_return,
-            lp=lp_return,
-            promote_earned=promote_total,
-            gp_cash_flows=gp_cf,
-            lp_cash_flows=lp_cf,
-            promote_amount=promote_total,
-            tier_allocations=tier_allocations,
-            total_distributable=total_distributed,
-            reconciles=reconciles,
-            catch_up_amount=0.0,
-            gp_additional_contributions=gp_additional,
-            lp_additional_contributions=lp_additional,
-            total_contributions=gp_contrib_total + lp_contrib_total,
-            provenance=apply_states(prov),
-        )
-
-    def run(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
-        if payload.period == "monthly" and payload.cash_flows_monthly:
-            return self._run_monthly(payload)
-        gp_eq = payload.total_equity * payload.gp_equity_pct
-        lp_eq = payload.total_equity * payload.lp_equity_pct
-
-        gp_unreturned = gp_eq
-        lp_unreturned = lp_eq
+        gp_unreturned = 0.0
+        lp_unreturned = 0.0
         gp_pref_accrued = 0.0
         lp_pref_accrued = 0.0
         promote_total = 0.0
-        # FON-67 (D3) — additional equity funded through deficit years.
+        # The period-0 draw is the initial equity; later draws (deficit periods
+        # and gross capital calls) are additional contributions (FON-67 D3).
+        gp_initial = 0.0
+        lp_initial = 0.0
         gp_additional = 0.0
         lp_additional = 0.0
 
@@ -627,8 +498,6 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         # Sort waterfall tiers by hurdle ascending — we step up tiers as the
         # cumulative LP IRR clears each hurdle.
         tiers_sorted = sorted(payload.waterfall, key=lambda t: t.hurdle_rate)
-
-        lp_distributions: list[float] = []
 
         # FON-72 — dollar-waterfall accumulators ("Allocation of Projected
         # Proceeds"). Bucketed straight from the flows the loop already computes,
@@ -647,54 +516,56 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
 
         gp_dist_total = 0.0
         lp_dist_total = 0.0
-        for y_idx, cash in enumerate(payload.cash_flows):
+        for idx, cash in enumerate(flows):
             gp_take = 0.0
             lp_take = 0.0
 
-            # Accrue preferred return on unreturned capital (annual compounding).
-            gp_pref_accrued += gp_unreturned * payload.pref_rate
-            lp_pref_accrued += lp_unreturned * payload.pref_rate
+            # Accrue preferred return on unreturned capital (annual compounding;
+            # the monthly path spreads a year's accrual over its months).
+            gp_pref_accrued += gp_unreturned * accrual[idx]
+            lp_pref_accrued += lp_unreturned * accrual[idx]
 
             # A gross capital call (the refinance equity contribution) is a
             # pro-rata contribution in full — added to unreturned capital like
-            # a deficit draw — and the year's operating cash (the flow with the
-            # call added back) runs through the waterfall on its own.
-            call = (
-                payload.capital_calls[y_idx]
-                if y_idx < len(payload.capital_calls)
-                else 0.0
-            )
+            # a deficit draw — and the period's operating cash (the flow with
+            # the call added back) runs through the waterfall on its own.
+            call = calls[idx] if idx < len(calls) else 0.0
             gp_call = lp_call = 0.0
             if call > 1e-9:
-                gp_call = call * payload.gp_equity_pct
-                lp_call = call * payload.lp_equity_pct
+                gp_call = call * gp_pct
+                lp_call = call * lp_pct
                 gp_unreturned += gp_call
                 lp_unreturned += lp_call
-                gp_additional += gp_call
-                lp_additional += lp_call
+                if idx > 0:
+                    gp_additional += gp_call
+                    lp_additional += lp_call
+                else:
+                    gp_initial += gp_call
+                    lp_initial += lp_call
                 cash = cash + call
             remaining = cash
 
-            # FON-67 (D3) — a deficit year is an additional equity call, funded
-            # pro-rata by ownership split exactly as ``_run_monthly`` funds a
-            # negative month. The draw is a NEGATIVE partner cash flow (so the
-            # partner IRRs / multiples carry it instead of overstating) and
+            # FON-67 (D3) — a deficit period is an additional equity call,
+            # funded pro-rata by ownership split. The draw is a NEGATIVE
+            # partner cash flow (so the partner IRRs / multiples carry it) and
             # adds to unreturned capital, so the preferred return accrues on
-            # it from the following year. Nothing is distributable in a
-            # deficit year, so no tier allocation happens. Previously every
-            # tier was gated on ``remaining > 0`` and a negative year silently
-            # appended $0 — the deficit vanished.
+            # it from the following period. Nothing is distributable in a
+            # deficit period, so no tier allocation happens. Period 0 is the
+            # close: its draw is the initial equity.
             if cash < -1e-9:
                 draw = -cash
-                gp_c = draw * payload.gp_equity_pct
-                lp_c = draw * payload.lp_equity_pct
+                gp_c = draw * gp_pct
+                lp_c = draw * lp_pct
                 gp_unreturned += gp_c
                 lp_unreturned += lp_c
-                gp_additional += gp_c
-                lp_additional += lp_c
+                if idx > 0:
+                    gp_additional += gp_c
+                    lp_additional += lp_c
+                else:
+                    gp_initial += gp_c
+                    lp_initial += lp_c
                 gp_cf.append(-gp_c - gp_call)
                 lp_cf.append(-lp_c - lp_call)
-                lp_distributions.append(-lp_c - lp_call)
                 continue
 
             # Tier 0 — return of capital, pro-rata
@@ -729,8 +600,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             # GP catch-up (FON-72) — only when the input opts in. 100% to the GP
             # until it has caught up to its carry share of the profit distributed
             # above return of capital: target = carry/(1−carry) × LP pref paid.
-            # No-op for every existing deal (the runner passes catch_up=False), so
-            # default numbers are unchanged.
+            # No-op unless the deal sets ``catch_up``.
             if payload.catch_up and remaining > 0 and 0.0 < _carry < 1.0:
                 target = _carry / (1.0 - _carry) * lp_pref_paid_cum
                 cu = min(remaining, max(0.0, target - gp_catchup_paid))
@@ -746,25 +616,20 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             # FON-66 (Sam, 9-14 — MVP blocker): each band is paid only until
             # the cumulative LP IRR reaches the band's hurdle, then the split
             # steps to the next band; the residual above the top hurdle lands
-            # in the top band. The previous loop tested a single slice
-            # (remaining ÷ tier count) and then poured the ENTIRE residual
-            # through the first band that slice did not clear — the exit year
-            # never climbed past one band, so a stack whose first promote band
-            # sits at the ownership split (20 / 80) paid no promote at all and
-            # GP IRR == LP IRR. Byte-identical for a deal that never reaches
-            # the promote tiers (the Kimpton golden: all return of capital).
+            # in the top band. Byte-identical for a deal that never reaches
+            # the promote tiers (all return of capital).
             for tier in tiers_sorted:
                 if remaining <= 0:
                     break
 
                 def _lp_irr_if(dist: float, _tier=tier, _lp_take=lp_take) -> float:
                     """Cumulative LP IRR to date if ``dist`` more dollars run
-                    through this band this year (net of this year's capital
+                    through this band this period (net of this period's capital
                     call, which the LP funded)."""
                     in_progress = _lp_take + dist * _tier.lp_split
                     if lp_call:
                         in_progress -= lp_call
-                    return _lp_irr_to_date(lp_eq, list(lp_distributions) + [in_progress])
+                    return lp_irr_to_date(list(lp_cf) + [in_progress])
 
                 hurdle = tier.hurdle_rate
                 if _lp_irr_if(remaining) <= hurdle + 1e-6:
@@ -789,7 +654,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                     dist = hi
                 gp_share = dist * tier.gp_split
                 lp_share = dist * tier.lp_split
-                promote_total += max(0.0, gp_share - dist * payload.gp_equity_pct)
+                promote_total += max(0.0, gp_share - dist * gp_pct)
                 gp_take += gp_share
                 lp_take += lp_share
                 remaining -= dist
@@ -805,7 +670,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                 top = tiers_sorted[-1]
                 gp_share = remaining * top.gp_split
                 lp_share = remaining * top.lp_split
-                promote_total += max(0.0, gp_share - remaining * payload.gp_equity_pct)
+                promote_total += max(0.0, gp_share - remaining * gp_pct)
                 gp_take += gp_share
                 lp_take += lp_share
                 remaining = 0.0
@@ -815,29 +680,8 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
 
             gp_cf.append(gp_take - gp_call if gp_call else gp_take)
             lp_cf.append(lp_take - lp_call if lp_call else lp_take)
-            lp_distributions.append(lp_take - lp_call if lp_call else lp_take)
             gp_dist_total += gp_take
             lp_dist_total += lp_take
-
-        # Final IRRs and multiples
-        gp_flows = [-gp_eq] + gp_cf
-        lp_flows = [-lp_eq] + lp_cf
-        gp_irr = irr(gp_flows)
-        lp_irr = irr(lp_flows)
-
-        # Distributions are the POSITIVE partner flows; a deficit-year draw is
-        # a contribution, not a negative distribution (mirrors the monthly
-        # path). On an all-positive series this is exactly ``sum(gp_cf)`` —
-        # adding 0.0 terms is exact in IEEE arithmetic — so existing deals
-        # are byte-identical.
-        # A capital call is a contribution, so the totals are what the
-        # waterfall PAID (identical to Σ positive flows when there is none).
-        gp_distributions_total = gp_dist_total
-        lp_distributions_total = lp_dist_total
-        gp_contributed = gp_eq + gp_additional
-        lp_contributed = lp_eq + lp_additional
-        gp_em = gp_distributions_total / gp_contributed if gp_contributed else 0.0
-        lp_em = lp_distributions_total / lp_contributed if lp_contributed else 0.0
 
         # FON-72 — assemble the dollar waterfall ("Allocation of Projected
         # Proceeds"): Return of Capital → Preferred → GP Catch-Up (when opted
@@ -889,24 +733,87 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                     )
                 )
 
-        total_distributed = gp_distributions_total + lp_distributions_total
-        reconciles = _reconciles(tier_allocations, total_distributed)
+        return {
+            "gp_cf": gp_cf,
+            "lp_cf": lp_cf,
+            "gp_initial": gp_initial,
+            "lp_initial": lp_initial,
+            "gp_additional": gp_additional,
+            "lp_additional": lp_additional,
+            "gp_dist_total": gp_dist_total,
+            "lp_dist_total": lp_dist_total,
+            "promote_total": promote_total,
+            "catch_up_amount": alloc_catchup,
+            "tier_allocations": tier_allocations,
+        }
 
-        gp_return = PartnerReturn(
-            partner="GP",
-            contributed_equity=gp_contributed,
-            distributions=gp_distributions_total,
-            irr=gp_irr,
-            equity_multiple=gp_em,
+    def _run_monthly(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
+        """Monthly waterfall (FON-66): the same walk as the annual path over the
+        levered monthly series (month 0 = close), with the preferred return
+        accrued actual/365 between the real month-end dates and partner IRRs
+        solved as XIRRs on those dates — the deal IRR's own timing."""
+        flows = [float(x) for x in payload.cash_flows_monthly]
+        calls = list(payload.capital_calls_monthly)
+        # Actual/365 day counts between the real month-end cash-flow dates.
+        period_days = _monthly_period_days(payload.close_date, len(flows))
+        accrual = _monthly_pref_accrual_rates(payload.pref_rate, period_days, flows, calls)
+
+        # Elapsed years at each month-end — the cumulative day count from
+        # ``period_days`` — matching the source model's date-based XIRR (a
+        # nominal m/12 grid drifts ~0.5 pt on the more-levered GP leg). With
+        # no close date the nominal periods reduce exactly to m/12.
+        times: list[float] = []
+        _cum = 0.0
+        for m in range(len(flows)):
+            _cum += period_days[m]
+            times.append(_cum / 365.0)
+
+        def _lp_irr_to_date(stream: list[float]) -> float:
+            return xirr(times[: len(stream)], stream)
+
+        w = self._walk(
+            payload, flows=flows, calls=calls, accrual=accrual, lp_irr_to_date=_lp_irr_to_date
         )
-        lp_return = PartnerReturn(
-            partner="LP",
-            contributed_equity=lp_contributed,
-            distributions=lp_distributions_total,
-            irr=lp_irr,
-            equity_multiple=lp_em,
+        gp_cf, lp_cf = w["gp_cf"], w["lp_cf"]
+        gp_irr = xirr(times, gp_cf)
+        lp_irr = xirr(times, lp_cf)
+        gp_pct = payload.gp_equity_pct
+        lp_pct = payload.lp_equity_pct
+        return self._assemble(
+            payload,
+            w,
+            gp_irr=gp_irr,
+            lp_irr=lp_irr,
+            period="monthly",
+            gp_cash_flows=_rollup_by_year(gp_cf),
+            lp_cash_flows=_rollup_by_year(lp_cf),
+            gp_cash_flows_monthly=gp_cf,
+            lp_cash_flows_monthly=lp_cf,
+            contributed_formula="contributed_equity = Σ pro-rata monthly equity draws",
+            contributed_inputs_gp=[
+                ValueInput(name="gp_equity_pct", value=gp_pct, assumption_key="gp_equity_pct")
+            ],
+            contributed_inputs_lp=[
+                ValueInput(name="lp_equity_pct", value=lp_pct, assumption_key="lp_equity_pct")
+            ],
+            period_label="month",
         )
-        has_additional = (gp_additional + lp_additional) > 0.0
+
+    def run(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
+        if payload.period == "monthly" and payload.cash_flows_monthly:
+            return self._run_monthly(payload)
+        # Annual walk: period 0 is the close (the sized equity as a draw), then
+        # one period per year. The pref accrues ``unreturned × pref_rate`` at
+        # the top of every year.
+        flows = [-payload.total_equity] + [float(x) for x in payload.cash_flows]
+        calls = [0.0] + list(payload.capital_calls)
+        accrual = [0.0] + [payload.pref_rate] * len(payload.cash_flows)
+        w = self._walk(payload, flows=flows, calls=calls, accrual=accrual, lp_irr_to_date=irr)
+        gp_cf, lp_cf = w["gp_cf"], w["lp_cf"]
+        gp_irr = irr(gp_cf)
+        lp_irr = irr(lp_cf)
+
+        has_additional = (w["gp_additional"] + w["lp_additional"]) > 0.0
         contributed_inputs_gp = [
             # total_equity is the capital engine's sized equity; the split is
             # the deal's ownership assumption. Both asserted here so the
@@ -941,31 +848,93 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             contributed_inputs_gp.append(
                 ValueInput(
                     name="gp_additional_contributions",
-                    value=gp_additional,
+                    value=w["gp_additional"],
                     traces_to="gp_additional_contributions",
                 )
             )
             contributed_inputs_lp.append(
                 ValueInput(
                     name="lp_additional_contributions",
-                    value=lp_additional,
+                    value=w["lp_additional"],
                     traces_to="lp_additional_contributions",
                 )
             )
         else:
             contributed_formula = "contributed_equity = total_equity × equity_pct"
+        return self._assemble(
+            payload,
+            w,
+            gp_irr=gp_irr,
+            lp_irr=lp_irr,
+            period="annual",
+            gp_cash_flows=gp_cf[1:],
+            lp_cash_flows=lp_cf[1:],
+            gp_cash_flows_monthly=[],
+            lp_cash_flows_monthly=[],
+            contributed_formula=contributed_formula,
+            contributed_inputs_gp=contributed_inputs_gp,
+            contributed_inputs_lp=contributed_inputs_lp,
+            period_label="year",
+        )
+
+    def _assemble(
+        self,
+        payload: PartnershipInputExt,
+        w: dict,
+        *,
+        gp_irr: float,
+        lp_irr: float,
+        period: str,
+        gp_cash_flows: list[float],
+        lp_cash_flows: list[float],
+        gp_cash_flows_monthly: list[float],
+        lp_cash_flows_monthly: list[float],
+        contributed_formula: str,
+        contributed_inputs_gp: list[ValueInput],
+        contributed_inputs_lp: list[ValueInput],
+        period_label: str,
+    ) -> PartnershipOutputExt:
+        gp_additional = w["gp_additional"]
+        lp_additional = w["lp_additional"]
+        # Distributions are what the waterfall PAID (identical to Σ positive
+        # flows when there is no call); a draw or call is a contribution.
+        gp_distributions_total = w["gp_dist_total"]
+        lp_distributions_total = w["lp_dist_total"]
+        gp_contributed = w["gp_initial"] + gp_additional
+        lp_contributed = w["lp_initial"] + lp_additional
+        gp_em = gp_distributions_total / gp_contributed if gp_contributed else 0.0
+        lp_em = lp_distributions_total / lp_contributed if lp_contributed else 0.0
+        tier_allocations = w["tier_allocations"]
+        total_distributed = gp_distributions_total + lp_distributions_total
+        reconciles = _reconciles(tier_allocations, total_distributed)
+        promote_total = w["promote_total"]
+
+        gp_return = PartnerReturn(
+            partner="GP",
+            contributed_equity=gp_contributed,
+            distributions=gp_distributions_total,
+            irr=gp_irr,
+            equity_multiple=gp_em,
+        )
+        lp_return = PartnerReturn(
+            partner="LP",
+            contributed_equity=lp_contributed,
+            distributions=lp_distributions_total,
+            irr=lp_irr,
+            equity_multiple=lp_em,
+        )
         prov = _partnership_provenance(
             gp=gp_return,
             lp=lp_return,
-            gp_irr_flows=gp_flows,
-            lp_irr_flows=lp_flows,
+            gp_irr_flows=w["gp_cf"],
+            lp_irr_flows=w["lp_cf"],
             promote=promote_total,
             tier_allocations=tier_allocations,
             total_distributed=total_distributed,
             contributed_formula=contributed_formula,
             contributed_inputs_gp=contributed_inputs_gp,
             contributed_inputs_lp=contributed_inputs_lp,
-            period_label="year",
+            period_label=period_label,
             gp_additional=gp_additional,
             lp_additional=lp_additional,
             total_contributions=gp_contributed + lp_contributed,
@@ -976,13 +945,16 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             gp=gp_return,
             lp=lp_return,
             promote_earned=promote_total,
-            gp_cash_flows=gp_cf,
-            lp_cash_flows=lp_cf,
+            period=period,
+            gp_cash_flows=gp_cash_flows,
+            lp_cash_flows=lp_cash_flows,
+            gp_cash_flows_monthly=gp_cash_flows_monthly,
+            lp_cash_flows_monthly=lp_cash_flows_monthly,
             promote_amount=promote_total,
             tier_allocations=tier_allocations,
             total_distributable=total_distributed,
             reconciles=reconciles,
-            catch_up_amount=alloc_catchup,
+            catch_up_amount=w["catch_up_amount"],
             gp_additional_contributions=gp_additional,
             lp_additional_contributions=lp_additional,
             total_contributions=gp_contributed + lp_contributed,

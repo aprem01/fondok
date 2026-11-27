@@ -22,6 +22,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
 import type { EngineOutputsResponse } from '@/lib/api';
+import { PARTNERSHIP_IRR_TIMING_ANNUAL, PARTNERSHIP_IRR_TIMING_MONTHLY } from '@/lib/partnershipTiming';
 
 // Mutable routing state (FON-59 #4) - `params` is a REAL URLSearchParams, what
 // Next's ReadonlyURLSearchParams behaves like, so `useSubTab`'s toString()
@@ -1000,5 +1001,68 @@ describe('PartnershipTab — one-tier stack: preview name + Initial Promote Spli
     expect(rows.some((t) => t.includes('Promote — to 13% LP IRR'))).toBe(true);
     expect(rows.some((t) => t.includes('Promote — above 13% LP IRR'))).toBe(true);
     expect(rows.some((t) => /Tier [12] \(/.test(t))).toBe(false);
+  });
+});
+
+// FON-66 — the partner IRRs sit beside the deal IRR; one sentence says whether
+// they share its monthly timing, driven by the engine's ``period`` field.
+describe('PartnershipTab — IRR timing footnote (FON-66)', () => {
+  it('a monthly run says the partner IRRs use the same monthly cash flows as the deal IRR', () => {
+    activeOutputs = withPartnershipOutputs({ period: 'monthly' });
+    renderWithSources();
+    const note = screen.getByTestId('partnership-irr-timing-footnote');
+    expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_MONTHLY);
+    expect(note.textContent).toBe('Partner IRRs use the same monthly cash flows as the deal IRR.');
+  });
+
+  it('an annual fallback says the partner IRRs are on year-end flows and can differ by timing', () => {
+    activeOutputs = withPartnershipOutputs({ period: 'annual' });
+    renderWithSources();
+    const note = screen.getByTestId('partnership-irr-timing-footnote');
+    expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_ANNUAL);
+    expect(note.textContent).toBe(
+      'Partner IRRs are computed on year-end cash flows; the deal IRR uses monthly flows, so they can differ by timing.',
+    );
+  });
+
+  it('a run that predates the period field gets no sentence — never a guessed one', () => {
+    renderWithSources();
+    expect(screen.queryByTestId('partnership-irr-timing-footnote')).toBeNull();
+  });
+});
+
+// FON-66 — ``gp_cash_flows`` / ``lp_cash_flows`` are the HOLD-YEAR roll-up on
+// both paths, so the schedule labels Year N over them; the monthly detail
+// (``*_cash_flows_monthly``) never widens the schedule.
+describe('PartnershipTab — partner schedule is by hold year on a monthly run (FON-66)', () => {
+  const openSchedule = () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getByText('Partner Cash Flows')).toBeInTheDocument();
+  };
+
+  it('labels the five yearly entries Year 1 … Year 5 / Exit', () => {
+    renderWithSources();
+    openSchedule();
+    for (const label of ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5 / Exit']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Year 6')).toBeNull();
+    // The sub-tab note no longer claims the schedule is "Annual" — it is by hold year.
+    expect(screen.getByText(/By hold year · close through disposition in year 5/)).toBeInTheDocument();
+  });
+
+  it('a 61-entry monthly stream alongside the roll-up does not change the row count', () => {
+    const monthly = Array.from({ length: 61 }, (_, i) => (i === 0 ? -1_883_668 : 10_000 * i));
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      gp_cash_flows_monthly: monthly,
+      lp_cash_flows_monthly: monthly.map((v) => v * 9),
+    });
+    renderWithSources();
+    openSchedule();
+    const yearRows = screen.getAllByText(/^Year \d+( \/ Exit)?$/);
+    expect(yearRows).toHaveLength(5);
+    expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+    expect(screen.queryByText(/Month \d+/)).toBeNull();
   });
 });

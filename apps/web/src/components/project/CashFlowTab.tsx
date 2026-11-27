@@ -16,6 +16,7 @@ import { EXIT_SCHEDULE_ANCHOR_ID, RETURNS_VIEWS, returnsHref } from '@/lib/retur
 import { EXIT_SCHEDULE_TITLE } from '@/lib/engines/returns';
 import { NOI_BEFORE_RESERVE_DEFINITION, NOI_BEFORE_RESERVE_LABEL } from '@/lib/engines/noi';
 import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { partnershipIrrTimingNote, type WaterfallPeriod } from '@/lib/partnershipTiming';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
 import { useFlash } from '@/lib/hooks/useFlash';
@@ -181,6 +182,10 @@ export default function CashFlowTab() {
     leveredIrr: getEngineField<number>(outputs, 'returns', 'levered_irr') ?? null,
     unleveredIrr: getEngineField<number>(outputs, 'returns', 'unlevered_irr') ?? null,
     equityMultiple: getEngineField<number>(outputs, 'returns', 'equity_multiple') ?? null,
+    // FON-66 — the calendar the partnership waterfall ran on, so the IRR block
+    // can say whether the LP / GP distribution rows beside the levered IRR
+    // share its monthly timing. Absent on an older run → no sentence.
+    waterfallPeriod: getEngineField<WaterfallPeriod>(outputs, 'partnership', 'period') ?? null,
   };
 
   // Cross-tab navigation for the output-only banner chips — mirrors the project
@@ -603,6 +608,8 @@ interface ReturnsFigures {
   leveredIrr: number | null;
   unleveredIrr: number | null;
   equityMultiple: number | null;
+  /** FON-66 — the partnership engine's ``period`` (null when the run has none). */
+  waterfallPeriod?: WaterfallPeriod | null;
 }
 
 /** Where the Partnership terms are entered (GP / LP split, preferred return,
@@ -873,6 +880,14 @@ function SummaryStatement({
               onClick={onViewReturnsByExitYear}
             />
           </div>
+          {partnershipIrrTimingNote(returns.waterfallPeriod) && (
+            <div
+              data-testid="cash-flow-irr-timing-footnote"
+              style={{ fontSize: 11, color: palette.textMuted, lineHeight: 1.5 }}
+            >
+              {partnershipIrrTimingNote(returns.waterfallPeriod)}
+            </div>
+          )}
         </div>
       </div>
     </SectionCard>

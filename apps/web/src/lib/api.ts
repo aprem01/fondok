@@ -4524,6 +4524,15 @@ export interface PartnershipOutputExtras {
   reconciles: boolean;
   /** GP catch-up dollars (0 unless the deal opts into a catch-up). */
   catch_up_amount: number;
+  /** FON-66 — the calendar the waterfall ran on: `monthly` whenever the Returns
+   *  engine published its levered monthly series (partner IRRs share the deal
+   *  IRR's timing), `annual` as the fallback. Absent on runs predating it. */
+  period?: 'annual' | 'monthly';
+  /** The monthly GP stream the monthly IRR is solved on (index 0 = close);
+   *  empty on an annual run. `gp_cash_flows` is its hold-year roll-up. */
+  gp_cash_flows_monthly?: number[];
+  /** The monthly LP stream (index 0 = close); empty on an annual run. */
+  lp_cash_flows_monthly?: number[];
 }
 
 // ─── Document Coverage (ROADMAP #7) ─────────────────────────────────

@@ -716,5 +716,11 @@ def test_deficit_year_is_funded_pro_rata_and_agrees_with_monthly() -> None:
     assert monthly.total_contributions == pytest.approx(annual.total_contributions)
     assert monthly.gp.contributed_equity == pytest.approx(annual.gp.contributed_equity)
     assert monthly.lp.contributed_equity == pytest.approx(annual.lp.contributed_equity)
-    assert monthly.gp_cash_flows[24] == pytest.approx(annual.gp_cash_flows[1])
-    assert monthly.lp_cash_flows[24] == pytest.approx(annual.lp_cash_flows[1])
+    # FON-66 — the monthly stream carries the dated draw at month 24; the
+    # ``gp_cash_flows`` field is the hold-year roll-up on both paths, so the
+    # Year 2 bucket is the same draw.
+    assert monthly.gp_cash_flows_monthly[24] == pytest.approx(annual.gp_cash_flows[1])
+    assert monthly.lp_cash_flows_monthly[24] == pytest.approx(annual.lp_cash_flows[1])
+    assert monthly.gp_cash_flows[1] == pytest.approx(annual.gp_cash_flows[1])
+    assert monthly.lp_cash_flows[1] == pytest.approx(annual.lp_cash_flows[1])
+    assert monthly.period == "monthly" and annual.period == "annual"

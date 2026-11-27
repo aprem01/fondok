@@ -31,7 +31,9 @@ reads one consistent snapshot.
 - **Partnership** The GP / LP waterfall with preferred return, catch-up and promote tiers. It runs
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds
-  to unreturned capital, and is reported as additional contributions.
+  to unreturned capital, and is reported as additional contributions. The partner IRRs use the same
+  monthly cash flows as the deal IRR, so an investor can reconcile the two; the Partnership and
+  Cash Flow tabs say so beside the figures, and say when a run fell back to year-end timing.
 
 :::
 
@@ -178,6 +180,22 @@ reason, and a half-entered tier is named in a notice above the tabs; neither is 
 A shortfall is funded as a dated pro-rata capital call by ownership split; the preferred return
 accrues on it.
 
+<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual_rates, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
+**Timing.** The waterfall runs on the same monthly cash flows as the deal IRR whenever the Returns
+engine publishes its monthly series (every deal with a hold), so the LP and GP IRRs are solved on
+the same month-end dates as the levered IRR and reconcile to it; they no longer differ from the
+deal IRR by timing alone. Each month runs the same steps as the yearly waterfall — return of
+capital pro-rata, the preferred return pro-rata, the GP catch-up when the deal has one, then the
+promote tiers climbed on the cumulative LP IRR — so a deal with cash flows only at year-ends gives
+exactly the yearly result. The preferred return accrues on unreturned capital on an actual/365
+basis between cash-flow dates: a whole year of accrual equals the preferred rate on that capital,
+and a return paid monthly is worth the same annual rate (unpaid accrual never compounds across
+years). The Partner Cash Flows schedule and the Cash Flow statement show the partner flows by hold
+year; the monthly streams the IRRs were solved on are kept with the run. When no monthly series
+exists the waterfall runs on year-end cash flows with an annual IRR, and an analyst can force
+either basis with the `waterfall_period` override. Both tabs carry a footnote beside the IRRs
+naming which basis the run used.
+
 :::
 
 ::: card
@@ -242,6 +260,18 @@ web app reads them via /deals/\{id\}/engine_outputs.
   period is funded as a dated pro-rata GP/LP capital call (by ownership split) that adds to
   unreturned capital — the preferred return accrues on it — and is reported as additional
   contributions; Cash Flow → Partnership → Returns carry one treatment of additional equity.
+  FON-66: one walk (`PartnershipEngine._walk`) serves both periods. The runner sets
+  `period="monthly"` whenever `returns.levered_monthly` is present (annual is the fallback;
+  `waterfall_period` forces either) and feeds `cash_flows_monthly` / `capital_calls_monthly` /
+  `close_date`. The monthly walk accrues the pref with `_monthly_pref_accrual_rates` —
+  `U × ((1+pref)^(days/365) − 1)` per stretch, base reset at every cash-flow month and every
+  twelve-month anniversary, so a whole year equals `U × pref` — and solves the partner IRRs and
+  the promote-tier LP IRR as `xirr` over the actual/365 month-end dates. The output carries
+  `period`, the hold-year roll-up in `gp_cash_flows` / `lp_cash_flows` (what the Year N schedule
+  and `cash_flow.distributions` read, both periods) and the monthly streams in
+  `gp_cash_flows_monthly` / `lp_cash_flows_monthly`. Parity is pinned in
+  `tests/test_monthly_waterfall.py` (year-end flows: totals and tier rows to the cent, IRRs
+  within 1e-4). The web footnote text lives in `apps/web/src/lib/partnershipTiming.ts`.
 
 :::
 

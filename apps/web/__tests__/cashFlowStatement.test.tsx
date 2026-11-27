@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import type { EngineOutputsResponse, CashFlowStatementOutput } from '@/lib/api';
+import { PARTNERSHIP_IRR_TIMING_ANNUAL, PARTNERSHIP_IRR_TIMING_MONTHLY } from '@/lib/partnershipTiming';
 import { getEngineField } from '@/lib/hooks/useEngineOutputs';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
 import { EXIT_SCHEDULE_ANCHOR_ID } from '@/lib/returnsSection';
@@ -685,5 +686,66 @@ describe('CashFlowTab — distributions when the partnership waterfall did not r
     expect(screen.queryByTestId('cash-flow-distributions-unavailable')).toBeNull();
     const card = screen.getByTestId('cash-flow-summary-statement');
     expect(statementRowCells(card, 'Total Distributions')).toEqual(['—', '$40', '$938']);
+  });
+});
+
+// FON-66 — the levered IRR tile sits beside the LP / GP distribution rows; one
+// sentence says whether the partner IRRs share its monthly timing, driven by
+// the partnership engine's ``period`` field.
+describe('CashFlowTab — IRR timing footnote (FON-66)', () => {
+  beforeEach(() => {
+    cleanup();
+    nav.params = new URLSearchParams('');
+  });
+
+  function withPartnershipPeriod(period: 'annual' | 'monthly' | undefined): EngineOutputsResponse {
+    const env = envelopeWithReturns(CF_WORKER, { levered_irr: 0.198, unlevered_irr: 0.123, equity_multiple: 1.66 });
+    env.engines.partnership = {
+      deal_id: 'deal-1',
+      engine: 'partnership',
+      status: 'complete',
+      summary: '',
+      outputs: period ? { period } : {},
+      inputs: null,
+      error: null,
+      runtime_ms: 1,
+      started_at: null,
+      completed_at: null,
+      run_id: null,
+    };
+    return env;
+  }
+
+  it('a monthly run says the partner IRRs use the same monthly cash flows as the deal IRR', () => {
+    hoisted.outputs = withPartnershipPeriod('monthly');
+    render(<CashFlowTab />);
+    const block = screen.getByTestId('cash-flow-irr-block');
+    const note = within(block).getByTestId('cash-flow-irr-timing-footnote');
+    expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_MONTHLY);
+    expect(note.textContent).toBe('Partner IRRs use the same monthly cash flows as the deal IRR.');
+  });
+
+  it('an annual fallback says the partner IRRs are on year-end flows and can differ by timing', () => {
+    hoisted.outputs = withPartnershipPeriod('annual');
+    render(<CashFlowTab />);
+    const note = screen.getByTestId('cash-flow-irr-timing-footnote');
+    expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_ANNUAL);
+    expect(note.textContent).toBe(
+      'Partner IRRs are computed on year-end cash flows; the deal IRR uses monthly flows, so they can differ by timing.',
+    );
+    // The existing whole-hold footnote stays.
+    expect(screen.getByTestId('cash-flow-irr-footnote')).toBeInTheDocument();
+  });
+
+  it('a run whose partnership output carries no period gets no sentence', () => {
+    hoisted.outputs = withPartnershipPeriod(undefined);
+    render(<CashFlowTab />);
+    expect(screen.queryByTestId('cash-flow-irr-timing-footnote')).toBeNull();
+  });
+
+  it('no partnership engine at all → no sentence', () => {
+    hoisted.outputs = envelopeWithReturns(CF_WORKER, { levered_irr: 0.198, unlevered_irr: 0.123, equity_multiple: 1.66 });
+    render(<CashFlowTab />);
+    expect(screen.queryByTestId('cash-flow-irr-timing-footnote')).toBeNull();
   });
 });

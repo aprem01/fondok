@@ -9730,26 +9730,18 @@ def _build_input_for(
         if not terms.applicable:
             raise ValueError(terms.refusal_message())
         waterfall = list(terms.tiers)
-        # FON-66/67 — auto-select the monthly IRR-hurdle waterfall for deals with
-        # sub-annual timing (a mid-year close, an off-cycle exit, or a refi),
-        # where monthly vs annual materially diverges; else the annual waterfall
-        # (existing deals unchanged). An explicit ``waterfall_period`` override
-        # forces either.
+        # FON-66 (Sam) — the partner IRRs run on the SAME monthly cash flows
+        # as the deal IRR whenever the Returns engine published its levered
+        # monthly series, so an LP can reconcile the two; the annual waterfall
+        # (year-end flows, annual IRR) is the fallback when no monthly series
+        # exists. An explicit ``waterfall_period`` override forces either —
+        # "annual" keeps the legacy timing on a deal that has monthly flows.
         monthly_flows = list(getattr(returns_out, "levered_monthly", []) or [])
-        _offset = base.get("acquisition_month_offset")
-        _exit_mo = base.get("exit_month")
-        _dso = base.get("debt_stack_overrides") or {}
-        _has_refi = isinstance(_dso, dict) and _dso.get("refi_test_year") not in (None, "")
-        _sub_annual = (
-            (_offset not in (None, "", 0) and int(float(_offset)) > 0)
-            or (_exit_mo not in (None, "") and int(float(_exit_mo)) % 12 != 0)
-            or _has_refi
-        )
         _period_override = str(base.get("waterfall_period") or "").strip().lower()
         if _period_override in ("annual", "monthly"):
             period = _period_override
         else:
-            period = "monthly" if (_sub_annual and monthly_flows) else "annual"
+            period = "monthly" if monthly_flows else "annual"
         return PartnershipInputExt(
             deal_id=deal_uuid,
             total_equity=capital_out.equity_amount,
