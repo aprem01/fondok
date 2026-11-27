@@ -31,9 +31,12 @@ reads one consistent snapshot.
 - **Partnership** The GP / LP waterfall with preferred return, catch-up and promote tiers. It runs
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds
-  to unreturned capital, and is reported as additional contributions. The partner IRRs use the same
-  monthly cash flows as the deal IRR, so an investor can reconcile the two; the Partnership and
-  Cash Flow tabs say so beside the figures, and say when a run fell back to year-end timing.
+  to unreturned capital, and is reported as additional contributions. Return of capital and the
+  preferred return go to all contributed equity pro-rata — the GP's co-invest is paid alongside the
+  LP's capital, not through the promote — and the promote is paid on top. The waterfall runs monthly
+  by default, on the same monthly cash flows as the deal IRR, so an investor can reconcile the two;
+  the Partnership and Cash Flow tabs say so beside the figures, and say when a run fell back to
+  year-end timing.
 
 :::
 
@@ -181,13 +184,25 @@ A shortfall is funded as a dated pro-rata capital call by ownership split; the p
 accrues on it.
 
 <!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual_rates, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
-**Timing.** The waterfall runs on the same monthly cash flows as the deal IRR whenever the Returns
-engine publishes its monthly series (every deal with a hold), so the LP and GP IRRs are solved on
-the same month-end dates as the levered IRR and reconcile to it; they no longer differ from the
-deal IRR by timing alone. Each month runs the same steps as the yearly waterfall — return of
-capital pro-rata, the preferred return pro-rata, the GP catch-up when the deal has one, then the
-promote tiers climbed on the cumulative LP IRR — so a deal with cash flows only at year-ends gives
-exactly the yearly result. The preferred return accrues on unreturned capital on an actual/365
+**Who is paid first — the pro-rata rule.** Every dollar distributed first returns contributed
+capital to all equity pro-rata: the GP's co-invest and the LP's capital are paid alongside each
+other (pari passu), by their share of the equity. The preferred return accrues on each partner's
+unreturned capital — the GP's co-invest included — and is paid pro-rata the same way. Only after
+capital and the preferred return are paid does the GP catch-up (when the deal has one) and then
+the promote apply: the promote tiers split what is left by each tier's GP / LP split, stepping up
+a tier as the cumulative LP IRR clears its hurdle. The GP's promote is therefore paid on top of a
+co-invest that earns the same return as the LP's capital; it is never the only way the co-invest is
+paid. This is the one rule for both the monthly and the yearly waterfall (decided 2026-11-27; it
+replaces a source-model convention that paid the GP co-invest only through the promote bands).
+
+<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual_rates, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
+**Timing.** The waterfall runs monthly by default: on the same monthly cash flows as the deal IRR
+whenever the Returns engine publishes its monthly series (every deal with a hold), so the LP and
+GP IRRs are solved on the same month-end dates as the levered IRR and reconcile to it; they no
+longer differ from the deal IRR by timing alone. Each month runs the same steps as the yearly
+waterfall — return of capital pro-rata, the preferred return pro-rata, the GP catch-up when the
+deal has one, then the promote tiers climbed on the cumulative LP IRR — so a deal with cash flows
+only at year-ends gives exactly the yearly result. The preferred return accrues on unreturned capital on an actual/365
 basis between cash-flow dates: a whole year of accrual equals the preferred rate on that capital,
 and a return paid monthly is worth the same annual rate (unpaid accrual never compounds across
 years). The Partner Cash Flows schedule and the Cash Flow statement show the partner flows by hold
@@ -260,7 +275,11 @@ web app reads them via /deals/\{id\}/engine_outputs.
   period is funded as a dated pro-rata GP/LP capital call (by ownership split) that adds to
   unreturned capital — the preferred return accrues on it — and is reported as additional
   contributions; Cash Flow → Partnership → Returns carry one treatment of additional equity.
-  FON-66: one walk (`PartnershipEngine._walk`) serves both periods. The runner sets
+  FON-66: one walk (`PartnershipEngine._walk`) serves both periods — ROC pro-rata on each partner's
+  unreturned capital (the GP co-invest pari passu with the LP), the pref accrued on each partner's
+  unreturned capital and paid pro-rata on the accrued balances, the opt-in catch-up, then the
+  promote bands by cumulative LP IRR (Sam, 2026-11-27: pro-rata, promote on top; the Kimpton
+  source model's promote-only GP co-invest is not the convention). The runner sets
   `period="monthly"` whenever `returns.levered_monthly` is present (annual is the fallback;
   `waterfall_period` forces either) and feeds `cash_flows_monthly` / `capital_calls_monthly` /
   `close_date`. The monthly walk accrues the pref with `_monthly_pref_accrual_rates` —

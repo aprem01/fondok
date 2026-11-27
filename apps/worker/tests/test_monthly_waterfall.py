@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
+
 from app.engines.partnership import (
     PartnershipEngine,
     PartnershipInputExt,
@@ -92,10 +94,9 @@ def test_monthly_contributions_fund_pro_rata():
 # FON-67 — the Kimpton Angler's source model's actual levered cash flow (its
 # Waterfall tab, row 24: a 9/30/2025 close, front-loaded 2026 renovation draws,
 # a month-30 refinance cash-out, second-phase draws, and a month-52 sale). The
-# source model's own reported returns are the golden targets: Deal Levered
-# 39.5855% / 2.4727x, LP 36.236% / 2.192x, GP 57.671% / 5.00x. This locks the
-# monthly IRR-hurdle waterfall + actual/365 pref accrual + actual/365 XIRR to
-# reconcile a real institutional model, not lose points to annual/nominal drift.
+# source model's own reported DEAL-level returns are the golden targets: Deal
+# Levered 39.5855% / 2.4727x. Its partner split (LP 36.236% / 2.192x, GP
+# 57.671% / 5.00x) is NOT a target — see ``test_kimpton_source_model_reconciles``.
 _KIMPTON_LEVERED_CF = [
     -14783049.1, 126557.56, 111906.6, 103035.4, -568556.76, -608617.82,
     -607140.53, -617000.57, -629189.81, -574184.26, -553565.51, -478990.93,
@@ -111,6 +112,30 @@ _KIMPTON_LEVERED_CF = [
 
 
 def test_kimpton_source_model_reconciles():
+    """The Kimpton source model's levered flows through the monthly waterfall,
+    under the PRO-RATA co-invest convention Sam decided on 2026-11-27.
+
+    Convention (Sam, 2026-11-27): return of capital and the preferred return go
+    to ALL contributed equity pro-rata — the GP co-invest is pari passu with the
+    LP — and the promote is paid on top through the IRR-hurdle bands. The same
+    ``_walk`` serves the annual and the monthly path, so this is also the
+    annual rule on monthly timing.
+
+    The source model (Sam's Kimpton workbook) used a different co-invest
+    convention: it paid the GP's 10% co-invest ONLY through the promote bands
+    (its "LP" balance was the 90% and the GP earned nothing in the band to
+    10%), reporting LP 36.2362% / 2.192x and GP 57.6714% / 5.00x. Until
+    2026-11-27 this test pinned those figures; the pro-rata figures below
+    replace them. The deal-level IRR / EM / peak equity are convention-free and
+    still reconcile to the source model.
+
+    Pinned pro-rata figures (engine output on these flows, 2026-11-27, to six
+    decimals): LP IRR 0.342280 / 2.149904x, GP IRR 0.712407 / 5.377404x. The
+    GP's co-invest shares the ROC and the pref (LP ~2 pts below the source
+    split) while its promote dollars are unchanged (GP ~14 pts above). A move
+    in these four numbers means the convention moved — not a tolerance to
+    widen.
+    """
     from app.engines.monthly_cashflow import xirr as _xirr_tuples
 
     cf = _KIMPTON_LEVERED_CF
@@ -132,27 +157,30 @@ def test_kimpton_source_model_reconciles():
             close_date="2025-09-30",
         )
     )
-    # FON-66 (monthly = annual economics): the source model pays the GP
-    # co-invest ONLY through the promote bands (its "LP" balance is the 90%
-    # and the GP earns nothing in the band to 10%), reporting LP 36.236% /
-    # 2.192x and GP 57.671% / 5.00x. Fondok's waterfall — annual and monthly
-    # alike, per the methodology — returns capital and pays the preferred
-    # return PRO-RATA to all contributed equity before the promote bands, so
-    # the GP co-invest shares the return of capital and the pref. On the same
-    # flows that convention lands the LP ~2 pts below and the GP ~14 pts above
-    # the source split (the promote dollars are the same cash, allocated by a
-    # different co-invest convention). The deal-level figures above reconcile
-    # regardless; what the engine locks here is the ordering and conservation
-    # under its own convention, not the source model's split.
     assert out.period == "monthly"
+
+    # The pro-rata convention, pinned to four decimals (replaces the source
+    # model's LP 36.2362% / 2.192x, GP 57.6714% / 5.00x — see the docstring).
+    assert out.lp.irr == pytest.approx(0.3423, abs=5e-5), out.lp.irr
+    assert out.lp.equity_multiple == pytest.approx(2.1499, abs=5e-5), out.lp.equity_multiple
+    assert out.gp.irr == pytest.approx(0.7124, abs=5e-5), out.gp.irr
+    assert out.gp.equity_multiple == pytest.approx(5.3774, abs=5e-5), out.gp.equity_multiple
+
+    # Ordering the convention implies: the LP sits below the deal, the GP above.
     assert out.lp.irr < deal_irr < out.gp.irr, (out.lp.irr, deal_irr, out.gp.irr)
     assert out.lp.equity_multiple < dist / draws < out.gp.equity_multiple
     # Contributions are the actual draws (close + later draws), by ownership.
     assert abs(out.gp.contributed_equity - draws * 0.10) < 1.0
     assert abs(out.lp.contributed_equity - draws * 0.90) < 1.0
-    # The same rows the annual path reports: ROC, pref, then the promote bands.
+    # Pari passu: the GP co-invest takes its 10% of the return of capital and
+    # of the preferred return — the pro-rata rule, visible in the tier rows.
+    roc, pref = out.tier_allocations[0], out.tier_allocations[1]
+    assert (roc.kind, pref.kind) == ("return_of_capital", "preferred")
+    assert roc.gp_amount == pytest.approx(0.10 * roc.total_amount, rel=1e-9)
+    assert pref.gp_amount == pytest.approx(0.10 * pref.total_amount, rel=1e-9)
+    assert roc.total_amount == pytest.approx(draws, abs=1.0)
+    # Then the promote bands, in hurdle order — the same rows the annual path reports.
     kinds = [t.kind for t in out.tier_allocations]
-    assert kinds[:2] == ["return_of_capital", "preferred"]
     assert all(k == "promote" for k in kinds[2:]) and len(kinds) > 2
     # Conservation: every distributed dollar lands with exactly one of LP/GP.
     assert out.reconciles
