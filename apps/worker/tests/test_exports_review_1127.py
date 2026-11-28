@@ -102,11 +102,62 @@ def test_memo_entry_cap_on_a_projected_year1_fallback_does_not_claim_the_t12_bas
     assert ENTRY_NOI_PROJECTED_LABEL == "Entry NOI (projected Year 1)"
     assert ENTRY_CAP_PROJECTED_SUB == "Projected Year 1 NOI ÷ price · re-run the model for the entry basis"
     assert ENTRY_NOI_BASIS not in entry and "undisplaced" not in entry
-    # The engine's own entry NOI, and a payload without the marker, keep the basis.
+    # The engine's own (stamped) entry NOI keeps the basis.
     model["investment_engine"]["entry_noi_basis"] = "run_rate"
     assert ENTRY_CAP_DEFINITION in _tiles(_render_html(kimpton_memo(), model))["Entry Cap (Year 1, undisplaced)"]
+    # Fix 2026-11-28 — a payload without the marker claims NO basis: nothing
+    # stamped the figure, so it reads as an earlier run's.
+    from app.export.labels import ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB
+
     del model["investment_engine"]["entry_noi_basis"]
-    assert ENTRY_CAP_DEFINITION in _tiles(_render_html(kimpton_memo(), model))["Entry Cap (Year 1, undisplaced)"]
+    tiles = _tiles(_render_html(kimpton_memo(), model))
+    assert "Entry Cap (Year 1, undisplaced)" not in tiles
+    assert ENTRY_CAP_EARLIER_RUN_SUB in tiles[ENTRY_CAP_EARLIER_RUN_LABEL]
+    assert ENTRY_NOI_BASIS not in tiles[ENTRY_CAP_EARLIER_RUN_LABEL]
+
+
+def test_memo_entry_cap_on_an_unstamped_entry_noi_is_an_earlier_run_and_claims_no_basis() -> None:
+    """Fix 2026-11-28 — the live scenario on deal b67bfdee: the expense output
+    carries ``run_rate_noi_at_entry`` ($3,028,877 → 8.32%) with no
+    ``run_rate_noi_basis`` stamp (a run before the stamp). The memo tile is
+    labelled "Entry Cap (earlier run)", its sub-line is the earlier-run
+    sentence, the figure line names itself "Entry NOI (earlier run) $3.03M",
+    and the T-12-index basis string appears nowhere on the tile. The same
+    figure WITH the stamp prints the basis exactly as before."""
+    from app.engines.capital import CapitalEngine, CapitalEngineInput
+    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
+    from app.export.labels import (
+        ENTRY_CAP_EARLIER_RUN_LABEL,
+        ENTRY_CAP_EARLIER_RUN_SUB,
+        ENTRY_NOI_EARLIER_RUN_LABEL,
+    )
+    from app.export.live_payload import _build_investment
+    from app.export.memo_pdf import ENTRY_CAP_DEFINITION, _render_html
+
+    cap = CapitalEngine().run(CapitalEngineInput(deal_id=uuid4(), purchase_price=36_400_000, keys=132))
+    expense_output = {"run_rate_noi_at_entry": 3_028_877.0}  # no ``run_rate_noi_basis``: the live row
+    model = kimpton_model()
+    model["investment_engine"] = _build_investment(
+        cap.model_dump(mode="json"), 132, 1_646_245.0, False, expense_output["run_rate_noi_at_entry"],
+        run_rate_basis=expense_output.get("run_rate_noi_basis"),
+    )
+    assert model["investment_engine"]["entry_noi_basis"] == "earlier_run"
+    tiles = _tiles(_render_html(kimpton_memo(), model))
+    assert ENTRY_CAP_LABEL not in tiles and ENTRY_CAP_PROJECTED_LABEL not in tiles
+    entry = tiles[ENTRY_CAP_EARLIER_RUN_LABEL]
+    assert entry == f"{ENTRY_CAP_EARLIER_RUN_LABEL} {ENTRY_CAP_EARLIER_RUN_SUB} 8.32% {ENTRY_NOI_EARLIER_RUN_LABEL} $3.03M"
+    assert ENTRY_CAP_EARLIER_RUN_SUB == "Entry NOI ÷ price · from a model run before the entry basis · re-run the model"
+    assert ENTRY_NOI_BASIS not in entry and "undisplaced" not in entry and REFUSAL_GLYPH not in entry
+
+    expense_output["run_rate_noi_basis"] = ENTRY_NOI_BASIS_STAMP
+    model["investment_engine"] = _build_investment(
+        cap.model_dump(mode="json"), 132, 1_646_245.0, False, expense_output["run_rate_noi_at_entry"],
+        run_rate_basis=expense_output["run_rate_noi_basis"],
+    )
+    assert model["investment_engine"]["entry_noi_basis"] == "run_rate"
+    tiles = _tiles(_render_html(kimpton_memo(), model))
+    assert ENTRY_CAP_EARLIER_RUN_LABEL not in tiles
+    assert tiles[ENTRY_CAP_LABEL] == f"{ENTRY_CAP_LABEL} {ENTRY_CAP_DEFINITION} 8.32% Entry NOI $3.03M"
 
 
 def test_live_payload_memo_prints_the_projected_wording_off_a_real_fallback_block() -> None:

@@ -19,7 +19,7 @@
  *     data-integrity bug.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
+import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import React from 'react';
 import type { EngineOutputsResponse, TimelineResponse } from '@/lib/api';
@@ -294,11 +294,13 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
   const expense = (OUTPUTS as unknown as { engines: { expense: { outputs: Record<string, unknown> } } }).engines.expense.outputs;
   afterEach(() => {
     delete expense.run_rate_noi_at_entry;
+    delete expense.run_rate_noi_basis;
     delete expense.t12_ebitda;
   });
 
   it('strikes the Entry Cap Rate on the entry NOI (not the displaced Year 1) and prints the in-place cap row and tile beside it', () => {
     expense.run_rate_noi_at_entry = 3_400_000; // Year 1 ($3.1M) with its displacement taken out
+    expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP; // ...and the engine's stamp that it was (fix 2026-11-28)
     expense.t12_ebitda = 2_720_000; // the basis statement's own NOI before reserve
     render(<InvestmentTab />);
     expect(rowValueCell('Entry Cap Rate').textContent).toContain('10.00%'); // 3.4M ÷ 34M
@@ -321,14 +323,43 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     cleanup();
     // The engine's own entry NOI: the basis is back and nothing says projected.
     expense.run_rate_noi_at_entry = 3_100_000;
+    expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
     render(<InvestmentTab />);
     expect(screen.getAllByText(ENTRY_NOI_BASIS, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryAllByText(ENTRY_CAP_PROJECTED_SUB, { exact: false })).toHaveLength(0);
     expect(screen.queryAllByText(ENTRY_NOI_PROJECTED_NOTE, { exact: false })).toHaveLength(0);
   });
 
+  it('fix 2026-11-28 — an entry NOI WITHOUT the engine stamp is an earlier run: the two rows and the tile say so, nothing claims the basis; with the stamp the basis is back', () => {
+    // The live scenario (deal b67bfdee): the run published an entry NOI above the displaced
+    // Year 1 and no `run_rate_noi_basis`, because it predates the stamp.
+    expense.run_rate_noi_at_entry = 3_400_000;
+    expense.t12_ebitda = 2_720_000;
+    render(<InvestmentTab />);
+    expect(rowValueCell('Entry Cap Rate').textContent).toContain('10.00%'); // the figure itself is untouched
+    expect(screen.getAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ENTRY_CAP_PROJECTED_SUB, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ENTRY_NOI_PROJECTED_NOTE, { exact: false })).toHaveLength(0);
+    // The Purchase Price tile says what the going-in cap is on.
+    expect(screen.getByText(`10.00% going-in · ${ON_EARLIER_RUN} · 8.00% in-place (T-12)`)).toBeInTheDocument();
+    cleanup();
+
+    // The same figure WITH the engine's stamp: the basis and "without the closure, displacement or ramp".
+    expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
+    render(<InvestmentTab />);
+    expect(screen.getAllByText(ENTRY_NOI_BASIS, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ON_EARLIER_RUN, { exact: false })).toHaveLength(0);
+    expect(screen.getByText(`10.00% going-in ${ON_UNDISPLACED_YEAR_ONE} · 8.00% in-place (T-12)`)).toBeInTheDocument();
+  });
+
   it('an undisturbed deal reads its own Year 1 with nothing to say; no T-12 NOI → a dash, never a derived figure', () => {
     expense.run_rate_noi_at_entry = 3_100_000;
+    expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
     render(<InvestmentTab />);
     expect(rowValueCell('Entry Cap Rate').textContent).toContain('9.12%'); // 3.1M ÷ 34M
     expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);

@@ -66,6 +66,10 @@ from ..engines.timeline import parse_iso_date
 from .labels import (
     BENCHMARK_DEFAULT_NOTE,
     CASH_NOI,
+    ENTRY_NOI_BASIS_EARLIER_RUN as _LABEL_EARLIER_RUN,
+    ENTRY_NOI_BASIS_PROJECTED as _LABEL_PROJECTED,
+    ENTRY_NOI_BASIS_RUN_RATE as _LABEL_RUN_RATE,
+    ENTRY_NOI_BASIS_STAMP,
     IRR_GRID_ENGINE_ERROR_NOTE,
     IRR_GRID_NO_CELLS_NOTE,
     IRR_GRID_NO_TARGET_NOTE,
@@ -155,10 +159,15 @@ def t12_out_of_date(period_end: str | None, months_before_close: int | None) -> 
     return f"T-12 {ends}, {months_before_close} months before close"
 
 #: ``investment_engine.entry_noi_basis`` — which NOI ``entry_noi_usd`` is:
-#: the engine's FON-122 entry NOI, or the bare projected Year 1 an open
-#: hotel's pre-FON-122 run falls back to.
-ENTRY_NOI_BASIS_RUN_RATE = "run_rate"
-ENTRY_NOI_BASIS_PROJECTED_Y1 = "projected_year1"
+#: the engine's FON-122 entry NOI STAMPED with the held-index rule
+#: (``run_rate``); the same field from a run that predates the stamp
+#: (``earlier_run`` — fix 2026-11-28: never inferred from presence, the
+#: 11-24 → 11-28 runs held a ramped Year 1 there); or the bare projected
+#: Year 1 an open hotel's pre-FON-122 run falls back to (``projected_year1``).
+#: The codes are ``labels``' (one vocabulary for the builders and the readers).
+ENTRY_NOI_BASIS_RUN_RATE = _LABEL_RUN_RATE
+ENTRY_NOI_BASIS_EARLIER_RUN = _LABEL_EARLIER_RUN
+ENTRY_NOI_BASIS_PROJECTED_Y1 = _LABEL_PROJECTED
 
 
 def _build_investment(
@@ -172,6 +181,7 @@ def _build_investment(
     cash_noi_y1: float | None = None,
     stabilized_cash_noi: float | None = None,
     t12_ebitda: float | None = None,
+    run_rate_basis: str | None = None,
 ) -> dict[str, Any]:
     """``investment_engine`` block from the capital engine + a derived cap/yield.
 
@@ -182,6 +192,8 @@ def _build_investment(
     statement's own NOI before reserve: the in-place (T-12) cap's numerator.
     ``cash_noi_y1`` / ``stabilized_cash_noi`` are AFTER the reserve — the
     yield-on-cost basis since FON-82 (Sam, 2026-11-11: "same for yield on cost").
+    ``run_rate_basis`` is the engine's ``run_rate_noi_basis`` stamp: only
+    ``labels.ENTRY_NOI_BASIS_STAMP`` makes ``entry_noi_basis`` ``run_rate``.
     """
     out: dict[str, Any] = {}
     uses = capital.get("uses") if isinstance(capital.get("uses"), list) else []
@@ -273,15 +285,21 @@ def _build_investment(
     # The entry NOI itself, in whole dollars — the numerator the workbook's
     # entry-cap FORMULA divides by the purchase price cell, so the cap traces.
     _set(out, "entry_noi_usd", entry_noi)
-    # Review 2026-11-27 — and WHICH figure it is: ``run_rate`` when the engine
-    # published the FON-122 entry NOI; ``projected_year1`` when an open hotel's
-    # run predates the rule and the bare projected Year 1 stands in. The memo,
-    # the workbook and the web print the T-12-index basis only for the former
-    # — a fallback cap never claims a basis it was not struck on.
+    # Review 2026-11-27 — and WHICH figure it is: ``run_rate`` ONLY when the
+    # engine published the entry NOI AND stamped it with the held-index rule
+    # (fix 2026-11-28: a run from before the stamp carries the figure without
+    # it — ``earlier_run``, the 11-24 → 11-28 runs held a ramped Year 1 there);
+    # ``projected_year1`` when an open hotel's run predates the rule and the
+    # bare projected Year 1 stands in. The memo, the workbook and the web print
+    # the T-12-index basis only for ``run_rate`` — a cap never claims a basis it
+    # was not struck on, and presence of the field is not a basis.
     if entry_noi is not None:
-        out["entry_noi_basis"] = (
-            ENTRY_NOI_BASIS_RUN_RATE if run_rate_noi is not None else ENTRY_NOI_BASIS_PROJECTED_Y1
-        )
+        if run_rate_noi is None:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_PROJECTED_Y1
+        elif run_rate_basis == ENTRY_NOI_BASIS_STAMP:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_RUN_RATE
+        else:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_EARLIER_RUN
     if closed_at_entry:
         out_of_date = t12_out_of_date(t12_period_end, t12_months_before_close)
         if out_of_date is not None:
@@ -1992,6 +2010,7 @@ async def _assemble_live_payload(
         cash_noi_y1=_year_one_cash_noi(expense),
         stabilized_cash_noi=stabilization.get("stabilized_cash_noi_usd"),
         t12_ebitda=_num(expense.get("t12_ebitda")),
+        run_rate_basis=expense.get("run_rate_noi_basis") if isinstance(expense.get("run_rate_noi_basis"), str) else None,
     )
     if investment:
         model["investment_engine"] = investment

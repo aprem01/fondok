@@ -80,7 +80,7 @@
  * because keeping the analyst's words does not make their figures current.
  */
 
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, inPlaceCap } from '@/lib/purchasePrice';
+import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -130,6 +130,12 @@ interface DealMetrics {
   /** FON-122 — what prints instead of the going-in cap for a closed-at-purchase hotel without one. */
   capNa: string | null;
   capOnRunRate: boolean;
+  /**
+   * Fix 2026-11-28 — which figure `entryNoi` is, read from the engine's
+   * `expense.run_rate_noi_basis` stamp: the basis is claimed for `held_index`
+   * only; an unstamped entry NOI (`earlier_run`) says so and asks for a re-run.
+   */
+  entryBasis: EntryBasis;
   /**
    * FON-122 (Sam, 2026-11-26) — the entry NOI the going-in cap is struck on
    * (`expense.run_rate_noi_at_entry`: Year 1 at T-12 occupancy and ADR, no
@@ -202,6 +208,7 @@ function extractMetrics(
     g<string>('expense', 't12_period_end'),
     g<number>('expense', 't12_months_before_close'),
     noi,
+    g<string>('expense', 'run_rate_noi_basis'),
   );
   const capNa = atEntry.na ?? null;
   const capOnRunRate = atEntry.normalized;
@@ -235,6 +242,7 @@ function extractMetrics(
     capRate,
     capNa,
     capOnRunRate,
+    entryBasis: atEntry.entryBasis,
     entryNoi: atEntry.entryNoi ?? null,
     inPlaceCap: inPlace ?? null,
     t12Ebitda,
@@ -345,6 +353,10 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
           m.noi != null ? `, not the ${fmtCurrency(m.noi, { compact: true })} projected Year-1 NOI` : ''
         }`,
       );
+    } else if (m.entryBasis === 'earlier_run' && m.entryNoi != null) {
+      // Fix 2026-11-28 — an entry NOI the run published WITHOUT the engine's
+      // basis stamp: the thesis says what it is and never the basis.
+      thesisBits.push(`${cap} against ${fmtCurrency(m.entryNoi, { compact: true })} of entry NOI (${ENTRY_NOI_EARLIER_RUN_NOTE})`);
     } else if (m.entryNoi != null || m.noi != null) {
       // `!= null`, not truthiness: an entry NOI of exactly $0 still prints "$0".
       thesisBits.push(`${cap} against ${fmtCurrency((m.entryNoi ?? m.noi) as number, { compact: true })} of Year-1 NOI`);
@@ -425,7 +437,8 @@ const pctOr = (v: number | null, d = 1): string => (v == null ? '—' : fmtPct(v
  */
 function entryCapSub(m: DealMetrics): string[] {
   if (m.capNa != null) return ['See Yield on Cost on Returns'];
-  if (m.entryNoi != null) return [`Entry NOI ${mm(m.entryNoi)}`, ENTRY_NOI_BASIS];
+  // Fix 2026-11-28 — the basis is said of a STAMPED entry NOI only; an earlier run's names itself.
+  if (m.entryNoi != null) return [`Entry NOI ${mm(m.entryNoi)}`, m.entryBasis === 'held_index' ? ENTRY_NOI_BASIS : ENTRY_NOI_EARLIER_RUN_NOTE];
   if (m.capRate != null) return [ENTRY_CAP_PROJECTED_SUB];
   return [];
 }

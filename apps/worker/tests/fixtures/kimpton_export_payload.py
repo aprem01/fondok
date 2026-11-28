@@ -80,6 +80,10 @@ def kimpton_model() -> dict[str, Any]:
             # reserve (the memo's "T-12 actual of $4.18M").
             "year1_noi_before_reserve_usd": 5_308_245,
             "entry_noi_usd": 5_308_245,
+            # Fix 2026-11-28 — the live builder marks WHICH figure the entry NOI
+            # is; the exports print the basis only for "run_rate" (an engine
+            # stamp), never for the field's presence.
+            "entry_noi_basis": "run_rate",
             "t12_noi_before_reserve_usd": 4_180_000,
             # The caps are these NOIs ÷ the purchase price (the workbook writes
             # them as formulas over those cells).

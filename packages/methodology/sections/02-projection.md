@@ -355,7 +355,9 @@ sub-lines, the entry one ending "… ÷ price" like the T-12's. A run made befor
 an open hotel, so its cap is the projected Year 1 ÷ price; every surface then says exactly that
 ("Projected Year 1 NOI ÷ price · re-run the model for the entry basis"), labels the pair *Entry NOI
 (projected Year 1)* / *Entry Cap (projected Year 1)* — never "undisplaced" — and never attaches the
-basis above to it. A closed hotel whose cap is refused (its T-12 is out of date, or it is not yet open
+basis above to it. The model stamps every entry NOI with the rule it was struck under; an entry NOI
+from a run made before that stamp is labelled *Entry NOI (earlier run)* / *Entry Cap (earlier run)*
+with "re-run the model" and never claims the basis either. A closed hotel whose cap is refused (its T-12 is out of date, or it is not yet open
 with no entry NOI) shows the reason and "See Yield on Cost", not a basis or an entry NOI figure, and
 the memo records no refusal for an absence the reason already explains. In the Excel model (cover and Assumptions) each numerator is its own
 whole-dollar row — *Entry NOI (Year 1, undisplaced)* and *T-12 NOI (before FF&E reserve)* — and each

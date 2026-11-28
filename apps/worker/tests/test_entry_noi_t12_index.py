@@ -236,6 +236,14 @@ async def test_sams_scenario_the_entry_noi_is_year_1_at_the_t12_index_with_no_di
     assert a < c < b
     assert acc["expense"].run_rate_noi_at_entry == pytest.approx(c)
     assert acc["expense"].run_rate_noi_at_entry != pytest.approx(b)
+    # Fix 2026-11-28 — and the engine STAMPS the rule it struck (c) under, so no
+    # reader has to infer the basis from the field being present (the 11-24 →
+    # 11-28 runs held (b) in the same field). ``labels`` re-exports the word.
+    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
+    from app.export.labels import ENTRY_NOI_BASIS_STAMP as LABELS_STAMP
+
+    assert acc["expense"].run_rate_noi_basis == ENTRY_NOI_BASIS_STAMP == LABELS_STAMP == "year1_t12_index"
+    assert "run_rate_noi_basis" in acc["expense"].model_dump(mode="json")
     # The ramp's upside the old entry NOI carried: Year 1 ADR a third of the way to parity.
     assert y1_b.adr == pytest.approx(254.04, abs=0.05) and y1_b.adr > t12.adr
     # The entry basis: the T-12's own occupancy and ADR (at the year's market step).

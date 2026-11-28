@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..engines.expense import ENTRY_NOI_BASIS_STAMP
+
 #: NOI before the FF&E reserve — the headline / entry-cap basis.
 NOI_BEFORE_RESERVE = "NOI (before FF&E reserve)"
 
@@ -64,24 +66,91 @@ ENTRY_CAP_PROJECTED_LABEL = "Entry Cap (projected Year 1)"
 #: ``investment_engine.entry_noi_basis`` when the projected Year 1 stands in
 #: (``live_payload.ENTRY_NOI_BASIS_PROJECTED_Y1`` writes the same code).
 ENTRY_NOI_BASIS_PROJECTED = "projected_year1"
+#: ``entry_noi_basis`` when the engine struck the entry NOI under the held-index
+#: rule — the ONLY code the basis string above is printed for
+#: (``live_payload.ENTRY_NOI_BASIS_RUN_RATE`` writes the same code).
+ENTRY_NOI_BASIS_RUN_RATE = "run_rate"
+#: Fix 2026-11-28 (live walk on deal b67bfdee) — ``entry_noi_basis`` when the
+#: run published ``run_rate_noi_at_entry`` WITHOUT the engine's basis stamp
+#: (``ENTRY_NOI_BASIS_STAMP``, below): a run from before the stamp. Between
+#: 2026-11-24 and 2026-11-28 that field held an undisplaced-but-RAMPED Year 1,
+#: so presence alone proves nothing about the basis; the figure is quoted as
+#: what it is — an earlier run's — with the re-run ask, and never with the
+#: basis string. A payload with an entry NOI and NO ``entry_noi_basis`` at all
+#: is read the same way: nothing stamped it.
+ENTRY_NOI_BASIS_EARLIER_RUN = "earlier_run"
+#: The engine's stamp on ``expense.run_rate_noi_basis`` that earns ``run_rate``
+#: (defined beside the field it stamps, in ``app.engines.expense``; the web's
+#: ``ENTRY_NOI_BASIS_STAMP`` is the same word).
+ENTRY_NOI_BASIS_STAMP = ENTRY_NOI_BASIS_STAMP
+#: What the Entry NOI row / the tile's figure line says beside an earlier run's
+#: figure, and what the entry-cap row / tile sub-line says. The web's
+#: ``ENTRY_NOI_EARLIER_RUN_NOTE`` / ``ENTRY_CAP_EARLIER_RUN_SUB`` are the same words.
+ENTRY_NOI_EARLIER_RUN_NOTE = "Entry NOI from a model run before the entry basis · re-run the model"
+ENTRY_CAP_EARLIER_RUN_SUB = "Entry NOI ÷ price · from a model run before the entry basis · re-run the model"
+#: ...and what the pair is CALLED then (never "undisplaced" — the figure may
+#: carry the ramp). The web's ``ENTRY_NOI_EARLIER_RUN_LABEL`` /
+#: ``ENTRY_CAP_EARLIER_RUN_LABEL`` are the same words.
+ENTRY_NOI_EARLIER_RUN_LABEL = "Entry NOI (earlier run)"
+ENTRY_CAP_EARLIER_RUN_LABEL = "Entry Cap (earlier run)"
 #: The in-place pair's numerator row, and why it is absent.
 T12_NOI_LABEL = "T-12 NOI (before FF&E reserve)"
 T12_NOI_MISSING = "no twelve-month statement"
 
 
+def entry_basis_code(inv: Any) -> str | None:
+    """The payload's ``investment_engine.entry_noi_basis`` code, or None."""
+    code = inv.get("entry_noi_basis") if isinstance(inv, dict) else None
+    return code if isinstance(code, str) else None
+
+
 def entry_basis_is_projected(inv: Any) -> bool:
     """True when the payload says the entry NOI is the bare projected Year 1."""
-    return isinstance(inv, dict) and inv.get("entry_noi_basis") == ENTRY_NOI_BASIS_PROJECTED
+    return entry_basis_code(inv) == ENTRY_NOI_BASIS_PROJECTED
+
+
+def entry_basis_is_run_rate(inv: Any) -> bool:
+    """True ONLY when the payload says the engine stamped the entry NOI with the
+    held-index basis — the one case ``ENTRY_NOI_BASIS`` may be printed for."""
+    return entry_basis_code(inv) == ENTRY_NOI_BASIS_RUN_RATE
+
+
+def entry_basis_is_earlier_run(inv: Any) -> bool:
+    """True when the entry NOI is an earlier run's: marked ``earlier_run``, or
+    carrying no basis code at all (nothing stamped it). Never inferred from the
+    figure being present."""
+    return not entry_basis_is_run_rate(inv) and not entry_basis_is_projected(inv)
 
 
 def entry_noi_label(inv: Any) -> str:
     """The Entry NOI row label for this payload (nit 4: one rule everywhere)."""
-    return ENTRY_NOI_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_NOI_LABEL
+    if entry_basis_is_run_rate(inv):
+        return ENTRY_NOI_LABEL
+    return ENTRY_NOI_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_NOI_EARLIER_RUN_LABEL
 
 
 def entry_cap_label(inv: Any) -> str:
     """The entry-cap row / tile label for this payload."""
-    return ENTRY_CAP_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_CAP_LABEL
+    if entry_basis_is_run_rate(inv):
+        return ENTRY_CAP_LABEL
+    return ENTRY_CAP_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_CAP_EARLIER_RUN_LABEL
+
+
+def entry_noi_note(inv: Any) -> str:
+    """The sentence beside the Entry NOI figure: the basis string for a stamped
+    entry NOI, else what the figure is and the re-run ask."""
+    if entry_basis_is_run_rate(inv):
+        return ENTRY_NOI_BASIS
+    return ENTRY_NOI_PROJECTED_NOTE if entry_basis_is_projected(inv) else ENTRY_NOI_EARLIER_RUN_NOTE
+
+
+def entry_cap_fallback_sub(inv: Any) -> str | None:
+    """The entry-cap row / tile sub-line when the cap is NOT on a stamped entry
+    NOI (the projected or the earlier-run sentence); None when it is, so the
+    caller prints its own formula / basis line."""
+    if entry_basis_is_run_rate(inv):
+        return None
+    return ENTRY_CAP_PROJECTED_SUB if entry_basis_is_projected(inv) else ENTRY_CAP_EARLIER_RUN_SUB
 
 #: NOI net of the FF&E reserve.
 CASH_NOI = "Cash NOI (after FF&E reserve)"

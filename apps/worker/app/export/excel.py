@@ -99,15 +99,13 @@ from .labels import (
     line_label,
     source_display,
     ENTRY_CAP_LABEL,
-    ENTRY_CAP_PROJECTED_SUB,
-    ENTRY_NOI_BASIS,
     ENTRY_NOI_LABEL,
-    ENTRY_NOI_PROJECTED_NOTE,
     T12_NOI_LABEL,
     T12_NOI_MISSING,
-    entry_basis_is_projected,
+    entry_cap_fallback_sub,
     entry_cap_label,
     entry_noi_label,
+    entry_noi_note,
 )
 from .refusals import (
     as_float,
@@ -150,11 +148,10 @@ def _entry_cap_headline(inv: dict[str, Any]) -> tuple[str, Any]:
 
 def _entry_cap_note(inv: dict[str, Any]) -> str:
     """The Assumptions Entry Cap row's note: the formula over the two cells, or
-    — when the cap is on the bare projected Year 1 — what it is on and the
-    re-run ask (the one sentence every surface prints for that case)."""
-    if entry_basis_is_projected(inv):
-        return ENTRY_CAP_PROJECTED_SUB
-    return "= Entry NOI ÷ Purchase Price"
+    — when the cap is on the bare projected Year 1, or on an earlier run's
+    unstamped entry NOI (fix 2026-11-28) — what it is on and the re-run ask
+    (the one sentence every surface prints for that case)."""
+    return entry_cap_fallback_sub(inv) or "= Entry NOI ÷ Purchase Price"
 
 
 def _entry_cap_missing(inv: dict[str, Any], default: str) -> str:
@@ -214,13 +211,12 @@ def _renovation_part_missing(inv: dict[str, Any]) -> str:
 
 
 def _entry_noi_note(inv: dict[str, Any]) -> str:
-    """The Entry NOI row's note: the FON-122 basis string, unless the payload
-    says the figure is the bare projected Year 1 (an open hotel's pre-FON-122
-    run) — then the note says that, and asks for a re-run, rather than
-    claiming a basis the cap was not struck on."""
-    if inv.get("entry_noi_basis") == "projected_year1":
-        return ENTRY_NOI_PROJECTED_NOTE
-    return ENTRY_NOI_BASIS
+    """The Entry NOI row's note: the FON-122 basis string ONLY when the payload
+    says the engine stamped the figure (``entry_noi_basis == "run_rate"``);
+    otherwise what the figure is — the bare projected Year 1, or an earlier
+    run's unstamped entry NOI (fix 2026-11-28) — and the re-run ask, rather
+    than claiming a basis the cap was not struck on."""
+    return entry_noi_note(inv)
 
 
 class _Ratio:

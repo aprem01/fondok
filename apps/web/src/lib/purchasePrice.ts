@@ -177,6 +177,36 @@ export const ENTRY_NOI_PROJECTED_LABEL = 'Entry NOI (projected Year 1)';
 export const ENTRY_CAP_PROJECTED_LABEL = 'Entry Cap (projected Year 1)';
 /** Beside the Entry NOI figure itself on that fallback (the worker's `labels.ENTRY_NOI_PROJECTED_NOTE`). */
 export const ENTRY_NOI_PROJECTED_NOTE = 'Projected Year 1 NOI · re-run the model for the entry basis';
+/**
+ * Fix 2026-11-28 (live walk on deal b67bfdee) — the engine STAMPS the rule the
+ * entry NOI was struck under (`expense.run_rate_noi_basis`), and this is the ONE
+ * value that earns the basis string above. A run from before the stamp carries
+ * `run_rate_noi_at_entry` without it — between 2026-11-24 and 2026-11-28 that
+ * field held an undisplaced-but-RAMPED Year 1 — so the field's presence proves
+ * nothing about the basis. The worker's `app.engines.expense.ENTRY_NOI_BASIS_STAMP`
+ * (re-exported by `labels`) is the same word.
+ */
+export const ENTRY_NOI_BASIS_STAMP = 'year1_t12_index';
+/**
+ * What every surface says instead for an UNSTAMPED entry NOI (an earlier run's):
+ * what the figure is and the re-run ask — never the basis. The worker's
+ * `labels.ENTRY_NOI_EARLIER_RUN_NOTE` / `ENTRY_CAP_EARLIER_RUN_SUB` /
+ * `ENTRY_NOI_EARLIER_RUN_LABEL` / `ENTRY_CAP_EARLIER_RUN_LABEL` are the same words.
+ */
+export const ENTRY_NOI_EARLIER_RUN_NOTE = 'Entry NOI from a model run before the entry basis · re-run the model';
+export const ENTRY_CAP_EARLIER_RUN_SUB = 'Entry NOI ÷ price · from a model run before the entry basis · re-run the model';
+export const ENTRY_NOI_EARLIER_RUN_LABEL = 'Entry NOI (earlier run)';
+export const ENTRY_CAP_EARLIER_RUN_LABEL = 'Entry Cap (earlier run)';
+/** Beside a going-in cap struck on an earlier run's entry NOI — where `ON_UNDISPLACED_YEAR_ONE` would otherwise go. */
+export const ON_EARLIER_RUN = 'from a model run before the entry basis · re-run the model';
+/**
+ * Which figure the entry NOI on screen is:
+ *  - `held_index` — the engine's entry NOI, stamped (`run_rate_noi_basis === ENTRY_NOI_BASIS_STAMP`): the basis may be claimed;
+ *  - `earlier_run` — an entry NOI the run published WITHOUT the stamp: an earlier run's, the basis is never claimed;
+ *  - `projected` — an open hotel's run that published no entry NOI: the projected Year 1 stands in;
+ *  - `closed` — a closed-at-purchase hotel with no entry NOI: the cap is refused, nothing to claim.
+ */
+export type EntryBasis = 'held_index' | 'earlier_run' | 'projected' | 'closed';
 /** Said beside a cap whose entry NOI is NOT the projected Year 1 (a closure, a displacement or the ramp was taken out). */
 export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 at T-12 occupancy and ADR, without the closure, displacement or ramp';
 /** @deprecated the "closing for renovation" wording is retired; the old name maps to the new text. */
@@ -229,8 +259,10 @@ export interface ClosedAtEntry {
   notYetOpen: boolean;
   /** What prints instead of the cap, when it does not read; undefined when it does. */
   na: string | undefined;
-  /** The entry NOI is not the projected Year 1: a closure, a displacement or the penetration ramp was taken out of it. */
+  /** The entry NOI is not the projected Year 1: a closure, a displacement or the penetration ramp was taken out of it — said ONLY of a stamped (`held_index`) entry NOI. */
   normalized: boolean;
+  /** Which figure `entryNoi` is (fix 2026-11-28): read from the engine's stamp, never from the figure being present. */
+  entryBasis: EntryBasis;
 }
 
 /**
@@ -240,6 +272,10 @@ export interface ClosedAtEntry {
  * published it only for a closed hotel, so an open hotel without it falls back
  * to its own Year 1 on the caller's side (`entryNoi` undefined here). `year1Noi`
  * (the projected Year 1) only says whether the entry NOI was normalized.
+ * `runRateBasis` is the engine's `run_rate_noi_basis` stamp (fix 2026-11-28):
+ * only `ENTRY_NOI_BASIS_STAMP` makes the entry NOI `held_index`; an entry NOI
+ * without it is an earlier run's, and nothing about its basis is claimed —
+ * not the basis string, not "normalized".
  */
 export function closedAtEntry(
   closedMonths: number | null | undefined,
@@ -248,6 +284,7 @@ export function closedAtEntry(
   t12PeriodEnd?: string | null,
   t12MonthsBeforeClose?: number | null,
   year1Noi?: number | null,
+  runRateBasis?: string | null,
 ): ClosedAtEntry {
   const closed = (closedMonths ?? 0) > 0;
   const entryNoi = typeof runRateNoi === 'number' && Number.isFinite(runRateNoi) ? runRateNoi : undefined;
@@ -255,9 +292,48 @@ export function closedAtEntry(
   const cap = outOfDate === undefined && entryNoi !== undefined && price != null && price > 0 ? entryNoi / price : undefined;
   const notYetOpen = closed && outOfDate === undefined && cap === undefined;
   const na = outOfDate !== undefined ? `n/a, ${outOfDate}` : notYetOpen ? NOT_YET_OPEN : undefined;
-  const normalized = entryNoi !== undefined
+  const entryBasis: EntryBasis = entryNoi !== undefined
+    ? (runRateBasis === ENTRY_NOI_BASIS_STAMP ? 'held_index' : 'earlier_run')
+    : closed ? 'closed' : 'projected';
+  const normalized = entryNoi !== undefined && entryBasis === 'held_index'
     && (closed || (typeof year1Noi === 'number' && Number.isFinite(year1Noi) && Math.abs(entryNoi - year1Noi) > 0.5));
-  return { closed, entryNoi, cap, outOfDate, notYetOpen, na, normalized };
+  return { closed, entryNoi, cap, outOfDate, notYetOpen, na, normalized, entryBasis };
+}
+
+/**
+ * The sentence beside the Entry NOI figure: the basis string for a stamped
+ * entry NOI, else what the figure is and the re-run ask; null for a closed
+ * hotel with no entry NOI (the row prints "n/a, not yet open" instead).
+ */
+export function entryNoiNote(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string | null {
+  switch (atEntry.entryBasis) {
+    case 'held_index': return ENTRY_NOI_BASIS;
+    case 'earlier_run': return ENTRY_NOI_EARLIER_RUN_NOTE;
+    case 'projected': return ENTRY_NOI_PROJECTED_NOTE;
+    default: return null;
+  }
+}
+
+/**
+ * The entry-cap row / tile sub-line when the cap is NOT on a stamped entry NOI
+ * (the projected or the earlier-run sentence); null when it is, so the caller
+ * prints its own formula / basis line.
+ */
+export function entryCapFallbackSub(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string | null {
+  switch (atEntry.entryBasis) {
+    case 'earlier_run': return ENTRY_CAP_EARLIER_RUN_SUB;
+    case 'projected': return ENTRY_CAP_PROJECTED_SUB;
+    default: return null;
+  }
+}
+
+/** What the Entry Cap popover calls its Entry NOI input (nit 4: the figure names itself when it is not the stamped entry NOI). */
+export function entryNoiInputLabel(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string {
+  switch (atEntry.entryBasis) {
+    case 'earlier_run': return ENTRY_NOI_EARLIER_RUN_LABEL;
+    case 'projected': return ENTRY_NOI_PROJECTED_LABEL;
+    default: return 'Entry NOI';
+  }
 }
 
 /**

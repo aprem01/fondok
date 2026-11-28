@@ -63,9 +63,12 @@ from .labels import (
     ENTRY_CAP_LABEL,
     ENTRY_CAP_PROJECTED_SUB,
     ENTRY_NOI_BASIS,
+    ENTRY_NOI_EARLIER_RUN_LABEL,
     ENTRY_NOI_PROJECTED_LABEL,
     T12_NOI_MISSING,
     entry_basis_is_projected,
+    entry_basis_is_run_rate,
+    entry_cap_fallback_sub,
     entry_cap_label,
     EXIT_SCHEDULE_COLUMNS,
     EXIT_SCHEDULE_NO_RETURNS_NOTE,
@@ -163,9 +166,10 @@ def _entry_cap_definition(inv: dict[str, Any]) -> str:
         return ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
     if inv.get("entry_cap_not_yet_open"):
         return ENTRY_CAP_NOT_YET_OPEN_DEFINITION
-    if entry_basis_is_projected(inv):
-        return ENTRY_CAP_PROJECTED_DEFINITION
-    return ENTRY_CAP_DEFINITION
+    # Fix 2026-11-28 — the basis line is printed ONLY for a stamped entry NOI
+    # (``run_rate``); a projected fallback or an earlier run's unstamped figure
+    # prints its own sentence with the re-run ask.
+    return entry_cap_fallback_sub(inv) or ENTRY_CAP_DEFINITION
 
 
 def _noi_behind(
@@ -192,7 +196,12 @@ def _entry_noi_behind(inv: dict[str, Any]) -> str:
     shows no basis (finding 2) — and the projected label on a fallback."""
     if _entry_cap_refusal(inv) is not None:
         return _noi_behind(ENTRY_NOI_SHORT, inv.get("entry_noi_usd"), "entry_noi", "entry NOI", absent=ENTRY_CAP_REFUSED_SUB)
-    label = ENTRY_NOI_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_NOI_SHORT
+    if entry_basis_is_run_rate(inv):
+        label = ENTRY_NOI_SHORT
+    elif entry_basis_is_projected(inv):
+        label = ENTRY_NOI_PROJECTED_LABEL
+    else:
+        label = ENTRY_NOI_EARLIER_RUN_LABEL  # fix 2026-11-28: an unstamped figure names itself
     return _noi_behind(label, inv.get("entry_noi_usd"), "entry_noi", "entry NOI")
 
 

@@ -47,7 +47,7 @@ import RenovationBudgetSources from './RenovationBudgetSources';
 import PurchasePriceField, { type PurchasePriceRunner } from './PurchasePriceField';
 import CloseDateField, { closeDatePatch } from './CloseDateField';
 import { useDocuments } from '@/lib/hooks/useDocuments';
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryNoiIsProjected, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
+import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
 import RenovationDisplacementSchedule, {
   RENOVATION_SCHEDULE_KEY,
   parseRenovationSchedule,
@@ -646,13 +646,16 @@ export default function InvestmentTab() {
     getEngineField<string>(outputs, 'expense', 't12_period_end'),
     getEngineField<number>(outputs, 'expense', 't12_months_before_close'),
     entryNoi,
+    // Fix 2026-11-28 — the engine's stamp: the basis is read from it, never
+    // from `run_rate_noi_at_entry` being present (an earlier run's figure).
+    getEngineField<string>(outputs, 'expense', 'run_rate_noi_basis'),
   );
   // FON-122 — "n/a, …" when a closed-at-purchase hotel has no cap to print.
   const { na: capNa } = atEntry;
-  // Review 2026-11-27 (nit 4) — the entry NOI on screen is the bare projected
-  // Year 1 (the run published none): the two rows say so, in the same words
-  // as the exports, instead of an empty note and an unlabelled figure.
-  const entryProjected = entryNoiIsProjected(atEntry);
+  // Review 2026-11-27 (nit 4) / fix 2026-11-28 — the two rows say which figure
+  // the entry NOI on screen is (`atEntry.entryBasis`), in the same words as the
+  // exports: the basis for a stamped entry NOI only, "projected" when the run
+  // published none, "earlier run" when it published one without the stamp.
   const entryCap = atEntry.closed
     ? atEntry.cap
     : has(atEntry.cap)
@@ -843,7 +846,7 @@ export default function InvestmentTab() {
             const kpis = [
               { label: 'Total Cost Basis', value: mm(totalUses), sub: has(totalUsesPerKey) ? `${fmtCurrency(totalUsesPerKey)} / key` : '' },
               // FON-122 — the going-in cap on the entry NOI (Year 1 at T-12 occupancy and ADR, no displacement), and the in-place (T-12) cap beside it when the T-12 states one.
-              { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} going-in${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : '' },
+              { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} going-in${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : '' },
               // FON-101 — the tile names the source the budget is on (OM broker ·
               // PIP / CapEx document · analyst override) after the per-key figure.
               { label: 'Renovation / PIP', value: mm(renoTotal),
@@ -884,7 +887,7 @@ export default function InvestmentTab() {
                 value: has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(entryNoi), link: { label: '→ P&L', tab: 'pl' },
                 // FON-44 — the headline NOI states its basis (full definition in Methodology);
                 // FON-122 — and that it is Year 1 with no closure and no displacement.
-                note: [wEntryNoi.basisConfirmed ? NOI_BEFORE_RESERVE_DEFINITION : null, has(atEntry.entryNoi) ? ENTRY_NOI_BASIS : entryProjected ? ENTRY_NOI_PROJECTED_NOTE : null].filter(Boolean).join(' · ') || undefined,
+                note: [wEntryNoi.basisConfirmed ? NOI_BEFORE_RESERVE_DEFINITION : null, entryNoiNote(atEntry)].filter(Boolean).join(' · ') || undefined,
               },
               {
                 id: 'entryCap', label: 'Entry Cap Rate', kind: 'calc',
@@ -894,7 +897,7 @@ export default function InvestmentTab() {
                 // formula (review 2026-11-27: `ENTRY_CAP_SUB`, no longer the same 70-character sentence twice)
                 // only when the entry NOI is not the projected Year 1; on a projected
                 // fallback it says so and asks for a re-run (nit 4).
-                note: [capNa ? 'See Yield on Cost on Returns' : atEntry.normalized ? ENTRY_CAP_SUB : entryProjected && has(entryCap) ? ENTRY_CAP_PROJECTED_SUB : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
+                note: [capNa ? 'See Yield on Cost on Returns' : atEntry.normalized ? ENTRY_CAP_SUB : has(entryCap) ? entryCapFallbackSub(atEntry) : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
               },
               {
                 // FON-122 — the in-place cap: the T-12's own NOI before reserve ÷ price; "—" when it states none.

@@ -28,6 +28,16 @@ from .base import BaseEngine
 from .fb_revenue import FBRevenueOutput, FBRevenueYear
 from .stabilization import StabilizedYear, build_stabilized_year
 
+#: Entry-basis stamp (fix 2026-11-28). The engine writes this beside
+#: ``run_rate_noi_at_entry`` whenever that figure was struck under the held-index
+#: rule (Year 1 at the T-12's own occupancy and ADR, no closure, no displacement,
+#: before the FF&E reserve). A run from before the stamp carries the field
+#: WITHOUT it, and every surface then says "earlier run" instead of inferring
+#: the basis from the figure's presence — between 2026-11-24 and 2026-11-28 the
+#: same field held an undisplaced-but-RAMPED Year 1. ``app.export.labels``
+#: re-exports it as ``ENTRY_NOI_BASIS_STAMP``; the web's constant is the same word.
+ENTRY_NOI_BASIS_STAMP = "year1_t12_index"
+
 
 # Industry margin defaults (expense as % of *its* revenue category for departmental,
 # % of total revenue for undistributed, % of revenue for mgmt/FF&E).
@@ -438,6 +448,12 @@ class ExpenseEngineOutput(BaseModel):
     # the three reads its own ``years[0].noi_institutional`` here. The field keeps
     # its name for payload compatibility. ``None`` only when the engine built no years.
     run_rate_noi_at_entry: float | None = None
+    # Fix 2026-11-28 — WHICH rule ``run_rate_noi_at_entry`` was struck under:
+    # :data:`ENTRY_NOI_BASIS_STAMP` whenever the figure above is published.
+    # Absent on a run from before the stamp: the exports and the web then label
+    # that figure "earlier run" and never claim the T-12-index basis for it.
+    # ``None`` only when there is no entry NOI to stamp.
+    run_rate_noi_basis: str | None = None
     # FON-122 — the basis statement's own full-period NOI before the FF&E
     # reserve (T-12 EBITDA, an input echo): the in-place cap's numerator.
     t12_ebitda: float | None = None
@@ -1399,6 +1415,9 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
             run_rate_noi_at_entry = self._entry_year_one_noi(payload)
         elif years:
             run_rate_noi_at_entry = years[0].noi_institutional
+        # Fix 2026-11-28 — stamp the rule the figure was struck under, so no
+        # reader has to infer the basis from the field being present.
+        run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP if run_rate_noi_at_entry is not None else None
         if payload.actual_revenue is not None:
             actual_by_year = {row.year: row for row in payload.actual_revenue.years}
             open_by_year = {row.year: row for row in payload.revenue.years}
@@ -1560,6 +1579,7 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
 
         return ExpenseEngineOutput(
             run_rate_noi_at_entry=run_rate_noi_at_entry,
+            run_rate_noi_basis=run_rate_noi_basis,
             t12_ebitda=payload.t12_ebitda,
             t12_period_end=payload.t12_period_end,
             t12_months_before_close=payload.t12_months_before_close,

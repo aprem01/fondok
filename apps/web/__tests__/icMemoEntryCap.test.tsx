@@ -83,7 +83,7 @@ vi.mock('@/lib/api', async () => {
 });
 
 import ICMemoTab from '@/components/project/ICMemoTab';
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB } from '@/lib/purchasePrice';
+import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB } from '@/lib/purchasePrice';
 import type { Project } from '@/lib/project';
 
 const PROJECT = { id: 0, name: 'Kimpton Hotel' } as unknown as Project;
@@ -102,6 +102,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     fx.outputs = outputs({
       years: [{ year: 1, noi: 1_210_000, noi_institutional: 1_650_000 }],
       run_rate_noi_at_entry: 3_028_877,
+      run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP, // the engine's stamp (fix 2026-11-28): the basis is said of THIS
       t12_ebitda: 2_347_800,
     });
     render(<ICMemoTab project={PROJECT} />);
@@ -165,6 +166,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     fx.outputs = outputs({
       years: [{ year: 1, noi: -400_000, noi_institutional: 0 }],
       run_rate_noi_at_entry: 0,
+      run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP,
       t12_ebitda: 0,
     });
     render(<ICMemoTab project={PROJECT} />);
@@ -178,6 +180,46 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     expect(screen.getByText('0.00% · T-12 NOI $0.00M')).toBeInTheDocument();
     // The falsy-zero bug: `entryNoi ?? noi` of 0 used to drop the NOI from the thesis.
     expect(screen.getByText(/entering on a 0\.0% going-in cap against \$0 of Year-1 NOI/)).toBeInTheDocument();
+  });
+});
+
+describe('ICMemoTab — an entry NOI without the engine stamp is an earlier run (fix 2026-11-28, the live b67bfdee row)', () => {
+  const live = {
+    years: [{ year: 1, noi: 1_210_000, noi_institutional: 1_650_000 }],
+    run_rate_noi_at_entry: 3_028_877, // published by the 2026-11-24 run — the OLD ramped figure — with no `run_rate_noi_basis`
+    t12_ebitda: 2_347_800,
+  };
+
+  it('the tile prints 8.32% over "Entry NOI $3.03M" with the earlier-run note, the thesis says the same, and the basis string is nowhere on the memo', () => {
+    fx.outputs = outputs(live);
+    render(<ICMemoTab project={PROJECT} />);
+
+    const cap = tile('Going-In Cap Rate');
+    expect(within(cap).getByText('8.32%')).toBeInTheDocument(); // the figure itself is untouched
+    expect(within(cap).getByText('Entry NOI $3.03M')).toBeInTheDocument();
+    expect(within(cap).getByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeInTheDocument();
+    expect(ENTRY_NOI_EARLIER_RUN_NOTE).toBe('Entry NOI from a model run before the entry basis · re-run the model');
+    expect(within(cap).queryByText(ENTRY_NOI_BASIS)).toBeNull();
+    expect(within(cap).queryByText(ENTRY_CAP_PROJECTED_SUB)).toBeNull();
+    expect(screen.getByText('8.32% · Entry NOI $3.03M')).toBeInTheDocument();
+
+    const thesis = screen.getByText(/entering on an 8\.3% going-in cap/).textContent ?? '';
+    expect(thesis).toContain(`against $3.0M of entry NOI (${ENTRY_NOI_EARLIER_RUN_NOTE})`);
+    expect(thesis).not.toContain(ENTRY_NOI_BASIS);
+    expect(thesis).not.toContain('without the closure, displacement or ramp');
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+  });
+
+  it('the same row WITH the stamp prints the basis exactly as before', () => {
+    fx.outputs = outputs({ ...live, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP });
+    render(<ICMemoTab project={PROJECT} />);
+    const cap = tile('Going-In Cap Rate');
+    expect(within(cap).getByText('8.32%')).toBeInTheDocument();
+    expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
+    expect(within(cap).queryByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeNull();
+    const thesis = screen.getByText(/entering on an 8\.3% going-in cap/).textContent ?? '';
+    expect(thesis).toContain(`against $3.0M of entry NOI (${ENTRY_NOI_BASIS})`);
+    expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
   });
 });
 

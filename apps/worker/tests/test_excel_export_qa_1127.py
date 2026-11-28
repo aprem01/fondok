@@ -497,15 +497,24 @@ def test_live_investment_block_says_which_noi_the_entry_cap_is_on() -> None:
     published the FON-122 entry NOI, ``projected_year1`` when an open hotel's
     pre-FON-122 run fell back to the bare Year 1, absent with no entry NOI at
     all. The exports print the T-12-index basis only for the first."""
+    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
     from app.export.live_payload import (
+        ENTRY_NOI_BASIS_EARLIER_RUN,
         ENTRY_NOI_BASIS_PROJECTED_Y1,
         ENTRY_NOI_BASIS_RUN_RATE,
         _build_investment,
     )
 
     cap = _sam_capital().model_dump(mode="json")
-    assert _build_investment(cap, 132, 1_500_000.0, False, 1_646_245.0)["entry_noi_basis"] == ENTRY_NOI_BASIS_RUN_RATE
-    assert ENTRY_NOI_BASIS_RUN_RATE == "run_rate"
+    # Fix 2026-11-28 — ``run_rate`` needs the engine's STAMP beside the figure;
+    # the figure alone (a run from before the stamp) is ``earlier_run``.
+    stamped = _build_investment(cap, 132, 1_500_000.0, False, 1_646_245.0, run_rate_basis=ENTRY_NOI_BASIS_STAMP)
+    assert stamped["entry_noi_basis"] == ENTRY_NOI_BASIS_RUN_RATE
+    assert ENTRY_NOI_BASIS_RUN_RATE == "run_rate" and ENTRY_NOI_BASIS_STAMP == "year1_t12_index"
+    unstamped = _build_investment(cap, 132, 1_500_000.0, False, 1_646_245.0)
+    assert unstamped["entry_noi_basis"] == ENTRY_NOI_BASIS_EARLIER_RUN == "earlier_run"
+    assert unstamped["entry_noi_usd"] == stamped["entry_noi_usd"] == 1_646_245.0  # the figure itself is untouched
+    assert _build_investment(cap, 132, 1_500_000.0, False, 1_646_245.0, run_rate_basis="something_else")["entry_noi_basis"] == "earlier_run"
     fallback = _build_investment(cap, 132, 1_500_000.0)
     assert fallback["entry_noi_basis"] == ENTRY_NOI_BASIS_PROJECTED_Y1 == "projected_year1"
     assert fallback["entry_noi_usd"] == 1_500_000.0
@@ -546,14 +555,85 @@ def test_assumptions_entry_noi_note_does_not_claim_the_basis_for_a_projected_fal
     cap_formula = str(_cell(ws, ENTRY_CAP_PROJECTED_LABEL).value)
     assert cap_formula == f"=B{_rows(ws)[ENTRY_NOI_PROJECTED_LABEL]}/B{_rows(ws)['Purchase Price']}"
     assert str(_cell(wb["Cover"], ENTRY_CAP_PROJECTED_LABEL).value).startswith("=")
-    # The engine's own entry NOI (and a payload that predates the marker) keep the basis and the labels.
+    # The engine's own (stamped) entry NOI keeps the basis and the labels.
     model["investment_engine"]["entry_noi_basis"] = "run_rate"
     ws = _workbook(tmp_out, model)["Assumptions"]
     assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_NOI_BASIS
     assert _cell(ws, ENTRY_CAP, 3).value == "= Entry NOI ÷ Purchase Price"
     assert ENTRY_NOI_PROJECTED_LABEL not in _rows(ws)
+    # Fix 2026-11-28 — a payload with NO marker claims nothing: the basis is
+    # never inferred from the figure being there (it reads as an earlier run's).
+    from app.export.labels import ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE
+
     del model["investment_engine"]["entry_noi_basis"]
-    assert _cell(_workbook(tmp_out, model)["Assumptions"], ENTRY_NOI, 3).value == ENTRY_NOI_BASIS
+    ws = _workbook(tmp_out, model)["Assumptions"]
+    assert ENTRY_NOI not in _rows(ws)
+    assert _cell(ws, ENTRY_NOI_EARLIER_RUN_LABEL, 3).value == ENTRY_NOI_EARLIER_RUN_NOTE
+
+
+def test_an_unstamped_entry_noi_is_an_earlier_run_on_the_cover_and_assumptions(tmp_out: Path) -> None:
+    """Fix 2026-11-28 — the live scenario on deal b67bfdee (last run 2026-11-24
+    22:15): the expense output carries ``run_rate_noi_at_entry`` ($3,028,877,
+    the OLD ramped figure) but no ``run_rate_noi_basis`` stamp, because the run
+    predates the stamp. The live payload marks it ``earlier_run``; the workbook
+    labels the pair "(earlier run)", prints the earlier-run note and sub, keeps
+    the formula caps — and the basis string appears on neither sheet. With the
+    stamp, the current assertions hold unchanged."""
+    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
+    from app.export.labels import (
+        ENTRY_CAP_EARLIER_RUN_LABEL,
+        ENTRY_CAP_EARLIER_RUN_SUB,
+        ENTRY_NOI_EARLIER_RUN_LABEL,
+        ENTRY_NOI_EARLIER_RUN_NOTE,
+    )
+    from app.export.live_payload import _build_investment
+
+    cap = _sam_capital().model_dump(mode="json")
+    expense_output = {"run_rate_noi_at_entry": 3_028_877.0, "years": [{"noi_institutional": 1_646_245.0}]}
+    assert "run_rate_noi_basis" not in expense_output  # the live row
+    model = _kimpton()
+    model["investment_engine"] = _build_investment(
+        cap, 132, 1_646_245.0, False, expense_output["run_rate_noi_at_entry"],
+        run_rate_basis=expense_output.get("run_rate_noi_basis"),
+    )
+    assert model["investment_engine"]["entry_noi_basis"] == "earlier_run"
+    assert model["investment_engine"]["entry_cap_rate_year1_uw"] == pytest.approx(3_028_877 / 36_400_000)  # 8.32%
+
+    wb = _workbook(tmp_out, model)
+    for sheet in ("Cover", "Assumptions"):
+        rows = _rows(wb[sheet])
+        assert ENTRY_NOI not in rows and ENTRY_CAP not in rows, sheet
+        assert ENTRY_NOI_EARLIER_RUN_LABEL in rows and ENTRY_CAP_EARLIER_RUN_LABEL in rows, sheet
+        assert rows[ENTRY_CAP_EARLIER_RUN_LABEL] == rows[ENTRY_NOI_EARLIER_RUN_LABEL] + 1, sheet
+        assert _cell(wb[sheet], ENTRY_NOI_EARLIER_RUN_LABEL).value == 3_028_877
+        assert str(_cell(wb[sheet], ENTRY_CAP_EARLIER_RUN_LABEL).value) == (
+            f"=B{rows[ENTRY_NOI_EARLIER_RUN_LABEL]}/B{rows['Purchase Price']}"
+        )
+        for r in range(1, wb[sheet].max_row + 1):
+            for c in range(1, 4):
+                assert wb[sheet].cell(row=r, column=c).value != ENTRY_NOI_BASIS, (sheet, r, c)
+    ws = wb["Assumptions"]
+    assert _cell(ws, ENTRY_NOI_EARLIER_RUN_LABEL, 3).value == ENTRY_NOI_EARLIER_RUN_NOTE
+    assert _cell(ws, ENTRY_CAP_EARLIER_RUN_LABEL, 3).value == ENTRY_CAP_EARLIER_RUN_SUB
+    assert ENTRY_NOI_EARLIER_RUN_LABEL == "Entry NOI (earlier run)"
+    assert ENTRY_CAP_EARLIER_RUN_LABEL == "Entry Cap (earlier run)"
+    assert ENTRY_NOI_EARLIER_RUN_NOTE == "Entry NOI from a model run before the entry basis · re-run the model"
+    assert ENTRY_CAP_EARLIER_RUN_SUB == "Entry NOI ÷ price · from a model run before the entry basis · re-run the model"
+
+    # The same figure WITH the engine's stamp: the basis, the "undisplaced" labels, nothing says earlier run.
+    expense_output["run_rate_noi_basis"] = ENTRY_NOI_BASIS_STAMP
+    model["investment_engine"] = _build_investment(
+        cap, 132, 1_646_245.0, False, expense_output["run_rate_noi_at_entry"],
+        run_rate_basis=expense_output["run_rate_noi_basis"],
+    )
+    assert model["investment_engine"]["entry_noi_basis"] == "run_rate"
+    wb = _workbook(tmp_out, model)
+    ws = wb["Assumptions"]
+    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_NOI_BASIS
+    assert _cell(ws, ENTRY_CAP, 3).value == "= Entry NOI ÷ Purchase Price"
+    assert _cell(ws, ENTRY_NOI).value == 3_028_877
+    for sheet in ("Cover", "Assumptions"):
+        assert ENTRY_NOI_EARLIER_RUN_LABEL not in _rows(wb[sheet]) and ENTRY_CAP_EARLIER_RUN_LABEL not in _rows(wb[sheet])
 
 
 def _assert_formula_caps(ws, *, price_label: str = "Purchase Price") -> None:
