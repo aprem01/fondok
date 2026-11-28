@@ -206,12 +206,14 @@ def _tiles_and_refusals(model: dict) -> tuple[dict[str, str], list[tuple[str, st
 
 
 def test_memo_not_yet_open_entry_tile_says_why_and_records_no_refusal() -> None:
-    from app.export.memo_pdf import ENTRY_CAP_NOT_YET_OPEN_DEFINITION, ENTRY_CAP_REFUSED_SUB, _render_html
+    from app.export.labels import ENTRY_CAP_NOT_YET_OPEN_DEFINITION
+    from app.export.memo_pdf import ENTRY_CAP_REFUSED_SUB, _render_html
 
     model = kimpton_model()
     inv = model["investment_engine"]
     inv.pop("entry_cap_rate_year1_uw")
     inv.pop("entry_noi_usd")
+    inv.pop("entry_noi_basis")  # the live builder writes no basis code without an entry NOI
     inv["entry_cap_not_yet_open"] = True  # the live builder's shape: closed, no entry NOI
     tiles, refusals = _tiles_and_refusals(model)
     entry = tiles[ENTRY_CAP_LABEL]
@@ -229,7 +231,8 @@ def test_memo_out_of_date_t12_entry_tile_prints_the_reason_not_the_basis() -> No
     """Finding 2: the live builder keeps ``entry_noi_usd`` when the T-12 is out
     of date — the tile used to print "n/a, T-12 ends …" over "<basis> ÷ price"
     and "Entry NOI $5.31M". A refused cap shows no basis and no figure."""
-    from app.export.memo_pdf import ENTRY_CAP_REFUSED_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, _entry_cap_definition
+    from app.export.labels import ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    from app.export.memo_pdf import ENTRY_CAP_REFUSED_SUB, _entry_cap_definition
 
     model = kimpton_model()
     inv = model["investment_engine"]
@@ -249,6 +252,59 @@ def test_memo_out_of_date_t12_entry_tile_prints_the_reason_not_the_basis() -> No
     # The projected marker never outranks the refusal.
     inv["entry_noi_basis"] = "projected_year1"
     assert _entry_cap_definition(inv) == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+
+
+def test_memo_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note() -> None:
+    """Review 2026-11-28 (item 1) — payloads with NO entry NOI, built the way the
+    live builder builds them (no ``entry_noi_basis`` code): a closed hotel not
+    yet open, and an open hotel whose run has no Year 1 NOI. Neither is an
+    "earlier run": the tile keeps its plain label, the refused one prints its
+    reason, and no basis / earlier-run / projected sentence appears."""
+    from app.engines.capital import CapitalEngine, CapitalEngineInput
+    from app.export.labels import (
+        ENTRY_CAP_EARLIER_RUN_LABEL,
+        ENTRY_CAP_EARLIER_RUN_SUB,
+        ENTRY_CAP_NOT_YET_OPEN_DEFINITION,
+        ENTRY_NOI_EARLIER_RUN_LABEL,
+        ENTRY_NOI_EARLIER_RUN_NOTE,
+        entry_cap_label,
+        entry_noi_label,
+        entry_noi_note,
+    )
+    from app.export.live_payload import _build_investment
+    from app.export.memo_pdf import ENTRY_CAP_DEFINITION, ENTRY_CAP_REFUSED_SUB
+
+    cap = CapitalEngine().run(CapitalEngineInput(deal_id=uuid4(), purchase_price=36_400_000, keys=132)).model_dump(mode="json")
+    never = (ENTRY_NOI_BASIS, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_NOI_EARLIER_RUN_LABEL,
+             ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, "earlier run", "re-run")
+
+    # (a) closed at purchase, no entry NOI: the cap is refused "not yet open".
+    model = kimpton_model()
+    # (``t12_ebitda`` so the in-place tile beside it has its figure and records nothing.)
+    model["investment_engine"] = _build_investment(cap, 132, -200_000.0, True, t12_ebitda=4_180_000.0)
+    inv = model["investment_engine"]
+    assert "entry_noi_usd" not in inv and "entry_noi_basis" not in inv and inv["entry_cap_not_yet_open"] is True
+    assert entry_noi_label(inv) == "Entry NOI (Year 1, undisplaced)" and entry_cap_label(inv) == ENTRY_CAP_LABEL
+    assert entry_noi_note(inv) is None
+    tiles, refusals = _tiles_and_refusals(model)
+    entry = tiles[ENTRY_CAP_LABEL]
+    assert entry == f"{ENTRY_CAP_LABEL} {ENTRY_CAP_NOT_YET_OPEN_DEFINITION} n/a, not yet open {ENTRY_CAP_REFUSED_SUB}"
+    assert not any(bad in entry for bad in never), entry
+    assert refusals == []
+
+    # (b) open hotel whose run has no Year 1 NOI: a plain no_source dash, the plain label.
+    model["investment_engine"] = _build_investment(cap, 132, None, t12_ebitda=4_180_000.0)
+    inv = model["investment_engine"]
+    assert "entry_noi_usd" not in inv and "entry_noi_basis" not in inv
+    tiles, refusals = _tiles_and_refusals(model)
+    entry = tiles[ENTRY_CAP_LABEL]
+    assert entry.startswith(f"{ENTRY_CAP_LABEL} {ENTRY_CAP_DEFINITION} ") and "Entry NOI" in entry
+    assert not any(bad in entry for bad in never if bad != ENTRY_NOI_BASIS), entry
+    assert {r[0] for r in refusals} == {"no_source"}
+
+    # (c) a stray code on a payload with no figure changes nothing: presence is required.
+    inv["entry_noi_basis"] = "earlier_run"
+    assert entry_cap_label(inv) == ENTRY_CAP_LABEL and entry_noi_note(inv) is None
 
 
 def test_memo_no_twelve_month_statement_records_one_no_source_refusal() -> None:

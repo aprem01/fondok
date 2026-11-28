@@ -104,6 +104,7 @@ from .labels import (
     T12_NOI_MISSING,
     entry_cap_fallback_sub,
     entry_cap_label,
+    entry_cap_refusal_definition,
     entry_noi_label,
     entry_noi_note,
 )
@@ -147,11 +148,13 @@ def _entry_cap_headline(inv: dict[str, Any]) -> tuple[str, Any]:
 
 
 def _entry_cap_note(inv: dict[str, Any]) -> str:
-    """The Assumptions Entry Cap row's note: the formula over the two cells, or
-    — when the cap is on the bare projected Year 1, or on an earlier run's
-    unstamped entry NOI (fix 2026-11-28) — what it is on and the re-run ask
-    (the one sentence every surface prints for that case)."""
-    return entry_cap_fallback_sub(inv) or "= Entry NOI ÷ Purchase Price"
+    """The Assumptions Entry Cap row's note. A REFUSED cap (the dated T-12, not
+    yet open) says why, first — the same words as the memo tile, never a
+    formula or a basis about a cap that was not struck (review 2026-11-28,
+    item 4). Then: what the cap is on and the re-run ask when it is on the bare
+    projected Year 1 or an earlier run's unstamped entry NOI; else the formula
+    over the two cells."""
+    return entry_cap_refusal_definition(inv) or entry_cap_fallback_sub(inv) or "= Entry NOI ÷ Purchase Price"
 
 
 def _entry_cap_missing(inv: dict[str, Any], default: str) -> str:
@@ -211,12 +214,13 @@ def _renovation_part_missing(inv: dict[str, Any]) -> str:
 
 
 def _entry_noi_note(inv: dict[str, Any]) -> str:
-    """The Entry NOI row's note: the FON-122 basis string ONLY when the payload
-    says the engine stamped the figure (``entry_noi_basis == "run_rate"``);
-    otherwise what the figure is — the bare projected Year 1, or an earlier
-    run's unstamped entry NOI (fix 2026-11-28) — and the re-run ask, rather
-    than claiming a basis the cap was not struck on."""
-    return entry_noi_note(inv)
+    """The Entry NOI row's note. The refusal reason first (a refused cap shows
+    no basis); then the FON-122 basis string ONLY when the payload says the
+    engine stamped the figure (``entry_noi_basis == "run_rate"``); otherwise
+    what the figure is — the bare projected Year 1, or an earlier run's
+    unstamped entry NOI (fix 2026-11-28) — and the re-run ask; empty with no
+    entry NOI at all (nothing to describe)."""
+    return entry_cap_refusal_definition(inv) or entry_noi_note(inv) or ""
 
 
 class _Ratio:

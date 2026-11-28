@@ -21,8 +21,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..engines.expense import ENTRY_NOI_BASIS_STAMP
-
 #: NOI before the FF&E reserve — the headline / entry-cap basis.
 NOI_BEFORE_RESERVE = "NOI (before FF&E reserve)"
 
@@ -79,10 +77,11 @@ ENTRY_NOI_BASIS_RUN_RATE = "run_rate"
 #: basis string. A payload with an entry NOI and NO ``entry_noi_basis`` at all
 #: is read the same way: nothing stamped it.
 ENTRY_NOI_BASIS_EARLIER_RUN = "earlier_run"
-#: The engine's stamp on ``expense.run_rate_noi_basis`` that earns ``run_rate``
-#: (defined beside the field it stamps, in ``app.engines.expense``; the web's
-#: ``ENTRY_NOI_BASIS_STAMP`` is the same word).
-ENTRY_NOI_BASIS_STAMP = ENTRY_NOI_BASIS_STAMP
+#: The engine's stamp on ``expense.run_rate_noi_basis`` that earns ``run_rate``.
+#: Defined here (``app.engines.expense`` imports it — the vocabulary lives with
+#: the labels, not the other way round); the web's ``ENTRY_NOI_BASIS_STAMP`` is
+#: the same word.
+ENTRY_NOI_BASIS_STAMP = "year1_t12_index"
 #: What the Entry NOI row / the tile's figure line says beside an earlier run's
 #: figure, and what the entry-cap row / tile sub-line says. The web's
 #: ``ENTRY_NOI_EARLIER_RUN_NOTE`` / ``ENTRY_CAP_EARLIER_RUN_SUB`` are the same words.
@@ -93,15 +92,47 @@ ENTRY_CAP_EARLIER_RUN_SUB = "Entry NOI ÷ price · from a model run before the e
 #: ``ENTRY_CAP_EARLIER_RUN_LABEL`` are the same words.
 ENTRY_NOI_EARLIER_RUN_LABEL = "Entry NOI (earlier run)"
 ENTRY_CAP_EARLIER_RUN_LABEL = "Entry Cap (earlier run)"
+#: Review 2026-11-27 (findings 1 / 2) — a closed hotel's REFUSED entry cap
+#: (FON-122: the T-12 is out of date, or the hotel is not yet open with no
+#: entry NOI). The memo tile's definition line and the workbook's Assumptions
+#: notes then say why — never a basis, a formula or a re-run ask about a cap
+#: that was not struck. ONE pair of strings for both exports.
+ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = "The T-12 is out of date for a going-in cap"
+ENTRY_CAP_NOT_YET_OPEN_DEFINITION = "Closed at purchase: no entry NOI to quote a cap on"
 #: The in-place pair's numerator row, and why it is absent.
 T12_NOI_LABEL = "T-12 NOI (before FF&E reserve)"
 T12_NOI_MISSING = "no twelve-month statement"
 
 
+def entry_noi_present(inv: Any) -> bool:
+    """True when the payload carries an entry NOI figure (``entry_noi_usd``).
+    Every basis predicate below is false without one: a basis is a statement
+    about a figure, and with no figure there is nothing to say (review
+    2026-11-28, item 1 — a not-yet-open hotel's "n/a" row is not an earlier run)."""
+    return isinstance(inv, dict) and inv.get("entry_noi_usd") is not None
+
+
 def entry_basis_code(inv: Any) -> str | None:
-    """The payload's ``investment_engine.entry_noi_basis`` code, or None."""
-    code = inv.get("entry_noi_basis") if isinstance(inv, dict) else None
+    """The payload's ``investment_engine.entry_noi_basis`` code, or None — and
+    None whenever the payload carries no entry NOI, whatever the key says."""
+    if not entry_noi_present(inv):
+        return None
+    code = inv.get("entry_noi_basis")
     return code if isinstance(code, str) else None
+
+
+def entry_cap_refusal_definition(inv: Any) -> str | None:
+    """Why the entry cap was refused, as the definition / note line prints it
+    (the dated T-12, or not yet open); None when nothing refused it. Checked
+    BEFORE any basis code on every surface."""
+    if not isinstance(inv, dict):
+        return None
+    out_of_date = inv.get("entry_cap_t12_out_of_date")
+    if isinstance(out_of_date, str) and out_of_date:
+        return ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    if inv.get("entry_cap_not_yet_open"):
+        return ENTRY_CAP_NOT_YET_OPEN_DEFINITION
+    return None
 
 
 def entry_basis_is_projected(inv: Any) -> bool:
@@ -116,41 +147,59 @@ def entry_basis_is_run_rate(inv: Any) -> bool:
 
 
 def entry_basis_is_earlier_run(inv: Any) -> bool:
-    """True when the entry NOI is an earlier run's: marked ``earlier_run``, or
-    carrying no basis code at all (nothing stamped it). Never inferred from the
-    figure being present."""
-    return not entry_basis_is_run_rate(inv) and not entry_basis_is_projected(inv)
+    """True when the payload carries an entry NOI that is an earlier run's:
+    marked ``earlier_run``, or carrying no basis code at all (nothing stamped
+    it). False without an entry NOI — presence is required, never inferred."""
+    return entry_noi_present(inv) and not entry_basis_is_run_rate(inv) and not entry_basis_is_projected(inv)
 
 
 def entry_noi_label(inv: Any) -> str:
-    """The Entry NOI row label for this payload (nit 4: one rule everywhere)."""
-    if entry_basis_is_run_rate(inv):
+    """The Entry NOI row label for this payload (nit 4: one rule everywhere);
+    the plain label when there is no entry NOI to qualify, and when the cap was
+    REFUSED (the refusal outranks any basis code: the row's note / the tile's
+    definition carry the reason, the label stays plain)."""
+    if entry_cap_refusal_definition(inv) is not None:
         return ENTRY_NOI_LABEL
-    return ENTRY_NOI_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_NOI_EARLIER_RUN_LABEL
+    if entry_basis_is_projected(inv):
+        return ENTRY_NOI_PROJECTED_LABEL
+    if entry_basis_is_earlier_run(inv):
+        return ENTRY_NOI_EARLIER_RUN_LABEL
+    return ENTRY_NOI_LABEL
 
 
 def entry_cap_label(inv: Any) -> str:
-    """The entry-cap row / tile label for this payload."""
-    if entry_basis_is_run_rate(inv):
+    """The entry-cap row / tile label for this payload (same rule as above)."""
+    if entry_cap_refusal_definition(inv) is not None:
         return ENTRY_CAP_LABEL
-    return ENTRY_CAP_PROJECTED_LABEL if entry_basis_is_projected(inv) else ENTRY_CAP_EARLIER_RUN_LABEL
+    if entry_basis_is_projected(inv):
+        return ENTRY_CAP_PROJECTED_LABEL
+    if entry_basis_is_earlier_run(inv):
+        return ENTRY_CAP_EARLIER_RUN_LABEL
+    return ENTRY_CAP_LABEL
 
 
-def entry_noi_note(inv: Any) -> str:
+def entry_noi_note(inv: Any) -> str | None:
     """The sentence beside the Entry NOI figure: the basis string for a stamped
-    entry NOI, else what the figure is and the re-run ask."""
+    entry NOI, else what the figure is and the re-run ask; None with no entry
+    NOI (nothing to describe)."""
     if entry_basis_is_run_rate(inv):
         return ENTRY_NOI_BASIS
-    return ENTRY_NOI_PROJECTED_NOTE if entry_basis_is_projected(inv) else ENTRY_NOI_EARLIER_RUN_NOTE
+    if entry_basis_is_projected(inv):
+        return ENTRY_NOI_PROJECTED_NOTE
+    if entry_basis_is_earlier_run(inv):
+        return ENTRY_NOI_EARLIER_RUN_NOTE
+    return None
 
 
 def entry_cap_fallback_sub(inv: Any) -> str | None:
     """The entry-cap row / tile sub-line when the cap is NOT on a stamped entry
     NOI (the projected or the earlier-run sentence); None when it is, so the
-    caller prints its own formula / basis line."""
-    if entry_basis_is_run_rate(inv):
-        return None
-    return ENTRY_CAP_PROJECTED_SUB if entry_basis_is_projected(inv) else ENTRY_CAP_EARLIER_RUN_SUB
+    caller prints its own formula / basis line; None too with no entry NOI."""
+    if entry_basis_is_projected(inv):
+        return ENTRY_CAP_PROJECTED_SUB
+    if entry_basis_is_earlier_run(inv):
+        return ENTRY_CAP_EARLIER_RUN_SUB
+    return None
 
 #: NOI net of the FF&E reserve.
 CASH_NOI = "Cash NOI (after FF&E reserve)"

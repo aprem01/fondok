@@ -109,6 +109,27 @@ describe('StaleRunBanner', () => {
     expect(screen.getByTestId('stale-run-paths').textContent).toContain('revenue.renovation_displacement_by_year');
   });
 
+  it('fix 2026-11-28 — a run missing only the entry-NOI basis stamp names the marker and asks for a re-run, never a dash', () => {
+    render(
+      <StaleRunBanner
+        outputs={outputs({ reason: 'stale_run', missing_blocks: { expense: ['run_rate_noi_basis'] } })}
+        dealId="deal-uuid-1"
+      />,
+    );
+    const headline = screen.getByTestId('stale-run-headline').textContent ?? '';
+    expect(headline).toBe(
+      'This deal’s saved model is older than the current version — the Entry NOI basis on P&L needs a re-run.',
+    );
+    expect(headline).not.toContain('“—”');
+    expect(headline).not.toMatch(DEVELOPER_TOKEN);
+    expect(engineSectionLabel('expense', 'run_rate_noi_basis')).toBe('Entry NOI basis');
+    expect(staleSections({ expense: ['run_rate_noi_basis'] })).toEqual(['Entry NOI basis']);
+    // Beside real missing figures the dash headline stands, and the marker is not counted as a figure.
+    expect(staleRunHeadline({ expense: ['run_rate_noi_basis', 'stabilization'] })).toBe(
+      'This deal’s saved model is older than the current version — 1 figure on P&L show “—” until you re-run.',
+    );
+  });
+
   it('many blocks collapse to one sentence across tabs, with the count', () => {
     render(
       <StaleRunBanner

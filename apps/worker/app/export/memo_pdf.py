@@ -61,15 +61,15 @@ from fondok_schemas.reasons import REFUSAL_GLYPH, ReasonCode
 
 from .labels import (
     ENTRY_CAP_LABEL,
-    ENTRY_CAP_PROJECTED_SUB,
     ENTRY_NOI_BASIS,
     ENTRY_NOI_EARLIER_RUN_LABEL,
     ENTRY_NOI_PROJECTED_LABEL,
     T12_NOI_MISSING,
+    entry_basis_is_earlier_run,
     entry_basis_is_projected,
-    entry_basis_is_run_rate,
     entry_cap_fallback_sub,
     entry_cap_label,
+    entry_cap_refusal_definition,
     EXIT_SCHEDULE_COLUMNS,
     EXIT_SCHEDULE_NO_RETURNS_NOTE,
     EXIT_SCHEDULE_STALE_NOTE,
@@ -124,7 +124,6 @@ _fmt_int = fmt_int
 #: nit 4: never "undisplaced" about a figure that may carry the displacement).
 #: ``ENTRY_CAP_LABEL`` is the shared ``labels`` string, imported above.
 ENTRY_CAP_DEFINITION = f"{ENTRY_NOI_BASIS} ÷ price"
-ENTRY_CAP_PROJECTED_DEFINITION = ENTRY_CAP_PROJECTED_SUB
 IN_PLACE_CAP_LABEL = "In-place Cap (T-12)"
 IN_PLACE_CAP_DEFINITION = "T-12 NOI before reserve ÷ price"
 #: Review 2026-11-27 (findings 1 / 2) — a closed hotel's REFUSED entry cap
@@ -132,9 +131,11 @@ IN_PLACE_CAP_DEFINITION = "T-12 NOI before reserve ÷ price"
 #: entry NOI). The definition line then says why — never "<basis> ÷ price"
 #: about a cap that was not struck — and the figure line points where the web
 #: tile does ("See Yield on Cost on Returns"); neither records a refusal: the
-#: absence is by design, and the "n/a" cell is the reason itself.
-ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = "The T-12 is out of date for a going-in cap"
-ENTRY_CAP_NOT_YET_OPEN_DEFINITION = "Closed at purchase: no entry NOI to quote a cap on"
+#: absence is by design, and the "n/a" cell is the reason itself. The two
+#: definitions are ``labels.ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION`` /
+#: ``ENTRY_CAP_NOT_YET_OPEN_DEFINITION`` (read through
+#: ``labels.entry_cap_refusal_definition``; the workbook's Assumptions notes
+#: print the same words).
 ENTRY_CAP_REFUSED_SUB = "See Yield on Cost"
 #: The short figure label under the entry tile ("Entry NOI $5.31M"); on a
 #: projected fallback the figure names itself (nit 4, the shared label).
@@ -158,18 +159,11 @@ def _entry_cap_refusal(inv: dict[str, Any]) -> str | None:
 
 
 def _entry_cap_definition(inv: dict[str, Any]) -> str:
-    """The entry tile's definition line: the FON-122 basis ÷ price; on a
-    projected fallback, that with the re-run ask; on a refused cap (out-of-date
-    T-12 / not yet open), the reason — never a basis the cap was not struck on."""
-    out_of_date = inv.get("entry_cap_t12_out_of_date")
-    if isinstance(out_of_date, str) and out_of_date:
-        return ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
-    if inv.get("entry_cap_not_yet_open"):
-        return ENTRY_CAP_NOT_YET_OPEN_DEFINITION
-    # Fix 2026-11-28 — the basis line is printed ONLY for a stamped entry NOI
-    # (``run_rate``); a projected fallback or an earlier run's unstamped figure
-    # prints its own sentence with the re-run ask.
-    return entry_cap_fallback_sub(inv) or ENTRY_CAP_DEFINITION
+    """The entry tile's definition line: on a refused cap (out-of-date T-12 /
+    not yet open), the reason first — never a basis the cap was not struck on;
+    then (fix 2026-11-28) the projected or earlier-run sentence with the re-run
+    ask; the FON-122 basis ÷ price ONLY for a stamped entry NOI."""
+    return entry_cap_refusal_definition(inv) or entry_cap_fallback_sub(inv) or ENTRY_CAP_DEFINITION
 
 
 def _noi_behind(
@@ -196,12 +190,12 @@ def _entry_noi_behind(inv: dict[str, Any]) -> str:
     shows no basis (finding 2) — and the projected label on a fallback."""
     if _entry_cap_refusal(inv) is not None:
         return _noi_behind(ENTRY_NOI_SHORT, inv.get("entry_noi_usd"), "entry_noi", "entry NOI", absent=ENTRY_CAP_REFUSED_SUB)
-    if entry_basis_is_run_rate(inv):
-        label = ENTRY_NOI_SHORT
-    elif entry_basis_is_projected(inv):
+    if entry_basis_is_projected(inv):
         label = ENTRY_NOI_PROJECTED_LABEL
-    else:
+    elif entry_basis_is_earlier_run(inv):
         label = ENTRY_NOI_EARLIER_RUN_LABEL  # fix 2026-11-28: an unstamped figure names itself
+    else:
+        label = ENTRY_NOI_SHORT  # a stamped figure, or no figure at all (a plain dash)
     return _noi_behind(label, inv.get("entry_noi_usd"), "entry_noi", "entry NOI")
 
 

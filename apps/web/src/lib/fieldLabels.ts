@@ -178,6 +178,8 @@ export const ENGINE_SECTION_LABEL: Record<string, string> = {
   // expense
   'expense.years': 'Future P&L',
   'expense.stabilization': 'Stabilization',
+  // Fix 2026-11-28 — the engine's stamp on the entry NOI's basis (a marker, not a figure).
+  'expense.run_rate_noi_basis': 'Entry NOI basis',
   'expense.line_methods': 'Expense methods',
   'expense.benchmark': 'Benchmark column',
   'expense.inputs': 'Expense assumptions',

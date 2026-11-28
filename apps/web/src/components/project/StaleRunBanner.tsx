@@ -60,13 +60,38 @@ export function staleTabs(
   return seen;
 }
 
-/** Count of individual figures the saved run never published. */
+/**
+ * Paths that are MARKERS about a figure (fix 2026-11-28: the engine's stamp on
+ * the entry NOI's basis), not figures: a run without one renders no dash — its
+ * entry NOI is labelled "earlier run" until the model is re-run — so the
+ * headline must not count it among the figures that "show —".
+ */
+export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set(['expense.run_rate_noi_basis']);
+
+/** Count of individual figures the saved run never published (markers excluded). */
 export function staleFigureCount(
   missingBlocks: Record<string, string[]> | undefined,
 ): number {
   let n = 0;
-  for (const paths of Object.values(missingBlocks ?? {})) n += (paths ?? []).length;
+  for (const [engine, paths] of Object.entries(missingBlocks ?? {})) {
+    for (const path of paths ?? []) if (!STALE_MARKER_PATHS.has(`${engine}.${path}`)) n += 1;
+  }
   return n;
+}
+
+/** The section labels of the missing MARKER paths (none for a pre-marker run with real dashes). */
+export function staleMarkerLabels(
+  missingBlocks: Record<string, string[]> | undefined,
+): string[] {
+  const seen: string[] = [];
+  for (const [engine, paths] of Object.entries(missingBlocks ?? {})) {
+    for (const path of paths ?? []) {
+      if (!STALE_MARKER_PATHS.has(`${engine}.${path}`)) continue;
+      const label = sectionLabelFor(engine, path);
+      if (!seen.includes(label)) seen.push(label);
+    }
+  }
+  return seen;
 }
 
 /** "P&L, CAPEX and Financing" */
@@ -81,10 +106,17 @@ export function staleRunHeadline(
   missingBlocks: Record<string, string[]> | undefined,
 ): string | null {
   const count = staleFigureCount(missingBlocks);
-  if (count === 0) return null;
   const tabs = staleTabs(missingBlocks);
-  const figures = count === 1 ? '1 figure' : `${count} figures`;
   const where = tabs.length === 1 ? `on ${tabs[0]}` : `across ${joinNatural(tabs)}`;
+  if (count === 0) {
+    // Only marker paths are missing: nothing shows a dash; the marked figure
+    // needs the re-run to carry its basis.
+    const markers = staleMarkerLabels(missingBlocks);
+    if (markers.length === 0) return null;
+    const needs = markers.length === 1 ? 'needs' : 'need';
+    return `This deal’s saved model is older than the current version — the ${joinNatural(markers)} ${where} ${needs} a re-run.`;
+  }
+  const figures = count === 1 ? '1 figure' : `${count} figures`;
   return `This deal’s saved model is older than the current version — ${figures} ${where} show “—” until you re-run.`;
 }
 

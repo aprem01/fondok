@@ -704,6 +704,7 @@ def test_entry_cap_keeps_its_refusal_in_words_when_the_engine_refused_it(tmp_out
     inv = model["investment_engine"]
     inv.pop("entry_cap_rate_year1_uw")
     inv.pop("entry_noi_usd")
+    inv.pop("entry_noi_basis")  # no entry NOI → the live builder writes no basis code
     inv["entry_cap_t12_out_of_date"] = "T-12 ends Mar 2025, 14 months before close"
     wb = _workbook(tmp_out, model)
     for sheet in ("Cover", "Assumptions"):
@@ -720,6 +721,7 @@ def test_a_cap_without_its_noi_row_is_written_as_the_engines_value(tmp_out: Path
     model = _kimpton()
     inv = model["investment_engine"]
     inv.pop("entry_noi_usd")
+    inv.pop("entry_noi_basis")  # a pre-upgrade worker wrote neither
     cap = inv["entry_cap_rate_year1_uw"]
     wb = _workbook(tmp_out, model)
     for sheet in ("Cover", "Assumptions"):
@@ -728,6 +730,112 @@ def test_a_cap_without_its_noi_row_is_written_as_the_engines_value(tmp_out: Path
         c = _cell(ws, ENTRY_CAP)
         assert c.value == pytest.approx(cap), sheet
         assert c.number_format == PCT_FMT, sheet
+
+
+def _sheet_strings(ws) -> list[str]:
+    return [
+        ws.cell(row=r, column=c).value
+        for r in range(1, ws.max_row + 1)
+        for c in range(1, ws.max_column + 1)
+        if isinstance(ws.cell(row=r, column=c).value, str)
+    ]
+
+
+def test_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(tmp_out: Path) -> None:
+    """Review 2026-11-28 (item 1) — payloads with NO entry NOI, built by the live
+    builder (no ``entry_noi_basis`` code): a closed hotel not yet open, and an
+    open hotel whose run has no Year 1 NOI. Neither is an "earlier run": the
+    cover and Assumptions keep the plain labels, the refused pair's notes carry
+    the refusal reason, and no basis / earlier-run / projected sentence appears
+    on either sheet."""
+    from app.export.labels import (
+        ENTRY_CAP_EARLIER_RUN_LABEL,
+        ENTRY_CAP_EARLIER_RUN_SUB,
+        ENTRY_CAP_NOT_YET_OPEN_DEFINITION,
+        ENTRY_CAP_PROJECTED_LABEL,
+        ENTRY_CAP_PROJECTED_SUB,
+        ENTRY_NOI_EARLIER_RUN_LABEL,
+        ENTRY_NOI_EARLIER_RUN_NOTE,
+        ENTRY_NOI_PROJECTED_NOTE,
+    )
+    from app.export.live_payload import _build_investment
+
+    cap = _sam_capital().model_dump(mode="json")
+    never = {ENTRY_NOI_BASIS, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_NOI_EARLIER_RUN_LABEL,
+             ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_PROJECTED_NOTE}
+
+    # (a) closed at purchase, no entry NOI: both rows "n/a, not yet open", notes say why.
+    model = _kimpton()
+    model["investment_engine"] = _build_investment(cap, 132, -200_000.0, True)
+    assert "entry_noi_usd" not in model["investment_engine"] and "entry_noi_basis" not in model["investment_engine"]
+    wb = _workbook(tmp_out, model)
+    for sheet in ("Cover", "Assumptions"):
+        ws = wb[sheet]
+        rows = _rows(ws)
+        assert ENTRY_NOI in rows and ENTRY_CAP in rows, sheet
+        assert _cell(ws, ENTRY_NOI).value == "not available: n/a, not yet open: see yield on cost", sheet
+        assert _cell(ws, ENTRY_CAP).value == "not available: n/a, not yet open: see yield on cost", sheet
+        assert not never & set(_sheet_strings(ws)), sheet
+        assert not any("earlier run" in v or "re-run" in v for v in _sheet_strings(ws)), sheet
+    ws = wb["Assumptions"]
+    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_NOT_YET_OPEN_DEFINITION
+    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_NOT_YET_OPEN_DEFINITION
+
+    # (b) open hotel, no Year 1 NOI: plain labels, the Entry NOI note is empty, the cap note is the formula.
+    model["investment_engine"] = _build_investment(cap, 132, None)
+    wb = _workbook(tmp_out, model)
+    for sheet in ("Cover", "Assumptions"):
+        ws = wb[sheet]
+        assert ENTRY_NOI in _rows(ws) and ENTRY_CAP in _rows(ws), sheet
+        assert _cell(ws, ENTRY_NOI).value == "not available: no entry NOI on the deal's expense engine output", sheet
+        assert not never & set(_sheet_strings(ws)), sheet
+    ws = wb["Assumptions"]
+    assert not _cell(ws, ENTRY_NOI, 3).value
+    assert _cell(ws, ENTRY_CAP, 3).value == "= Entry NOI ÷ Purchase Price"
+
+
+def test_refused_cap_notes_carry_the_refusal_not_the_basis_or_formula(tmp_out: Path) -> None:
+    """Review 2026-11-28 (item 4) — a closed deal on a T-12 that ended 14 months
+    before the close, with the engine's STAMPED entry NOI on the run: the live
+    builder keeps ``entry_noi_usd`` and marks it ``run_rate``, but the cap is
+    refused. The Assumptions notes say so — the same words as the memo tile —
+    never the basis string or the formula; the figure cell still prints and
+    the cap cell carries the dated reason."""
+    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
+    from app.export.labels import ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    from app.export.memo_pdf import _entry_cap_definition
+
+    cap = _sam_capital().model_dump(mode="json")
+    model = _kimpton()
+    model["investment_engine"] = _build_investment_stale(cap, ENTRY_NOI_BASIS_STAMP)
+    inv = model["investment_engine"]
+    assert inv["entry_noi_basis"] == "run_rate" and inv["entry_noi_usd"] == 3_028_877.0
+    assert inv["entry_cap_t12_out_of_date"] == "T-12 ends Mar 2025, 14 months before close"
+    ws = _workbook(tmp_out, model)["Assumptions"]
+    assert _cell(ws, ENTRY_NOI).value == 3_028_877
+    assert _cell(ws, ENTRY_CAP).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close"
+    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION == "The T-12 is out of date for a going-in cap"
+    assert ENTRY_NOI_BASIS not in _sheet_strings(ws) and "= Entry NOI ÷ Purchase Price" not in _sheet_strings(ws)
+    # The memo tile's definition is the same sentence (one source: labels).
+    assert _entry_cap_definition(inv) == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    # Unstamped on the same refused deal: still the refusal, never the earlier-run ask —
+    # and the plain labels (the refusal outranks the basis code on the label too).
+    model["investment_engine"] = _build_investment_stale(cap, None)
+    assert model["investment_engine"]["entry_noi_basis"] == "earlier_run"
+    ws = _workbook(tmp_out, model)["Assumptions"]
+    assert ENTRY_NOI in _rows(ws) and ENTRY_CAP in _rows(ws)
+    assert "Entry NOI (earlier run)" not in _rows(ws) and "Entry Cap (earlier run)" not in _rows(ws)
+    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert not any("re-run" in v for v in _sheet_strings(ws))
+
+
+def _build_investment_stale(cap: dict, stamp: str | None) -> dict:
+    from app.export.live_payload import _build_investment
+
+    return _build_investment(cap, 132, -200_000.0, True, 3_028_877.0, "2025-03-31", 14, run_rate_basis=stamp)
 
 
 def test_no_formula_divides_by_a_missing_or_zero_price(tmp_out: Path) -> None:

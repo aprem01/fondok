@@ -1024,7 +1024,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       // no displacement; the popover states that basis.
       // Review 2026-11-27 (nit 4) — on a projected fallback the popover says
       // what the figure is and asks for a re-run instead of claiming the basis.
-      lnk('entryNOI', 'Run-Rate / Entry NOI (before FF&E reserve)', has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(y1Noi), '→ P&L', 'pl', { linkSub: 'historicals', sub: `${NOI_BEFORE_RESERVE_DEFINITION}. ${entryNoiNote(atEntry) ?? ENTRY_NOI_BASIS}.`, labelSub: NOI_BEFORE_RESERVE_DEFINITION }),
+      lnk('entryNOI', 'Run-Rate / Entry NOI (before FF&E reserve)', has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(y1Noi), '→ P&L', 'pl', { linkSub: 'historicals', sub: `${[NOI_BEFORE_RESERVE_DEFINITION, entryNoiNote(atEntry)].filter(Boolean).join('. ')}.`, labelSub: NOI_BEFORE_RESERVE_DEFINITION }),
       // W5 "price" — one-way dependency: the Purchase Price is an INPUT
       // (editable here and on CAPEX, one shared editor + save path) and the
       // Entry Cap Rate is calculated from it. A missing input is a reasoned dash.

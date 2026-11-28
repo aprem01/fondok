@@ -24,19 +24,18 @@ from fondok_schemas.financial import DepartmentalExpenses, FixedCharges, Undistr
 from fondok_schemas.provenance import ValueInput, ValueTrace, apply_states
 from fondok_schemas.reasons import ReasonCode
 
+# Entry-basis stamp (fix 2026-11-28). The engine writes this beside
+# ``run_rate_noi_at_entry`` whenever that figure was struck under the held-index
+# rule (Year 1 at the T-12's own occupancy and ADR, no closure, no displacement,
+# before the FF&E reserve). A run from before the stamp carries the field
+# WITHOUT it, and every surface then says "earlier run" instead of inferring
+# the basis from the figure's presence — between 2026-11-24 and 2026-11-28 the
+# same field held an undisplaced-but-RAMPED Year 1. The word is the export
+# labels' (one vocabulary; the web's constant is the same word).
+from ..export.labels import ENTRY_NOI_BASIS_STAMP
 from .base import BaseEngine
 from .fb_revenue import FBRevenueOutput, FBRevenueYear
 from .stabilization import StabilizedYear, build_stabilized_year
-
-#: Entry-basis stamp (fix 2026-11-28). The engine writes this beside
-#: ``run_rate_noi_at_entry`` whenever that figure was struck under the held-index
-#: rule (Year 1 at the T-12's own occupancy and ADR, no closure, no displacement,
-#: before the FF&E reserve). A run from before the stamp carries the field
-#: WITHOUT it, and every surface then says "earlier run" instead of inferring
-#: the basis from the figure's presence — between 2026-11-24 and 2026-11-28 the
-#: same field held an undisplaced-but-RAMPED Year 1. ``app.export.labels``
-#: re-exports it as ``ENTRY_NOI_BASIS_STAMP``; the web's constant is the same word.
-ENTRY_NOI_BASIS_STAMP = "year1_t12_index"
 
 
 # Industry margin defaults (expense as % of *its* revenue category for departmental,

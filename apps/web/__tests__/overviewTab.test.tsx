@@ -210,7 +210,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
     key && mockReasons[key] ? { source: '', value: null, reason: mockReasons[key] } : null,
 }));
 
-import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryNoiIsProjected, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
+import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
 import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
@@ -579,10 +579,11 @@ describe('OverviewTab — "Where this came from" popover', () => {
     expect(screen.getByText(ENTRY_CAP_SUB)).toBeInTheDocument();
     expect(screen.queryByText(ENTRY_CAP_PROJECTED_SUB)).toBeNull();
     expect(screen.queryByText(ENTRY_NOI_PROJECTED_LABEL)).toBeNull();
-    // The helper itself: open + no entry NOI → projected; closed, or an entry NOI, → not.
-    expect(entryNoiIsProjected(closedAtEntry(0, null, 34_000_000))).toBe(true);
-    expect(entryNoiIsProjected(closedAtEntry(0, 3_100_000, 34_000_000))).toBe(false);
-    expect(entryNoiIsProjected(closedAtEntry(6, null, 34_000_000))).toBe(false);
+    // The basis itself: open + no entry NOI → projected; an entry NOI → stamped or an earlier run's; closed with none → closed.
+    expect(closedAtEntry(0, null, 34_000_000).entryBasis).toBe('projected');
+    expect(closedAtEntry(0, 3_100_000, 34_000_000, null, null, null, ENTRY_NOI_BASIS_STAMP).entryBasis).toBe('held_index');
+    expect(closedAtEntry(0, 3_100_000, 34_000_000).entryBasis).toBe('earlier_run');
+    expect(closedAtEntry(6, null, 34_000_000).entryBasis).toBe('closed');
     outputsRef.value = OUTPUTS;
   });
 });
@@ -1885,6 +1886,17 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     expect(rowValue('Entry Cap Rate')).toBe('n/a, not yet open');
+    // Review 2026-11-28 (item 3) — the Entry NOI row reads "n/a, not yet open" too, and its
+    // popover states the NOI definition alone: no basis is claimed for a figure that is not there.
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    expect(rowValue(label)).toBe(NOT_YET_OPEN);
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    const dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain('After property tax and insurance, before the FF&E reserve');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    expect(dialog).not.toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
+    expect(dialog).not.toContain(ENTRY_NOI_PROJECTED_NOTE);
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
     outputsRef.value = OUTPUTS;
   });
 

@@ -336,15 +336,6 @@ export function entryNoiInputLabel(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): 
   }
 }
 
-/**
- * The entry NOI on screen is the bare projected Year 1: an open hotel whose
- * run published no entry NOI (pre-FON-122). A closed hotel never falls back
- * (its cap is refused instead), so this is false for it.
- */
-export function entryNoiIsProjected(atEntry: Pick<ClosedAtEntry, 'closed' | 'entryNoi'>): boolean {
-  return !atEntry.closed && atEntry.entryNoi === undefined;
-}
-
 export function entryCapRate(
   entryNoi: number | undefined,
   price: number | undefined,
