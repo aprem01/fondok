@@ -47,13 +47,27 @@ export function staleSections(
   return seen;
 }
 
-/** Unique product tabs across every stale engine, in a stable order. */
+/** Unique product tabs across every stale engine with a missing FIGURE (markers excluded), in a stable order. */
 export function staleTabs(
   missingBlocks: Record<string, string[]> | undefined,
 ): string[] {
+  return tabsOf(missingBlocks, (engine, path) => !STALE_MARKER_PATHS.has(`${engine}.${path}`));
+}
+
+/** Unique product tabs of the missing MARKER paths. */
+export function staleMarkerTabs(
+  missingBlocks: Record<string, string[]> | undefined,
+): string[] {
+  return tabsOf(missingBlocks, (engine, path) => STALE_MARKER_PATHS.has(`${engine}.${path}`));
+}
+
+function tabsOf(
+  missingBlocks: Record<string, string[]> | undefined,
+  keep: (engine: string, path: string) => boolean,
+): string[] {
   const seen: string[] = [];
   for (const [engine, paths] of Object.entries(missingBlocks ?? {})) {
-    if (!(paths ?? []).length) continue;
+    if (!(paths ?? []).some((path) => keep(engine, path))) continue;
     const label = engineTabLabel(engine);
     if (!seen.includes(label)) seen.push(label);
   }
@@ -106,18 +120,24 @@ export function staleRunHeadline(
   missingBlocks: Record<string, string[]> | undefined,
 ): string | null {
   const count = staleFigureCount(missingBlocks);
+  const markers = staleMarkerLabels(missingBlocks);
+  if (count === 0 && markers.length === 0) return null;
+  const lead = 'This deal’s saved model is older than the current version —';
+  // The marker sentence: nothing shows a dash for a missing marker; the marked
+  // figure needs the re-run to carry its basis. Its tabs are the markers' own.
+  const markerSentence = (): string => {
+    const tabs = staleMarkerTabs(missingBlocks);
+    const where = tabs.length === 1 ? `on ${tabs[0]}` : `across ${joinNatural(tabs)}`;
+    return `the ${joinNatural(markers)} ${where} ${markers.length === 1 ? 'needs' : 'need'} a re-run`;
+  };
+  if (count === 0) return `${lead} ${markerSentence()}.`;
+  // The figure sentence: its tabs are the missing FIGURES' own (markers excluded).
   const tabs = staleTabs(missingBlocks);
   const where = tabs.length === 1 ? `on ${tabs[0]}` : `across ${joinNatural(tabs)}`;
-  if (count === 0) {
-    // Only marker paths are missing: nothing shows a dash; the marked figure
-    // needs the re-run to carry its basis.
-    const markers = staleMarkerLabels(missingBlocks);
-    if (markers.length === 0) return null;
-    const needs = markers.length === 1 ? 'needs' : 'need';
-    return `This deal’s saved model is older than the current version — the ${joinNatural(markers)} ${where} ${needs} a re-run.`;
-  }
   const figures = count === 1 ? '1 figure' : `${count} figures`;
-  return `This deal’s saved model is older than the current version — ${figures} ${where} show “—” until you re-run.`;
+  const show = count === 1 ? 'shows' : 'show';
+  const figureSentence = `${figures} ${where} ${show} “—” until you re-run`;
+  return markers.length ? `${lead} ${figureSentence}; ${markerSentence()}.` : `${lead} ${figureSentence}.`;
 }
 
 export function StaleRunBanner({

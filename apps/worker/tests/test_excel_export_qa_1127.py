@@ -45,6 +45,9 @@ PCT_FMT = "0.00%"
 
 ENTRY_NOI = "Entry NOI (Year 1, undisplaced)"
 ENTRY_CAP = "Entry Cap (Year 1, undisplaced)"
+#: Rule (a), 2026-11-28 — the labels when the payload carries NO entry NOI at all.
+ENTRY_NOI_BARE = "Entry NOI"
+ENTRY_CAP_BARE = "Entry Cap"
 T12_NOI = "T-12 NOI (before FF&E reserve)"
 IN_PLACE_CAP = "In-place Cap (T-12)"
 NO_T12 = "not available: no twelve-month statement"
@@ -709,8 +712,9 @@ def test_entry_cap_keeps_its_refusal_in_words_when_the_engine_refused_it(tmp_out
     wb = _workbook(tmp_out, model)
     for sheet in ("Cover", "Assumptions"):
         ws = wb[sheet]
-        assert _cell(ws, ENTRY_CAP).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close", sheet
-        assert _cell(ws, ENTRY_NOI).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close", sheet
+        # No figure → the bare labels (rule a); the reason in the cells.
+        assert _cell(ws, ENTRY_CAP_BARE).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close", sheet
+        assert _cell(ws, ENTRY_NOI_BARE).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close", sheet
         # The in-place pair still traces.
         assert str(_cell(ws, IN_PLACE_CAP).value).startswith("="), sheet
 
@@ -726,8 +730,9 @@ def test_a_cap_without_its_noi_row_is_written_as_the_engines_value(tmp_out: Path
     wb = _workbook(tmp_out, model)
     for sheet in ("Cover", "Assumptions"):
         ws = wb[sheet]
-        assert _cell(ws, ENTRY_NOI).value == "not available: no entry NOI on the deal's expense engine output", sheet
-        c = _cell(ws, ENTRY_CAP)
+        # No figure → the bare labels (rule a), never "undisplaced" about a cap with no numerator.
+        assert _cell(ws, ENTRY_NOI_BARE).value == "not available: no entry NOI on the deal's expense engine output", sheet
+        c = _cell(ws, ENTRY_CAP_BARE)
         assert c.value == pytest.approx(cap), sheet
         assert c.number_format == PCT_FMT, sheet
 
@@ -772,38 +777,43 @@ def test_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(tmp_o
     for sheet in ("Cover", "Assumptions"):
         ws = wb[sheet]
         rows = _rows(ws)
-        assert ENTRY_NOI in rows and ENTRY_CAP in rows, sheet
-        assert _cell(ws, ENTRY_NOI).value == "not available: n/a, not yet open: see yield on cost", sheet
-        assert _cell(ws, ENTRY_CAP).value == "not available: n/a, not yet open: see yield on cost", sheet
+        # Rule (a): no figure → the BARE labels, never "(Year 1, undisplaced)".
+        assert ENTRY_NOI_BARE in rows and ENTRY_CAP_BARE in rows, sheet
+        assert ENTRY_NOI not in rows and ENTRY_CAP not in rows, sheet
+        assert _cell(ws, ENTRY_NOI_BARE).value == "not available: n/a, not yet open: see yield on cost", sheet
+        assert _cell(ws, ENTRY_CAP_BARE).value == "not available: n/a, not yet open: see yield on cost", sheet
         assert not never & set(_sheet_strings(ws)), sheet
         assert not any("earlier run" in v or "re-run" in v for v in _sheet_strings(ws)), sheet
     ws = wb["Assumptions"]
-    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_NOT_YET_OPEN_DEFINITION
-    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_NOT_YET_OPEN_DEFINITION
+    # Rule (a) / (b): the figure's note is empty (no figure); the CAP's note is the refusal.
+    assert not _cell(ws, ENTRY_NOI_BARE, 3).value
+    assert _cell(ws, ENTRY_CAP_BARE, 3).value == ENTRY_CAP_NOT_YET_OPEN_DEFINITION
 
-    # (b) open hotel, no Year 1 NOI: plain labels, the Entry NOI note is empty, the cap note is the formula.
+    # (b) open hotel, no Year 1 NOI: bare labels, the Entry NOI note is empty, the cap note is the formula.
     model["investment_engine"] = _build_investment(cap, 132, None)
     wb = _workbook(tmp_out, model)
     for sheet in ("Cover", "Assumptions"):
         ws = wb[sheet]
-        assert ENTRY_NOI in _rows(ws) and ENTRY_CAP in _rows(ws), sheet
-        assert _cell(ws, ENTRY_NOI).value == "not available: no entry NOI on the deal's expense engine output", sheet
+        assert ENTRY_NOI_BARE in _rows(ws) and ENTRY_CAP_BARE in _rows(ws), sheet
+        assert _cell(ws, ENTRY_NOI_BARE).value == "not available: no entry NOI on the deal's expense engine output", sheet
         assert not never & set(_sheet_strings(ws)), sheet
     ws = wb["Assumptions"]
-    assert not _cell(ws, ENTRY_NOI, 3).value
-    assert _cell(ws, ENTRY_CAP, 3).value == "= Entry NOI ÷ Purchase Price"
+    assert not _cell(ws, ENTRY_NOI_BARE, 3).value
+    assert _cell(ws, ENTRY_CAP_BARE, 3).value == "= Entry NOI ÷ Purchase Price"
 
 
 def test_refused_cap_notes_carry_the_refusal_not_the_basis_or_formula(tmp_out: Path) -> None:
-    """Review 2026-11-28 (item 4) — a closed deal on a T-12 that ended 14 months
-    before the close, with the engine's STAMPED entry NOI on the run: the live
-    builder keeps ``entry_noi_usd`` and marks it ``run_rate``, but the cap is
-    refused. The Assumptions notes say so — the same words as the memo tile —
-    never the basis string or the formula; the figure cell still prints and
-    the cap cell carries the dated reason."""
-    from app.engines.expense import ENTRY_NOI_BASIS_STAMP
-    from app.export.labels import ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    """Review 2026-11-28 (item 4, then THE RULE) — a closed deal on a T-12 that
+    ended 14 months before the close, with the engine's entry NOI on the run:
+    the live builder keeps ``entry_noi_usd`` and codes it, but the cap is
+    refused. Rule (a): the FIGURE's label and note come from its code
+    (undisplaced + basis when stamped; "(earlier run)" + the earlier-run note
+    when not), refused cap or not. Rule (b): the CAP's note is the refusal —
+    the same words as the memo tile — never the formula, never the basis; the
+    cap cell carries the dated reason."""
+    from app.export.labels import ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_EARLIER_RUN_NOTE
     from app.export.memo_pdf import _entry_cap_definition
+    from fondok_schemas.entry_basis import ENTRY_NOI_BASIS_STAMP
 
     cap = _sam_capital().model_dump(mode="json")
     model = _kimpton()
@@ -814,22 +824,22 @@ def test_refused_cap_notes_carry_the_refusal_not_the_basis_or_formula(tmp_out: P
     ws = _workbook(tmp_out, model)["Assumptions"]
     assert _cell(ws, ENTRY_NOI).value == 3_028_877
     assert _cell(ws, ENTRY_CAP).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close"
-    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
-    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_NOI_BASIS  # the figure's note: its basis (rule a)
+    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION  # the cap's note: the refusal (rule b)
     assert ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION == "The T-12 is out of date for a going-in cap"
-    assert ENTRY_NOI_BASIS not in _sheet_strings(ws) and "= Entry NOI ÷ Purchase Price" not in _sheet_strings(ws)
+    assert "= Entry NOI ÷ Purchase Price" not in _sheet_strings(ws)
     # The memo tile's definition is the same sentence (one source: labels).
     assert _entry_cap_definition(inv) == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
-    # Unstamped on the same refused deal: still the refusal, never the earlier-run ask —
-    # and the plain labels (the refusal outranks the basis code on the label too).
+    # Unstamped on the same refused deal: the "(earlier run)" labels and the earlier-run
+    # note on the figure (rule a), the refusal on the cap row (rule b).
     model["investment_engine"] = _build_investment_stale(cap, None)
     assert model["investment_engine"]["entry_noi_basis"] == "earlier_run"
     ws = _workbook(tmp_out, model)["Assumptions"]
-    assert ENTRY_NOI in _rows(ws) and ENTRY_CAP in _rows(ws)
-    assert "Entry NOI (earlier run)" not in _rows(ws) and "Entry Cap (earlier run)" not in _rows(ws)
-    assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
-    assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
-    assert not any("re-run" in v for v in _sheet_strings(ws))
+    assert ENTRY_NOI not in _rows(ws) and ENTRY_CAP not in _rows(ws)
+    assert _cell(ws, "Entry NOI (earlier run)", 3).value == ENTRY_NOI_EARLIER_RUN_NOTE
+    assert _cell(ws, "Entry Cap (earlier run)", 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
+    assert _cell(ws, "Entry Cap (earlier run)").value == "not available: n/a, T-12 ends Mar 2025, 14 months before close"
+    assert ENTRY_NOI_BASIS not in _sheet_strings(ws)
 
 
 def _build_investment_stale(cap: dict, stamp: str | None) -> dict:

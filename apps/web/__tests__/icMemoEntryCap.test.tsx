@@ -231,7 +231,7 @@ describe('ICMemoTab — a refused cap shows no basis (review 2026-11-27 round 2,
     return o as unknown as EngineOutputsResponse;
   }
 
-  it('T-12 out of date: the tile reads "n/a, T-12 ends …" over "See Yield on Cost on Returns" — never "Entry NOI $X · <basis>"', () => {
+  it('T-12 out of date: the tile reads "n/a, T-12 ends …" over the figure and "See Yield on Cost on Returns" — never the basis (rule d)', () => {
     fx.outputs = closedOutputs({
       years: [{ year: 1, noi: 1_200_000, noi_institutional: 1_646_245 }],
       run_rate_noi_at_entry: 3_028_877, // published, and NOT the cap's basis: the cap was refused
@@ -245,9 +245,10 @@ describe('ICMemoTab — a refused cap shows no basis (review 2026-11-27 round 2,
     const cap = tile('Going-In Cap Rate');
     expect(within(cap).getByText(na)).toBeInTheDocument();
     expect(within(cap).getByText('See Yield on Cost on Returns')).toBeInTheDocument();
-    expect(within(cap).queryByText(/Entry NOI \$/)).toBeNull();
+    // Rule (d), 2026-11-28: the figure prints under a refused cap too — without any basis.
+    expect(within(cap).getByText('Entry NOI $3.03M')).toBeInTheDocument();
     expect(within(cap).queryByText(ENTRY_NOI_BASIS)).toBeNull();
-    expect(within(cap).queryByText('$3.03M', { exact: false })).toBeNull();
+    expect(within(cap).queryByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeNull();
     // The Capitalization row carries the refusal alone — no "· Entry NOI $3.03M" after it.
     expect(screen.getAllByText(na).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/n\/a, T-12 ends .* · Entry NOI/)).toBeNull();

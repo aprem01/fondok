@@ -300,16 +300,25 @@ def _build_investment(
             out["entry_noi_basis"] = ENTRY_NOI_BASIS_RUN_RATE
         else:
             out["entry_noi_basis"] = ENTRY_NOI_BASIS_EARLIER_RUN
+    # Rule (c), 2026-11-28 (``labels.ENTRY_BASIS_RULE``): ``not_yet_open`` is
+    # said ONLY when there is no entry NOI; a present entry NOI with no / zero
+    # purchase price gets its own reason, ``entry_cap_no_price``. The dated
+    # T-12 outranks both for a closed hotel.
+    has_price = bool(purchase and purchase > 0)
     if closed_at_entry:
         out_of_date = t12_out_of_date(t12_period_end, t12_months_before_close)
         if out_of_date is not None:
             out["entry_cap_t12_out_of_date"] = out_of_date
-        elif entry_noi is not None and purchase and purchase > 0:
+        elif entry_noi is None:
+            out["entry_cap_not_yet_open"] = True
+        elif has_price:
             out["entry_cap_rate_run_rate"] = entry_noi / purchase
         else:
-            out["entry_cap_not_yet_open"] = True
-    elif entry_noi is not None and purchase and purchase > 0:
+            out["entry_cap_no_price"] = True
+    elif entry_noi is not None and has_price:
         out["entry_cap_rate_year1_uw"] = entry_noi / purchase
+    elif entry_noi is not None:
+        out["entry_cap_no_price"] = True
     if t12_ebitda is not None and purchase and purchase > 0:
         out["entry_cap_rate_t12"] = t12_ebitda / purchase
     if cash_noi_y1 is not None and total_capital and total_capital > 0:

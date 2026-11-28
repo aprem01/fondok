@@ -19,7 +19,7 @@
  *     data-integrity bug.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
+import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NO_PRICE_NA, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import React from 'react';
 import type { EngineOutputsResponse, TimelineResponse } from '@/lib/api';
@@ -1438,5 +1438,56 @@ describe('InvestmentTab — explicit Year-1 displacement inputs (no budget heuri
     expect(rowValueCell(OCC).textContent).not.toMatch(/\b0\.0%/);
     // No override on ADR → the loader's own number is what shows.
     expect(rowValueCell(ADR).textContent).toContain('3.0%');
+  });
+});
+
+describe('InvestmentTab — THE RULE on a refused cap (2026-11-28): the figure keeps its own label and note, the cap row leads with the refusal', () => {
+  const engines = (OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> }).engines;
+  const expense = engines.expense.outputs;
+  const capital = engines.capital.outputs;
+  const savedCapital = { ...capital };
+  const hadRevenue = 'revenue' in engines;
+  afterEach(() => {
+    delete expense.run_rate_noi_at_entry;
+    delete expense.run_rate_noi_basis;
+    delete expense.t12_period_end;
+    delete expense.t12_months_before_close;
+    if (!hadRevenue) delete (engines as Record<string, unknown>).revenue;
+    for (const k of Object.keys(capital)) delete capital[k];
+    Object.assign(capital, savedCapital);
+  });
+  /** A closed-at-purchase hotel: the revenue engine reports the closed months. */
+  const closeFor = (months: number) => {
+    (engines as Record<string, unknown>).revenue = {
+      deal_id: 'deal-uuid-1', engine: 'revenue', status: 'complete', summary: '', outputs: { closed_months: months },
+      inputs: {}, error: null, runtime_ms: 1, started_at: null, completed_at: null, run_id: 'run-1',
+    };
+  };
+
+  it('closed + dated T-12 + an unstamped entry NOI: the Entry NOI row carries the earlier-run note, the Entry Cap row the refusal (then yield on cost), never the basis', () => {
+    closeFor(6);
+    expense.run_rate_noi_at_entry = 3_400_000; // a run before the stamp
+    expense.t12_period_end = '2025-03-31';
+    expense.t12_months_before_close = 14;
+    render(<InvestmentTab />);
+    expect(rowValueCell('Entry Cap Rate').textContent).toContain('n/a, T-12 ends Mar 2025, 14 months before close');
+    expect(screen.getAllByText(`${ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} · See Yield on Cost on Returns`, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false }).length).toBeGreaterThan(0); // rule (a): the figure's note stays
+    expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false })).toHaveLength(0); // rule (b): the refusal outranks the fallback sub
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
+  });
+
+  it('closed + no purchase price + a stamped entry NOI: the cap is refused for the price (its own reason, never "not yet open"); the figure keeps its basis', () => {
+    closeFor(6);
+    delete capital.purchase_price;
+    delete capital.price_per_key;
+    expense.run_rate_noi_at_entry = 3_400_000;
+    expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
+    render(<InvestmentTab />);
+    expect(rowValueCell('Entry Cap Rate').textContent).toContain(NO_PRICE_NA);
+    expect(screen.queryAllByText(NOT_YET_OPEN, { exact: false })).toHaveLength(0);
+    expect(screen.getAllByText(`${ENTRY_CAP_NO_PRICE_DEFINITION} · See Yield on Cost on Returns`, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(ENTRY_NOI_BASIS, { exact: false }).length).toBeGreaterThan(0); // rule (a)
   });
 });

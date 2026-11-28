@@ -343,7 +343,7 @@ def test_the_renovation_status_says_when_the_closure_covers_the_displacement() -
 
 
 _CAPITAL = {"uses": [{"label": "Purchase Price", "amount": 50_000_000.0}], "total_capital": 60_000_000.0}
-_NO_CAP_KEYS = {"entry_cap_rate_year1_uw", "entry_cap_rate_run_rate", "entry_cap_not_yet_open", "entry_cap_t12_out_of_date"}
+_NO_CAP_KEYS = {"entry_cap_rate_year1_uw", "entry_cap_rate_run_rate", "entry_cap_not_yet_open", "entry_cap_t12_out_of_date", "entry_cap_no_price"}
 
 
 def test_exports_quote_a_closed_hotels_cap_on_its_run_rate_noi() -> None:
@@ -362,8 +362,13 @@ def test_exports_say_not_yet_open_only_when_no_entry_noi_can_be_built() -> None:
     closed = _build_investment(_CAPITAL, 100, -500_000.0, True)
     assert closed["entry_cap_not_yet_open"] is True
     assert _NO_CAP_KEYS & closed.keys() == {"entry_cap_not_yet_open"}
-    # Closed with a run-rate NOI but no purchase price: still nothing to strike it on.
-    assert _build_investment({"uses": []}, 100, -500_000.0, True, 4_000_000.0)["entry_cap_not_yet_open"] is True
+    # Closed with a run-rate NOI but no purchase price: nothing to strike it on — and
+    # that is its OWN reason (rule c, 2026-11-28), never "not yet open" about a figure that exists.
+    no_price = _build_investment({"uses": []}, 100, -500_000.0, True, 4_000_000.0)
+    assert no_price["entry_cap_no_price"] is True and "entry_cap_not_yet_open" not in no_price
+    assert _NO_CAP_KEYS & no_price.keys() == {"entry_cap_no_price"}
+    # An open hotel with an entry NOI and no price says the same.
+    assert _build_investment({"uses": []}, 100, 500_000.0)["entry_cap_no_price"] is True
     # An open hotel is untouched: Year-1 UW NOI ÷ price.
     assert _build_investment(_CAPITAL, 100, 500_000.0)["entry_cap_rate_year1_uw"] == pytest.approx(0.01)
 

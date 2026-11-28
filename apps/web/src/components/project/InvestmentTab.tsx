@@ -47,7 +47,7 @@ import RenovationBudgetSources from './RenovationBudgetSources';
 import PurchasePriceField, { type PurchasePriceRunner } from './PurchasePriceField';
 import CloseDateField, { closeDatePatch } from './CloseDateField';
 import { useDocuments } from '@/lib/hooks/useDocuments';
-import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
+import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryCapRefusalDefinition, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
 import RenovationDisplacementSchedule, {
   RENOVATION_SCHEDULE_KEY,
   parseRenovationSchedule,
@@ -650,8 +650,10 @@ export default function InvestmentTab() {
     // from `run_rate_noi_at_entry` being present (an earlier run's figure).
     getEngineField<string>(outputs, 'expense', 'run_rate_noi_basis'),
   );
-  // FON-122 — "n/a, …" when a closed-at-purchase hotel has no cap to print.
+  // FON-122 — "n/a, …" when a closed-at-purchase hotel has no cap to print;
+  // the cap's refusal reason (rule b) heads its note whenever there is one.
   const { na: capNa } = atEntry;
+  const capRefusal = entryCapRefusalDefinition(atEntry);
   // Review 2026-11-27 (nit 4) / fix 2026-11-28 — the two rows say which figure
   // the entry NOI on screen is (`atEntry.entryBasis`), in the same words as the
   // exports: the basis for a stamped entry NOI only, "projected" when the run
@@ -897,7 +899,8 @@ export default function InvestmentTab() {
                 // formula (review 2026-11-27: `ENTRY_CAP_SUB`, no longer the same 70-character sentence twice)
                 // only when the entry NOI is not the projected Year 1; on a projected
                 // fallback it says so and asks for a re-run (nit 4).
-                note: [capNa ? 'See Yield on Cost on Returns' : atEntry.normalized ? ENTRY_CAP_SUB : has(entryCap) ? entryCapFallbackSub(atEntry) : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
+                // Rule (b): the refusal reason first (then where to look), else the brief formula / the earlier-run or projected sentence.
+                note: [capRefusal ? (capNa ? `${capRefusal} · See Yield on Cost on Returns` : capRefusal) : atEntry.normalized ? ENTRY_CAP_SUB : has(entryCap) ? entryCapFallbackSub(atEntry) : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
               },
               {
                 // FON-122 — the in-place cap: the T-12's own NOI before reserve ÷ price; "—" when it states none.

@@ -102,9 +102,9 @@ from .labels import (
     ENTRY_NOI_LABEL,
     T12_NOI_LABEL,
     T12_NOI_MISSING,
-    entry_cap_fallback_sub,
+    ENTRY_CAP_NO_PRICE_NA,
     entry_cap_label,
-    entry_cap_refusal_definition,
+    entry_cap_sub,
     entry_noi_label,
     entry_noi_note,
 )
@@ -148,13 +148,12 @@ def _entry_cap_headline(inv: dict[str, Any]) -> tuple[str, Any]:
 
 
 def _entry_cap_note(inv: dict[str, Any]) -> str:
-    """The Assumptions Entry Cap row's note. A REFUSED cap (the dated T-12, not
-    yet open) says why, first — the same words as the memo tile, never a
-    formula or a basis about a cap that was not struck (review 2026-11-28,
-    item 4). Then: what the cap is on and the re-run ask when it is on the bare
-    projected Year 1 or an earlier run's unstamped entry NOI; else the formula
-    over the two cells."""
-    return entry_cap_refusal_definition(inv) or entry_cap_fallback_sub(inv) or "= Entry NOI ÷ Purchase Price"
+    """The Assumptions Entry Cap row's note — rule (b) of
+    ``labels.ENTRY_BASIS_RULE``: the refusal reason first (the dated T-12, not
+    yet open, no purchase price — the same words as the memo tile), else what
+    the cap is on and the re-run ask (projected / earlier run), else the
+    formula over the two cells."""
+    return entry_cap_sub(inv, "= Entry NOI ÷ Purchase Price")
 
 
 def _entry_cap_missing(inv: dict[str, Any], default: str) -> str:
@@ -165,6 +164,8 @@ def _entry_cap_missing(inv: dict[str, Any], default: str) -> str:
         return f"n/a, {out_of_date}"
     if inv.get("entry_cap_not_yet_open"):
         return NOT_YET_OPEN
+    if inv.get("entry_cap_no_price"):
+        return ENTRY_CAP_NO_PRICE_NA
     return default
 
 
@@ -214,13 +215,12 @@ def _renovation_part_missing(inv: dict[str, Any]) -> str:
 
 
 def _entry_noi_note(inv: dict[str, Any]) -> str:
-    """The Entry NOI row's note. The refusal reason first (a refused cap shows
-    no basis); then the FON-122 basis string ONLY when the payload says the
-    engine stamped the figure (``entry_noi_basis == "run_rate"``); otherwise
-    what the figure is — the bare projected Year 1, or an earlier run's
-    unstamped entry NOI (fix 2026-11-28) — and the re-run ask; empty with no
-    entry NOI at all (nothing to describe)."""
-    return entry_cap_refusal_definition(inv) or entry_noi_note(inv) or ""
+    """The Entry NOI row's note — rule (a) of ``labels.ENTRY_BASIS_RULE``: it
+    describes the FIGURE, from its code (the basis string for a stamped entry
+    NOI; what the figure is and the re-run ask for the projected Year 1 or an
+    earlier run's), whether or not the cap beside it was refused; empty with
+    no entry NOI at all. The refusal reason is the cap row's note."""
+    return entry_noi_note(inv) or ""
 
 
 class _Ratio:

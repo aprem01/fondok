@@ -20,6 +20,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fondok_schemas.entry_basis import ENTRY_NOI_BASIS_STAMP
 from fondok_schemas.financial import DepartmentalExpenses, FixedCharges, UndistributedExpenses
 from fondok_schemas.provenance import ValueInput, ValueTrace, apply_states
 from fondok_schemas.reasons import ReasonCode
@@ -30,9 +31,9 @@ from fondok_schemas.reasons import ReasonCode
 # before the FF&E reserve). A run from before the stamp carries the field
 # WITHOUT it, and every surface then says "earlier run" instead of inferring
 # the basis from the figure's presence — between 2026-11-24 and 2026-11-28 the
-# same field held an undisplaced-but-RAMPED Year 1. The word is the export
-# labels' (one vocabulary; the web's constant is the same word).
-from ..export.labels import ENTRY_NOI_BASIS_STAMP
+# same field held an undisplaced-but-RAMPED Year 1. The word lives in the
+# ``fondok_schemas.entry_basis`` leaf (the export labels read the same one; the
+# web's constant is the same word) — the engine imports nothing from the exports.
 from .base import BaseEngine
 from .fb_revenue import FBRevenueOutput, FBRevenueYear
 from .stabilization import StabilizedYear, build_stabilized_year

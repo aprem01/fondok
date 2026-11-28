@@ -78,7 +78,13 @@ def test_memo_cap_tiles_dash_the_noi_the_payload_lacks_and_never_derive_it() -> 
     tiles = _tiles(_render_html(kimpton_memo(), model))
     # No twelve-month statement: the cap cell is the (one) dash, the figure line the plain reason.
     assert tiles["In-place Cap (T-12)"].endswith(f"{REFUSAL_GLYPH} no twelve-month statement")
-    assert tiles["Entry Cap (Year 1, undisplaced)"].endswith(f"14.58% Entry NOI {REFUSAL_GLYPH}")
+    # Rule (a) / item 4 (2026-11-28): with no figure the tile is the BARE "Entry Cap" and its
+    # definition the bare formula — no basis is said of a figure that is not there.
+    from app.export.memo_pdf import ENTRY_CAP_BARE_DEFINITION
+
+    assert "Entry Cap (Year 1, undisplaced)" not in tiles
+    assert tiles["Entry Cap"] == f"Entry Cap {ENTRY_CAP_BARE_DEFINITION} 14.58% Entry NOI {REFUSAL_GLYPH}"
+    assert ENTRY_CAP_BARE_DEFINITION == "Entry NOI ÷ price" and ENTRY_NOI_BASIS not in tiles["Entry Cap"]
     assert "$4.18M" not in tiles["In-place Cap (T-12)"]
 
 
@@ -216,8 +222,8 @@ def test_memo_not_yet_open_entry_tile_says_why_and_records_no_refusal() -> None:
     inv.pop("entry_noi_basis")  # the live builder writes no basis code without an entry NOI
     inv["entry_cap_not_yet_open"] = True  # the live builder's shape: closed, no entry NOI
     tiles, refusals = _tiles_and_refusals(model)
-    entry = tiles[ENTRY_CAP_LABEL]
-    assert entry == f"{ENTRY_CAP_LABEL} {ENTRY_CAP_NOT_YET_OPEN_DEFINITION} n/a, not yet open {ENTRY_CAP_REFUSED_SUB}"
+    entry = tiles["Entry Cap"]  # rule (a): no figure → the bare label
+    assert entry == f"Entry Cap {ENTRY_CAP_NOT_YET_OPEN_DEFINITION} n/a, not yet open {ENTRY_CAP_REFUSED_SUB}"
     assert ENTRY_CAP_NOT_YET_OPEN_DEFINITION == "Closed at purchase: no entry NOI to quote a cap on"
     assert ENTRY_CAP_REFUSED_SUB == "See Yield on Cost"
     assert REFUSAL_GLYPH not in entry and "÷ price" not in entry and ENTRY_NOI_BASIS not in entry
@@ -229,8 +235,10 @@ def test_memo_not_yet_open_entry_tile_says_why_and_records_no_refusal() -> None:
 
 def test_memo_out_of_date_t12_entry_tile_prints_the_reason_not_the_basis() -> None:
     """Finding 2: the live builder keeps ``entry_noi_usd`` when the T-12 is out
-    of date — the tile used to print "n/a, T-12 ends …" over "<basis> ÷ price"
-    and "Entry NOI $5.31M". A refused cap shows no basis and no figure."""
+    of date — the tile used to print "n/a, T-12 ends …" over "<basis> ÷ price".
+    A refused cap's definition is the refusal, never a basis. Rule (d)
+    (2026-11-28): the FIGURE still prints under it — "Entry NOI $5.31M" — and
+    its label follows the figure's code (the fixture's is stamped)."""
     from app.export.labels import ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
     from app.export.memo_pdf import ENTRY_CAP_REFUSED_SUB, _entry_cap_definition
 
@@ -243,9 +251,9 @@ def test_memo_out_of_date_t12_entry_tile_prints_the_reason_not_the_basis() -> No
     entry = tiles[ENTRY_CAP_LABEL]
     assert entry == (
         f"{ENTRY_CAP_LABEL} {ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} "
-        f"n/a, T-12 ends Mar 2025, 14 months before close {ENTRY_CAP_REFUSED_SUB}"
+        f"n/a, T-12 ends Mar 2025, 14 months before close Entry NOI $5.31M"
     )
-    assert "$5.31M" not in entry and "÷ price" not in entry and ENTRY_NOI_BASIS not in entry
+    assert "÷ price" not in entry and ENTRY_NOI_BASIS not in entry and ENTRY_CAP_REFUSED_SUB not in entry
     assert REFUSAL_GLYPH not in entry
     assert refusals == []
     assert _entry_cap_definition(inv) == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION
@@ -262,9 +270,11 @@ def test_memo_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(
     reason, and no basis / earlier-run / projected sentence appears."""
     from app.engines.capital import CapitalEngine, CapitalEngineInput
     from app.export.labels import (
+        ENTRY_CAP_BARE_LABEL,
         ENTRY_CAP_EARLIER_RUN_LABEL,
         ENTRY_CAP_EARLIER_RUN_SUB,
         ENTRY_CAP_NOT_YET_OPEN_DEFINITION,
+        ENTRY_NOI_BARE_LABEL,
         ENTRY_NOI_EARLIER_RUN_LABEL,
         ENTRY_NOI_EARLIER_RUN_NOTE,
         entry_cap_label,
@@ -272,7 +282,7 @@ def test_memo_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(
         entry_noi_note,
     )
     from app.export.live_payload import _build_investment
-    from app.export.memo_pdf import ENTRY_CAP_DEFINITION, ENTRY_CAP_REFUSED_SUB
+    from app.export.memo_pdf import ENTRY_CAP_BARE_DEFINITION, ENTRY_CAP_DEFINITION, ENTRY_CAP_REFUSED_SUB
 
     cap = CapitalEngine().run(CapitalEngineInput(deal_id=uuid4(), purchase_price=36_400_000, keys=132)).model_dump(mode="json")
     never = (ENTRY_NOI_BASIS, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_NOI_EARLIER_RUN_LABEL,
@@ -284,11 +294,13 @@ def test_memo_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(
     model["investment_engine"] = _build_investment(cap, 132, -200_000.0, True, t12_ebitda=4_180_000.0)
     inv = model["investment_engine"]
     assert "entry_noi_usd" not in inv and "entry_noi_basis" not in inv and inv["entry_cap_not_yet_open"] is True
-    assert entry_noi_label(inv) == "Entry NOI (Year 1, undisplaced)" and entry_cap_label(inv) == ENTRY_CAP_LABEL
+    assert entry_noi_label(inv) == ENTRY_NOI_BARE_LABEL == "Entry NOI"
+    assert entry_cap_label(inv) == ENTRY_CAP_BARE_LABEL == "Entry Cap"
     assert entry_noi_note(inv) is None
     tiles, refusals = _tiles_and_refusals(model)
-    entry = tiles[ENTRY_CAP_LABEL]
-    assert entry == f"{ENTRY_CAP_LABEL} {ENTRY_CAP_NOT_YET_OPEN_DEFINITION} n/a, not yet open {ENTRY_CAP_REFUSED_SUB}"
+    assert ENTRY_CAP_LABEL not in tiles
+    entry = tiles[ENTRY_CAP_BARE_LABEL]
+    assert entry == f"{ENTRY_CAP_BARE_LABEL} {ENTRY_CAP_NOT_YET_OPEN_DEFINITION} n/a, not yet open {ENTRY_CAP_REFUSED_SUB}"
     assert not any(bad in entry for bad in never), entry
     assert refusals == []
 
@@ -297,14 +309,16 @@ def test_memo_no_entry_noi_shapes_print_plain_labels_and_no_basis_or_rerun_note(
     inv = model["investment_engine"]
     assert "entry_noi_usd" not in inv and "entry_noi_basis" not in inv
     tiles, refusals = _tiles_and_refusals(model)
-    entry = tiles[ENTRY_CAP_LABEL]
-    assert entry.startswith(f"{ENTRY_CAP_LABEL} {ENTRY_CAP_DEFINITION} ") and "Entry NOI" in entry
-    assert not any(bad in entry for bad in never if bad != ENTRY_NOI_BASIS), entry
+    entry = tiles[ENTRY_CAP_BARE_LABEL]
+    # Item 4: the bare formula, never "<basis> ÷ price" about a figure that is not there.
+    assert entry.startswith(f"{ENTRY_CAP_BARE_LABEL} {ENTRY_CAP_BARE_DEFINITION} ") and f"Entry NOI {REFUSAL_GLYPH}" in entry
+    assert ENTRY_CAP_DEFINITION not in entry
+    assert not any(bad in entry for bad in never), entry
     assert {r[0] for r in refusals} == {"no_source"}
 
     # (c) a stray code on a payload with no figure changes nothing: presence is required.
     inv["entry_noi_basis"] = "earlier_run"
-    assert entry_cap_label(inv) == ENTRY_CAP_LABEL and entry_noi_note(inv) is None
+    assert entry_cap_label(inv) == ENTRY_CAP_BARE_LABEL and entry_noi_note(inv) is None
 
 
 def test_memo_no_twelve_month_statement_records_one_no_source_refusal() -> None:
@@ -339,7 +353,7 @@ def test_memo_cap_without_its_numerator_is_a_no_source_dash_never_engine_skipped
     model = kimpton_model()
     model["investment_engine"].pop("entry_noi_usd")
     tiles, refusals = _tiles_and_refusals(model)
-    assert tiles[ENTRY_CAP_LABEL].endswith(f"14.58% Entry NOI {REFUSAL_GLYPH}")
+    assert tiles["Entry Cap"].endswith(f"14.58% Entry NOI {REFUSAL_GLYPH}")  # bare label: no figure (rule a)
     assert refusals == [("no_source", "entry_noi", "no entry NOI on the export payload")]
     assert all(code != "engine_skipped" for code, _, _ in refusals)
 

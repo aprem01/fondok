@@ -108,7 +108,8 @@ import {
   entryCapRate,
   ENTRY_CAP_SUB,
   ON_EARLIER_RUN,
-  entryCapFallbackSub,
+  ENTRY_CAP_NO_PRICE_DEFINITION,
+  entryCapSub,
   entryNoiInputLabel,
   entryNoiNote,
   ENTRY_NOI_BASIS,
@@ -1036,14 +1037,17 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       // label-sub and the input's name too (nit 4), not only in the popover.
       cal('entryCap', 'Entry Cap Rate', capNa ?? pctv(entryCap), {
         trace: { engine: 'capital', path: 'entry_cap_rate' }, formula: ENTRY_CAP_FORMULA,
-        labelSub: entryCapFallbackSub(atEntry) ?? ENTRY_CAP_SUB,
+        // Rule (b): the cap's sub — the refusal first, then the earlier-run / projected sentence, then the brief formula.
+        labelSub: entryCapSub(atEntry) ?? ENTRY_CAP_SUB,
         inputs: [{ name: entryNoiInputLabel(atEntry), from: 'P&L → Historical P&L', kind: 'linked' }, { name: 'Purchase Price', from: PURCHASE_PRICE_INPUT_FROM, kind: 'input' }],
         ...(atEntry.outOfDate
           ? { sub: `The T-12 is out of date for a going-in cap (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
           : atEntry.notYetOpen
           ? { sub: 'The hotel earns nothing at purchase and no entry NOI could be built to quote a going-in cap on. See Yield on Cost on Returns.' }
+          : atEntry.closed && atEntry.noPrice
+          ? { sub: `${ENTRY_CAP_NO_PRICE_DEFINITION}. Enter it on the Overview or CAPEX tab.` }
           : atEntry.normalized ? { sub: `Struck ${ON_UNDISPLACED_YEAR_ONE}.` }
-          : has(entryCap) ? { sub: entryCapFallbackSub(atEntry) ?? `${ENTRY_NOI_BASIS}.` }
+          : has(entryCap) ? { sub: entryCapSub(atEntry) ?? `${ENTRY_NOI_BASIS}.` }
           : { reason: entryCapCalc.reason ?? undefined, reasonDetail: entryCapCalc.detail ?? undefined }),
       }),
       // FON-122 — the in-place cap beside it: the T-12's own NOI before reserve

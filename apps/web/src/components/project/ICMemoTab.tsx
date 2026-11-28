@@ -436,7 +436,8 @@ const pctOr = (v: number | null, d = 1): string => (v == null ? '—' : fmtPct(v
  * one); a cap on the projected Year 1 says so.
  */
 function entryCapSub(m: DealMetrics): string[] {
-  if (m.capNa != null) return ['See Yield on Cost on Returns'];
+  // Rule (d), 2026-11-28: the figure prints whenever it exists, refused cap or not; yield on cost alone only without one.
+  if (m.capNa != null) return m.entryNoi != null ? [`Entry NOI ${mm(m.entryNoi)}`, 'See Yield on Cost on Returns'] : ['See Yield on Cost on Returns'];
   // Fix 2026-11-28 — the basis is said of a STAMPED entry NOI only; an earlier run's names itself.
   if (m.entryNoi != null) return [`Entry NOI ${mm(m.entryNoi)}`, m.entryBasis === 'held_index' ? ENTRY_NOI_BASIS : ENTRY_NOI_EARLIER_RUN_NOTE];
   if (m.capRate != null) return [ENTRY_CAP_PROJECTED_SUB];
