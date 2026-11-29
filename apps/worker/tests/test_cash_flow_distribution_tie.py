@@ -160,6 +160,9 @@ def test_offset_deal_rows_print_and_tie_to_the_monthly_rollup() -> None:
     expected = _rollup_by_year([float(x) for x in ret.levered_monthly], 9, _HOLD)
     assert total.values == pytest.approx(expected, abs=0.01)
     assert MONTHLY_DISTRIBUTIONS_BASIS_NOTE in (total.note or "")
+    # Fifth pass: the first clause names the basis the row actually ties to.
+    assert "ties to the levered series the waterfall ran on" in (total.note or "")
+    assert "ties to Net Cash Flow to Equity" not in (total.note or "")
 
 
 def test_off_cycle_exit_rows_print_against_the_monthly_series_not_the_annual_one() -> None:
@@ -233,6 +236,8 @@ def test_annual_waterfall_rows_tie_to_net_cash_flow_to_equity() -> None:
     assert out.distributions_unavailable is None
     total = next(r for r in out.distributions if r.label == "Total Distributions")
     assert MONTHLY_DISTRIBUTIONS_BASIS_NOTE not in (total.note or "")
+    assert "ties to Net Cash Flow to Equity" in (total.note or "")
+    assert "the levered series the waterfall ran on" not in (total.note or "")
 
 
 def test_no_waterfall_keeps_its_own_reason() -> None:

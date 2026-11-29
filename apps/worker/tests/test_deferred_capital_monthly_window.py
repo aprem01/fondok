@@ -17,8 +17,8 @@ stream.
 returns.py deferred-capital monthly window off by one deal-year (FON ticket
 to be filed by Prem; see docs/REGRESSION_BASELINE.md 2026-11-29 FON-66
 section). Fixing it moves Returns goldens. When ``returns.py`` aligns the
-window to ``(dy−1)*12 − offset + 1 .. dy*12 − offset``, ``_last_equity_in_month``
-(returns.py, the deferred-equity flag that uses the same end month) must move
+window to ``(dy−1)*12 − offset + 1 .. dy*12 − offset``, ``_capital_deploying_through``
+(returns.py ~831, the deferred-equity flag that uses the same end month) must move
 with it, and both xfails below turn green and must be un-xfailed.
 """
 

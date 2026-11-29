@@ -1137,9 +1137,13 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     expect(screen.queryByText('Year 5 / Exit')).toBeNull();
     // Fourth pass: the card's header note and footnote name the exit year
     // too, not the hold — the schedule would otherwise contradict itself.
-    expect(screen.getByText(/By hold year · close through disposition in year 3/)).toBeInTheDocument();
-    expect(screen.getByText(/The schedule ends at the modeled disposition in year 3\./)).toBeInTheDocument();
+    // Fifth pass: the schedule still prints the zero rows after the sale, so
+    // the copy states both facts instead of claiming the schedule ends in
+    // year 3 above rows for years 4 and 5.
+    expect(screen.getByText(/By hold year · disposition in year 3 · schedule through the 5-year hold/)).toBeInTheDocument();
+    expect(screen.getByText(/The modeled disposition lands in year 3; the schedule runs through the 5-year hold and the rows after the sale are zero\./)).toBeInTheDocument();
     expect(screen.queryByText(/disposition in year 5/)).toBeNull();
+    expect(screen.queryByText(/schedule ends at the modeled disposition/)).toBeNull();
   });
 
   it('a run predating exit_year falls back to the last row that carries cash', () => {

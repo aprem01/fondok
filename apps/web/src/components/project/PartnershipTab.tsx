@@ -1112,7 +1112,9 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={`By hold year · close through disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}`}
+                note={exitIndex !== undefined && has(holdYears) && exitIndex + 1 < holdYears
+                  ? `By hold year · disposition in year ${exitIndex + 1} · schedule through the ${holdYears}-year hold`
+                  : `By hold year · close through disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}`}
               >
                 <PartnerCashFlows
                   gpEquity={gpEquity}
@@ -2028,7 +2030,7 @@ function PartnerCashFlows({
         bg: r.bg,
         cells: r.cells.map((c) => ({ text: c.text, color: c.color })),
       }))}
-      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). The schedule ends at the modeled disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}.`}
+      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${exitIndex !== undefined && has(holdYears) && exitIndex + 1 < holdYears ? `The modeled disposition lands in year ${exitIndex + 1}; the schedule runs through the ${holdYears}-year hold and the rows after the sale are zero.` : `The schedule ends at the modeled disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}.`}`}
     />
   );
 }

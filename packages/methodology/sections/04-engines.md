@@ -226,8 +226,8 @@ the pro-rata preferred return, on both paths alike, so on such terms the GP's co
 less than the LP: that is the band, not the accrual. The Partner Cash Flows schedule and the Cash
 Flow statement show the partner flows by deal year, on the same year boundaries as the Returns
 engine's annual series, and the statement withholds its distribution rows — with the reason —
-only when LP + GP does not add up to the series the waterfall ran on (the monthly roll-up, or
-the annual series on an annual run); the monthly streams the IRRs were solved on are kept with
+when no waterfall ran, or when LP + GP does not add up to the series the waterfall ran on (the
+monthly roll-up, or the annual series on an annual run); the monthly streams the IRRs were solved on are kept with
 the run. When no monthly series exists the waterfall runs on year-end cash
 flows with an annual IRR, and an analyst can force either basis with the `waterfall_period`
 override. Both tabs carry a footnote beside the IRRs

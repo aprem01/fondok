@@ -142,8 +142,11 @@ class PartnershipInputExt(BaseModel):
     # Set by the runner; the deal-year roll-up of a monthly run then has
     # exactly this many rows (the sale folded into the last). None → the
     # count comes from the annual series the input carries (``cash_flows``,
-    # one row per year); only when that is not a real series either does the
-    # roll-up run to the last month of the stream.
+    # one row per year). A ONE-element ``cash_flows`` is the runner's
+    # placeholder for a Returns run that published no annual series, not a
+    # one-year hold, so without ``hold_years`` it (and an empty series) makes
+    # the roll-up run to the last month of the stream. A genuine one-year
+    # monthly run must pass ``hold_years=1``; the runner always does.
     hold_years: Annotated[int, Field(ge=1)] | None = None
 
 
@@ -782,7 +785,9 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         nominal ``t = m / 12`` month grid the Returns engine solves the deal
         IRR on (``monthly_cashflow.xirr``). The deal-year roll-up has one row
         per hold year — ``hold_years`` from the runner, else the row count of
-        the annual series the input carries."""
+        the annual series the input carries when it is a real series (more
+        than one row; a one-row ``cash_flows`` is the runner's placeholder and
+        the roll-up then runs to the last month of the stream)."""
         flows = [float(x) for x in payload.cash_flows_monthly]
         calls = list(payload.capital_calls_monthly)
         accrual = _monthly_pref_accrual(payload.pref_rate, len(flows))
