@@ -32240,7 +32240,7 @@
  },
  "fixture": "d849e90a-9581-519c-a796-5e09277b7260",
  "fixture_description": "Kimpton Angler seed set (apps/worker/tests/fixtures/kimpton_seed.py, injected via run_all_engines(assumptions=...); no deal row, no documents, no overrides), run through run_all_engines exactly as tests/test_engine_runner.py::test_run_all_engines_kimpton does.",
- "generated_from_commit": "aaae2de9c24fa762e7b2db26585023f71a0bde93",
+ "generated_from_commit": "cfa04b2d56aa396692372b041face8355cbaef22",
  "generated_on": "2026-11-29",
  "regenerate": "python scripts/compare_golden_baseline.py --write evals/baselines/<name>.json",
  "schema": "fondok.golden-baseline/1",
