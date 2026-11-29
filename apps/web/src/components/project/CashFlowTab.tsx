@@ -626,6 +626,16 @@ const RETURNS_SUMMARY_LABEL =
  *  message (it names what is missing / half-entered), else the cash-flow
  *  statement's ``distributions_unavailable``. ``null`` when lines were emitted
  *  or no reason is known (the rows then read "not emitted", as before). */
+/** FON-66 review — the worker withheld the distribution rows because the
+ *  waterfall's LP + GP flows did not tie to Net Cash Flow to Equity by deal
+ *  year (its reason starts with this prefix). The waterfall DID run, so the
+ *  note must not send the user to enter partnership terms. */
+export const DISTRIBUTIONS_WITHHELD_PREFIX = 'partner distributions withheld:';
+
+export function isDistributionsWithheld(reason: string | null | undefined): boolean {
+  return typeof reason === 'string' && reason.startsWith(DISTRIBUTIONS_WITHHELD_PREFIX);
+}
+
 function distributionsUnavailableReason(
   cf: CashFlowStatementOutput,
   partnershipRow: { status?: string; not_applicable?: { message?: string } | null } | undefined,
@@ -712,7 +722,9 @@ function summaryStatementRows(
       // worker's reason, not "not emitted" — the engine ran and said why.
       const title =
         spec.section === 'distributions' && distributionsUnavailable
-          ? `Awaiting partnership terms — ${distributionsUnavailable}`
+          ? isDistributionsWithheld(distributionsUnavailable)
+            ? distributionsUnavailable
+            : `Awaiting partnership terms — ${distributionsUnavailable}`
           : 'Not emitted by the cash_flow engine for this deal';
       rows.push({
         label: spec.display,
@@ -833,17 +845,28 @@ function SummaryStatement({
                 lineHeight: 1.5,
               }}
             >
+              {isDistributionsWithheld(distributionsUnavailable) ? (
+                <span>
+                  <span style={{ fontWeight: 600, color: palette.ink }}>LP / GP / Total Distributions are withheld</span>
+                  {' — '}
+                  {distributionsUnavailable}
+                  {'. The waterfall ran; its partner flows do not line up with this statement\'s years, so the rows are not shown rather than shown misaligned. Re-run the model; if it persists, the run needs a look.'}
+                </span>
+              ) : (
               <span>
                 <span style={{ fontWeight: 600, color: palette.ink }}>LP / GP / Total Distributions are awaiting data</span>
                 {' — the partnership waterfall did not run on this deal: '}
                 {distributionsUnavailable}
                 {'. Enter the GP / LP split, preferred return and promote tiers in Partnership → Waterfall and re-run the model; the rows then read the Partnership allocation of Net Cash Flow to Equity.'}
               </span>
-              <LinkChip
-                label="Partnership → Waterfall →"
-                testId="cash-flow-distributions-partnership-link"
-                onClick={() => onNavigate(PARTNERSHIP_TERMS_LINK.tab, PARTNERSHIP_TERMS_LINK.sub)}
-              />
+              )}
+              {!isDistributionsWithheld(distributionsUnavailable) && (
+                <LinkChip
+                  label="Partnership → Waterfall →"
+                  testId="cash-flow-distributions-partnership-link"
+                  onClick={() => onNavigate(PARTNERSHIP_TERMS_LINK.tab, PARTNERSHIP_TERMS_LINK.sub)}
+                />
+              )}
             </div>
           )}
         </div>

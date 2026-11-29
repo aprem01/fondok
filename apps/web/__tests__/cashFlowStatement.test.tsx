@@ -634,6 +634,27 @@ describe('CashFlowTab — distributions when the partnership waterfall did not r
     );
   });
 
+  it('a withheld reason (the waterfall ran but its rows do not tie by year) is shown as withheld, not as awaiting terms', () => {
+    const WITHHELD =
+      'partner distributions withheld: the partnership waterfall\'s LP + GP flows do not tie to Net Cash Flow to Equity by deal year — Year 2: LP + GP 1,250,000 vs levered 1,000,000';
+    hoisted.outputs = envelopeWithReturns(
+      { ...CF_WORKER, distributions: [], distributions_unavailable: WITHHELD },
+      { levered_irr: 0.066, unlevered_irr: 0.068, equity_multiple: 1.36 },
+    );
+    render(<CashFlowTab />);
+    const card = screen.getByTestId('cash-flow-summary-statement');
+    for (const label of ['LP Distributions', 'GP Distributions', 'Total Distributions']) {
+      expect(statementRowCells(card, label)).toEqual(['—', '—', '—']);
+      expect(statementRowHeader(card, label)).toHaveAttribute('title', WITHHELD);
+    }
+    const note = screen.getByTestId('cash-flow-distributions-unavailable');
+    expect(note.textContent).toContain('LP / GP / Total Distributions are withheld');
+    expect(note.textContent).toContain(WITHHELD);
+    expect(note.textContent).not.toContain('did not run on this deal');
+    expect(note.textContent).not.toContain('Awaiting partnership terms');
+    expect(screen.queryByTestId('cash-flow-distributions-partnership-link')).toBeNull();
+  });
+
   it('prefers the partnership engine row’s own not_applicable sentence (it names what is missing)', () => {
     const env = envelopeWithReturns(CF_NO_WATERFALL, null);
     env.engines.partnership = {
@@ -716,13 +737,15 @@ describe('CashFlowTab — IRR timing footnote (FON-66)', () => {
     return env;
   }
 
-  it('a monthly run says the partner IRRs use the same monthly cash flows as the deal IRR', () => {
+  it('a monthly run says the partner IRRs share the deal IRR\'s monthly cash flows and month grid', () => {
     hoisted.outputs = withPartnershipPeriod('monthly');
     render(<CashFlowTab />);
     const block = screen.getByTestId('cash-flow-irr-block');
     const note = within(block).getByTestId('cash-flow-irr-timing-footnote');
     expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_MONTHLY);
-    expect(note.textContent).toBe('Partner IRRs use the same monthly cash flows as the deal IRR.');
+    expect(note.textContent).toBe(
+      'Partner IRRs are solved on the same monthly cash flows and the same month grid as the deal IRR; they differ from it by the waterfall alone, not by timing.',
+    );
   });
 
   it('an annual fallback says the partner IRRs are on year-end flows and can differ by timing', () => {

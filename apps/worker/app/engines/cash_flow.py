@@ -83,6 +83,34 @@ class CashFlowStatementInput(BaseModel):
     key_money: Annotated[float, Field(ge=0)] = 0.0
 
 
+#: Why the distribution rows are withheld when the partner flows do not tie
+#: to the levered cash flow to equity per deal year (FON-66 review).
+DISTRIBUTIONS_NOT_TIED_REASON = (
+    "partner distributions withheld: the partnership waterfall's LP + GP flows "
+    "do not tie to Net Cash Flow to Equity by deal year —"
+)
+
+_TIE_TOLERANCE_USD = 1.0
+
+
+def _distribution_tie_mismatch(
+    lp: list[float], gp: list[float], levered: list[float]
+) -> str | None:
+    """None when ``lp[i] + gp[i]`` equals ``levered[i]`` for every deal year
+    (within a dollar) and the three series are the same length; else a short
+    statement of the first difference, for the ``distributions_unavailable``
+    reason."""
+    if not (len(lp) == len(gp) == len(levered)):
+        return (
+            f"the partner series has {len(lp)} year(s), the levered series "
+            f"{len(levered)}"
+        )
+    for i, (a, b, c) in enumerate(zip(lp, gp, levered), start=1):
+        if abs((a + b) - c) > _TIE_TOLERANCE_USD:
+            return f"Year {i}: LP + GP {a + b:,.0f} vs levered {c:,.0f}"
+    return None
+
+
 def _slug(label: str) -> str:
     return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", label.lower())).strip("_")
 
@@ -540,6 +568,19 @@ class CashFlowStatementEngine(
                     ),
                 )
             )
+        # FON-66 review (2026-11-29) — the partner rows are a view over the
+        # same levered cash to equity, per deal year: they must tie to Net
+        # Cash Flow to Equity column by column (within a dollar), or they are
+        # withheld with a reason rather than printed misaligned (a monthly
+        # waterfall rolled up on different year boundaries than Returns, or a
+        # run whose partner series is a different length).
+        distributions_unavailable: str | None = None if part is not None else NO_WATERFALL_REASON
+        if part is not None and lp_flows and gp_flows:
+            mismatch = _distribution_tie_mismatch(lp_flows, gp_flows, lev_canon[1:])
+            if mismatch is not None:
+                dist_lines = []
+                lp_flows = gp_flows = []
+                distributions_unavailable = DISTRIBUTIONS_NOT_TIED_REASON + " " + mismatch
         if lp_flows and gp_flows and len(lp_flows) == len(gp_flows):
             total = [lp_flows[i] + gp_flows[i] for i in range(len(lp_flows))]
             dist_lines.append(
@@ -568,9 +609,7 @@ class CashFlowStatementEngine(
             unlevered=unlev_lines,
             levered=lev_lines,
             distributions=dist_lines,
-            distributions_unavailable=(
-                None if part is not None else NO_WATERFALL_REASON
-            ),
+            distributions_unavailable=distributions_unavailable,
             unlevered_cash_flow=[float(v) for v in unlev_canon],
             levered_cash_flow=[float(v) for v in lev_canon],
             provenance=provenance,
