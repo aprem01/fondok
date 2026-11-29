@@ -594,6 +594,16 @@ both fixtures and both modes — `partnership.exit_year` (new; the deal year the
 stored acquisition month offset as causes and says the sale lands in the deal year it closes in).
 No figure changed; both modes report 0 headline / 0 raw differences and the golden gate passes.
 
+Rewritten in place a fourth time on 2026-11-29 (the fourth review's fixes): only
+`cash_flow.distributions[2].note` moved (its first clause now says the monthly row ties to the
+levered series the waterfall ran on, not to Net Cash Flow to Equity). No figure changed.
+
+Pinned open, out of this branch: returns.py deferred-capital monthly window off by one deal-year
+(FON ticket to be filed by Prem; see `apps/worker/tests/test_deferred_capital_monthly_window.py`,
+two strict xfails — `deferred_capital_year=2` lands in Year 3 of the monthly stream, and
+`deferred_capital_year == hold_years` never reaches it). Fixing it moves Returns goldens;
+`_last_equity_in_month` in returns.py must move with the window.
+
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
 Returns, Debt, Cash Flow totals or Stabilization moved as a headline.
