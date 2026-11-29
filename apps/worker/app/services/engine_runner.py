@@ -9827,10 +9827,20 @@ def _build_input_for(
                 if base.get("acquisition_close_date") not in (None, "")
                 else None
             ),
-            # The hold — the Returns annual series has one row per year, and
-            # the monthly run's deal-year roll-up must sit beside it one for
-            # one (the sale folded into the last row).
-            hold_years=int(float(base["hold_years"])) if base.get("hold_years") not in (None, "") else None,
+            # The row count of the Returns annual series the roll-up sits
+            # beside (one row per hold year, the sale folded into the last) —
+            # the series itself, not a re-parse of ``base['hold_years']``
+            # (review 2026-11-29, third pass). The synthesized one-row fallback
+            # above is not that series, so it does not set the count.
+            hold_years=(
+                len(returns_out.cash_flows[1:])
+                if returns_out.cash_flows and len(returns_out.cash_flows) > 1
+                else (
+                    int(float(base["hold_years"]))
+                    if base.get("hold_years") not in (None, "")
+                    else None
+                )
+            ),
             # FON-67 — the same month offset the Returns input carries (0 on a
             # deal whose close date sets the deal years), so the partner flows
             # roll up on Returns' own year boundaries.

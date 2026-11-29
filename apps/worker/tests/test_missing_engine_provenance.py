@@ -221,7 +221,9 @@ def _partnership_monthly() -> PartnershipInputExt:
     return PartnershipInputExt(
         deal_id=uuid4(), total_equity=11_000_000,
         gp_equity_pct=0.10, lp_equity_pct=0.90, pref_rate=0.08, waterfall=_WF,
-        cash_flows=[1],  # unused on the monthly path
+        # The annual series Returns publishes beside a 52-month stream (a
+        # 5-year hold sold off-cycle in Year 5): one roll-up row per entry.
+        cash_flows=[1] * 5,
         period="monthly",
         cash_flows_monthly=[-11_000_000] + [100_000] * 51 + [20_000_000],
         close_date="2026-01-31",
@@ -273,7 +275,8 @@ def test_partnership_monthly_tags_state() -> None:
     # stream the XIRR ran on is ``gp_cash_flows_monthly``).
     assert out.period == "monthly"
     assert len(out.provenance["gp.irr"].inputs) == len(out.gp_cash_flows_monthly)
-    assert len(out.gp_cash_flows) == (len(out.gp_cash_flows_monthly) - 1 + 11) // 12
+    assert len(out.gp_cash_flows) == 5  # one row per annual row
+    assert out.exit_year == 5  # the sale at month 52 lands in Year 5
 
 
 # ────────────────────────────── Sensitivity ──────────────────────────────

@@ -706,7 +706,7 @@ def test_deficit_year_is_funded_pro_rata_and_agrees_with_monthly() -> None:
             lp_equity_pct=0.90,
             pref_rate=0.10,
             waterfall=wf,
-            cash_flows=[1.0],
+            cash_flows=list(_DEFICIT_SERIES),
             period="monthly",
             cash_flows_monthly=mcf,
         )

@@ -1101,3 +1101,56 @@ describe('PartnershipTab — Allocation Preview footnote names the catch-up only
     expect(footnote()).not.toHaveTextContent('catch-up');
   });
 });
+
+// FON-66 review 2026-11-29 (third pass) — the exit is the deal year the sale
+// lands in (`exit_year`), not the last row: on a monthly run with an off-cycle
+// exit the roll-up keeps one row per hold year with zeros AFTER the sale.
+describe('PartnershipTab — exit distributions follow the engine\'s exit year (FON-66)', () => {
+  const distRow = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+  const openSchedule = () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getByText('Partner Cash Flows')).toBeInTheDocument();
+  };
+
+  it('reads the published exit year: Year 3 is the exit, Years 4–5 are zero rows', () => {
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      exit_year: 3,
+      gp: { partner: 'GP', contributed_equity: 1_883_668, distributions: 3_883_668, irr: 0.284, equity_multiple: 2.06 },
+      lp: { partner: 'LP', contributed_equity: 16_953_008, distributions: 25_253_008, irr: 0.176, equity_multiple: 1.49 },
+      total_distributable: 29_136_676,
+      gp_cash_flows: [100_000, 200_000, 3_583_668, 0, 0],
+      lp_cash_flows: [500_000, 600_000, 24_153_008, 0, 0],
+    });
+    renderWithSources();
+    openSchedule();
+    // Exit distributions = the Year 3 row, not the (zero) last row; operating
+    // = total ($29,136,676) less the exit row.
+    expect(distRow('Exit distributions').textContent).toContain('$27,736,676');
+    expect(distRow('Operating distributions').textContent).toContain('$1,400,000');
+    expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
+    expect(screen.getByText('Year 5')).toBeInTheDocument();
+    expect(screen.queryByText('Year 5 / Exit')).toBeNull();
+  });
+
+  it('a run predating exit_year falls back to the last row that carries cash', () => {
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      gp_cash_flows: [100_000, 200_000, 3_583_668, 0, 0],
+      lp_cash_flows: [500_000, 600_000, 24_153_008, 0, 0],
+    });
+    renderWithSources();
+    openSchedule();
+    expect(distRow('Exit distributions').textContent).toContain('$27,736,676');
+    expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
+    expect(screen.queryByText('Year 5 / Exit')).toBeNull();
+  });
+
+  it('a clean hold-year exit still marks the last row', () => {
+    activeOutputs = withPartnershipOutputs({ period: 'monthly', exit_year: 5 });
+    renderWithSources();
+    openSchedule();
+    expect(distRow('Exit distributions').textContent).toContain('$27,736,676');
+    expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+  });
+});

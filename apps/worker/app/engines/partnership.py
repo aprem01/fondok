@@ -180,6 +180,14 @@ class PartnershipOutputExt(PartnershipOutput):
     # many rows as Returns' annual series and the sale folded into the last.
     gp_cash_flows: list[float] = Field(default_factory=list)
     lp_cash_flows: list[float] = Field(default_factory=list)
+    # Review 2026-11-29 (third pass) — the deal year (1-based, a row index + 1
+    # into ``gp_cash_flows`` / ``lp_cash_flows``) the sale lands in. On a
+    # monthly run with an off-cycle exit the roll-up has zero rows AFTER the
+    # sale (Returns' annual series keeps one row per hold year), so the last
+    # row is not the exit; the Partnership tab's "Exit distributions" and the
+    # "/ Exit" row read this instead. On an annual run it is the last row.
+    # None when the series is empty.
+    exit_year: Annotated[int, Field(ge=1)] | None = None
     # The monthly partner streams (index 0 = close) the monthly IRRs are solved
     # on; empty on an annual run.
     gp_cash_flows_monthly: list[float] = Field(default_factory=list)
@@ -441,6 +449,29 @@ def _rollup_by_year(stream: list[float], offset: int = 0, years: int | None = No
             out.append(0.0)
         out[y] += stream[m]
     return out
+
+
+def _exit_deal_year(stream: list[float], offset: int = 0, years: int | None = None) -> int | None:
+    """The deal year (1-based) the sale lands in, on the same ``12k − offset``
+    boundaries as :func:`_rollup_by_year`: the last month of the monthly
+    stream (index 0 = close) that carries cash — the sale month on every
+    Returns series — clamped to the roll-up's row count. On an off-cycle exit
+    (month 30 of a 5-year hold) that is Year 3, not the last row, which the
+    roll-up leaves at zero. None when the stream has no month after the close.
+    (Review 2026-11-29, third pass: the tab read the LAST row as the exit.)
+    """
+    if len(stream) < 2:
+        return None
+    last = len(stream) - 1
+    for m in range(len(stream) - 1, 0, -1):
+        if stream[m] != 0:
+            last = m
+            break
+    off = max(0, min(11, int(offset)))
+    year = (last + off - 1) // 12 + 1
+    if years and years > 0:
+        year = min(year, years)
+    return max(1, year)
 
 
 class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
@@ -766,8 +797,12 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         gp_pct = payload.gp_equity_pct
         lp_pct = payload.lp_equity_pct
         # The Returns annual series has one row per hold year; the roll-up
-        # sits beside it one for one when the runner said the hold.
-        years = payload.hold_years
+        # sits beside it one for one. ``hold_years`` when the runner said it,
+        # else the annual series the input already carries (``cash_flows`` is
+        # that series — one row per year), so no caller can fall back to the
+        # run-to-last-month shape by forgetting an optional field (review
+        # 2026-11-29, third pass).
+        years = payload.hold_years or len(payload.cash_flows) or None
         return self._assemble(
             payload,
             w,
@@ -776,6 +811,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             period="monthly",
             gp_cash_flows=_rollup_by_year(gp_cf, payload.acquisition_month_offset, years),
             lp_cash_flows=_rollup_by_year(lp_cf, payload.acquisition_month_offset, years),
+            exit_year=_exit_deal_year(flows, payload.acquisition_month_offset, years),
             gp_cash_flows_monthly=gp_cf,
             lp_cash_flows_monthly=lp_cf,
             contributed_formula="contributed_equity = Σ pro-rata monthly equity draws",
@@ -858,6 +894,8 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             period="annual",
             gp_cash_flows=gp_cf[1:],
             lp_cash_flows=lp_cf[1:],
+            # Year-end flows: the sale is the last year of the series.
+            exit_year=len(payload.cash_flows) or None,
             gp_cash_flows_monthly=[],
             lp_cash_flows_monthly=[],
             contributed_formula=contributed_formula,
@@ -876,6 +914,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         period: str,
         gp_cash_flows: list[float],
         lp_cash_flows: list[float],
+        exit_year: int | None,
         gp_cash_flows_monthly: list[float],
         lp_cash_flows_monthly: list[float],
         contributed_formula: str,
@@ -937,6 +976,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             period=period,
             gp_cash_flows=gp_cash_flows,
             lp_cash_flows=lp_cash_flows,
+            exit_year=exit_year,
             gp_cash_flows_monthly=gp_cash_flows_monthly,
             lp_cash_flows_monthly=lp_cash_flows_monthly,
             promote_amount=promote_total,

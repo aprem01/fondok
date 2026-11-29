@@ -636,10 +636,16 @@ export default function PartnershipTab() {
     ? totalDistributableFlat
     : tierAllocations?.reduce((s, t) => s + (t.total_amount || 0), 0);
 
-  // Exit-year distribution = final period of the partner cash-flow series.
-  const exitDist = (Array.isArray(wGpFlows) && Array.isArray(wLpFlows)
-    && wGpFlows.length > 0 && wGpFlows.length === wLpFlows.length)
-    ? (wGpFlows[wGpFlows.length - 1] ?? 0) + (wLpFlows[wLpFlows.length - 1] ?? 0)
+  // Exit-year distribution = the partner flows of the deal year the sale
+  // lands in. The engine publishes that year (`exit_year`, FON-66 review
+  // 2026-11-29): on a monthly run with an off-cycle exit the roll-up keeps
+  // one row per hold year with zeros AFTER the sale, so the last row is not
+  // the exit. A run predating the field falls back to the last row that
+  // carries cash.
+  const wExitYear = getEngineField<number>(outputs, 'partnership', 'exit_year');
+  const exitIndex = partnerExitIndex(wGpFlows, wLpFlows, wExitYear);
+  const exitDist = exitIndex !== undefined
+    ? (wGpFlows![exitIndex] ?? 0) + (wLpFlows![exitIndex] ?? 0)
     : undefined;
 
   return (
@@ -1115,6 +1121,7 @@ export default function PartnershipTab() {
                   lpInitialEquity={lpInitialEquity}
                   gpFlows={wGpFlows}
                   lpFlows={wLpFlows}
+                  exitIndex={exitIndex}
                   gpDist={gpDist}
                   lpDist={lpDist}
                   totalDist={totalDist}
@@ -1907,8 +1914,32 @@ function PromoteWaterfall({
 // operating/exit split is intentionally omitted (needs the Returns/Cash Flow
 // series threaded in — flagged, not fabricated).
 // ─────────────────────────────────────────────────────────────────────
+/**
+ * The row of the partner yearly series the sale lands in: the engine's
+ * `exit_year` (1-based, clamped to the series) when the run published it,
+ * else the last row that carries cash — never blindly the last row, which on
+ * a monthly run with an off-cycle exit is a zero year after the sale.
+ * `undefined` when the two series are missing or disagree in length.
+ */
+export function partnerExitIndex(
+  gpFlows: number[] | undefined,
+  lpFlows: number[] | undefined,
+  exitYear: number | null | undefined,
+): number | undefined {
+  if (!Array.isArray(gpFlows) || !Array.isArray(lpFlows)) return undefined;
+  if (gpFlows.length === 0 || gpFlows.length !== lpFlows.length) return undefined;
+  const last = gpFlows.length - 1;
+  if (typeof exitYear === 'number' && Number.isFinite(exitYear) && exitYear >= 1) {
+    return Math.min(Math.round(exitYear) - 1, last);
+  }
+  for (let i = last; i >= 0; i -= 1) {
+    if ((gpFlows[i] ?? 0) !== 0 || (lpFlows[i] ?? 0) !== 0) return i;
+  }
+  return last;
+}
+
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, gpDist, lpDist, totalDist, holdYears,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, gpDist, lpDist, totalDist, holdYears,
 }: {
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
@@ -1919,6 +1950,8 @@ function PartnerCashFlows({
   lpInitialEquity: number | undefined;
   gpFlows: number[] | undefined;
   lpFlows: number[] | undefined;
+  /** Row index of the sale year (see `partnerExitIndex`); the "/ Exit" row. */
+  exitIndex: number | undefined;
   gpDist: number | undefined;
   lpDist: number | undefined;
   totalDist: number | undefined;
@@ -1950,7 +1983,7 @@ function PartnerCashFlows({
     },
     ...gpFlows!.map((gp, i) => {
       const lp = lpFlows![i] ?? 0;
-      const isExit = i === gpFlows!.length - 1;
+      const isExit = i === (exitIndex ?? gpFlows!.length - 1);
       // FON-67 (D3) — a negative partner flow is a dated pro-rata capital call
       // (the engine funds a deficit period that way). It belongs in the
       // contribution column, never rendered as a negative distribution.

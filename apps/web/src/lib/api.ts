@@ -4528,6 +4528,12 @@ export interface PartnershipOutputExtras {
    *  engine published its levered monthly series (partner IRRs share the deal
    *  IRR's timing), `annual` as the fallback. Absent on runs predating it. */
   period?: 'annual' | 'monthly';
+  /** The deal year (1-based row of `gp_cash_flows` / `lp_cash_flows`) the sale
+   *  lands in. On a monthly run with an off-cycle exit the roll-up keeps one
+   *  row per hold year with zeros after the sale, so this — not the last row —
+   *  is the exit. Absent on runs predating it (the tab then takes the last row
+   *  that carries cash). */
+  exit_year?: number | null;
   /** The monthly GP stream the monthly IRR is solved on (index 0 = close);
    *  empty on an annual run. `gp_cash_flows` is its deal-year roll-up on the
    *  Returns engine's year boundaries, one row per year of the annual series. */

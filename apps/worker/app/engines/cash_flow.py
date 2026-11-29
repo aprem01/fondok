@@ -97,9 +97,11 @@ DISTRIBUTIONS_NOT_TIED_REASON = (
 #: The basis sentence on the Total Distributions row of a monthly waterfall.
 MONTHLY_DISTRIBUTIONS_BASIS_NOTE = (
     "On a monthly waterfall these rows are deal-year sums of the monthly levered "
-    "cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated "
-    "equity draw schedule they can differ from Net Cash Flow to Equity, which is "
-    "the annual series."
+    "cash flows the waterfall ran on, with the sale in the deal year it closes in. "
+    "They can differ from Net Cash Flow to Equity, which is the annual series, on a "
+    "deal with an off-cycle exit, a dated equity draw schedule, deferred capital, or "
+    "a stored acquisition month offset on a deal without a close date (calendar-stub "
+    "years)."
 )
 
 _TIE_TOLERANCE_USD = 1.0

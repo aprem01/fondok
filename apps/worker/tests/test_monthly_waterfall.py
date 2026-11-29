@@ -9,6 +9,7 @@ import pytest
 from app.engines.partnership import (
     PartnershipEngine,
     PartnershipInputExt,
+    _exit_deal_year,
     _monthly_pref_accrual,
     _rollup_by_year,
 )
@@ -134,6 +135,10 @@ def test_kimpton_source_model_reconciles():
         _mk(
             total_equity=draws,
             period="monthly",
+            # The annual series Returns publishes beside this stream — a
+            # 5-year hold (the sale at month 60; the months after it are
+            # zero) — so the roll-up has five rows, one per annual row.
+            cash_flows=[1.0] * 5,
             cash_flows_monthly=cf,
             close_date="2025-09-30",
         )
@@ -169,7 +174,8 @@ def test_kimpton_source_model_reconciles():
     # The hold-year roll-up and the monthly stream carry the same dollars.
     assert len(out.gp_cash_flows_monthly) == len(cf)
     assert abs(sum(out.gp_cash_flows) - sum(out.gp_cash_flows_monthly[1:])) < 1e-6
-    assert len(out.gp_cash_flows) == (len(cf) - 1 + 11) // 12
+    assert len(out.gp_cash_flows) == 5  # one row per annual row, not ceil(69 / 12)
+    assert out.exit_year == 5  # the sale (month 60) is the last row; the zero months after it fold in
 
 
 # ─────────────── FON-66 — monthly ≡ annual where the timing is the same ───────────────
@@ -198,7 +204,7 @@ def _year_end_pair(annual_cf, *, catch_up=False, calls=None, close_date=None, pr
     )
     annual = PartnershipInputExt(cash_flows=list(annual_cf), capital_calls=list(calls or []), **kw)
     monthly = PartnershipInputExt(
-        cash_flows=[1.0], period="monthly", cash_flows_monthly=mcf,
+        cash_flows=list(annual_cf), period="monthly", cash_flows_monthly=mcf,
         capital_calls_monthly=mcalls if calls else [], close_date=close_date, **kw,
     )
     return annual, monthly
@@ -417,3 +423,64 @@ def test_first_promote_band_to_the_lp_hurdle_is_the_deal_terms_on_both_paths():
         band = next(t for t in out.tier_allocations if t.label == "Pref")
         assert band.gp_amount == 0.0 and band.lp_amount > 0.0
         assert out.gp.irr < out.lp.irr
+
+
+# ─────────────── Review 2026-11-29 (third pass) — the exit's deal year ───────────────
+
+
+def test_exit_year_is_the_sale_months_deal_year_not_the_last_row():
+    """An off-cycle exit at month 30 of a 5-year hold: the roll-up keeps five
+    rows (Years 4–5 zero) and the sale sits in Year 3 — the output says so, so
+    the tab's "Exit distributions" and "/ Exit" row do not read a zero row."""
+    monthly = [-10_000_000.0] + [60_000.0] * 29 + [11_500_000.0]
+    out = PartnershipEngine().run(
+        _mk(total_equity=10_000_000.0, period="monthly", cash_flows_monthly=monthly, hold_years=5)
+    )
+    assert len(out.gp_cash_flows) == len(out.lp_cash_flows) == 5
+    assert out.exit_year == 3
+    sale_row = out.gp_cash_flows[2] + out.lp_cash_flows[2]
+    assert sale_row == pytest.approx(60_000.0 * 5 + 11_500_000.0, abs=0.01)
+    assert out.gp_cash_flows[3] == out.lp_cash_flows[3] == 0.0
+    assert out.gp_cash_flows[4] == out.lp_cash_flows[4] == 0.0
+    # A clean 5-year exit and the annual path: the last row.
+    full = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
+    assert PartnershipEngine().run(
+        _mk(total_equity=10_000_000.0, period="monthly", cash_flows_monthly=full, hold_years=5)
+    ).exit_year == 5
+    assert PartnershipEngine().run(_mk(cash_flows=[1.0, 1.0, 1.0])).exit_year == 3
+
+
+def test_exit_deal_year_uses_the_returns_year_boundaries():
+    # Offset 9: month 60 (the sale) lands past the last year-end → clamped to Year 5.
+    stream = [-100.0] + [1.0] * 59 + [50.0]
+    assert _exit_deal_year(stream, 9, 5) == 5
+    assert _exit_deal_year(stream, 0, 5) == 5
+    # Month 30, offset 0 → Year 3; offset 9 → (30 + 9 − 1) // 12 + 1 = Year 4.
+    short = [-100.0] + [1.0] * 29 + [50.0]
+    assert _exit_deal_year(short, 0, 5) == 3
+    assert _exit_deal_year(short, 9, 5) == 4
+    # Trailing zero months do not move the exit; an empty stream has none.
+    assert _exit_deal_year(short + [0.0] * 12, 0, 5) == 3
+    assert _exit_deal_year([-100.0], 0, 5) is None
+    assert _exit_deal_year([], 0, 5) is None
+
+
+def test_rollup_row_count_falls_back_to_the_annual_series_without_hold_years():
+    """Review (third pass): ``hold_years`` is optional on the input, so a
+    caller that forgets it must not get the run-to-last-month shape (six rows
+    on an offset-9 / 5-year deal). The annual series the input carries —
+    ``cash_flows``, one row per year — sets the count."""
+    monthly = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
+    out = PartnershipEngine().run(
+        _mk(
+            total_equity=10_000_000.0,
+            period="monthly",
+            cash_flows=[1.0] * 5,
+            cash_flows_monthly=monthly,
+            acquisition_month_offset=9,
+        )
+    )
+    assert len(out.gp_cash_flows) == len(out.lp_cash_flows) == 5
+    assert out.exit_year == 5
+    total = [g + l for g, l in zip(out.gp_cash_flows, out.lp_cash_flows)]
+    assert total == pytest.approx(_rollup_by_year(monthly, 9, 5), abs=0.01)
