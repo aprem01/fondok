@@ -647,6 +647,23 @@ export default function PartnershipTab() {
   const exitDist = exitIndex !== undefined
     ? (wGpFlows![exitIndex] ?? 0) + (wLpFlows![exitIndex] ?? 0)
     : undefined;
+  // The schedule's copy, computed ONCE for the card's header note and its
+  // footnote (review 2026-11-29, fifth pass). The two-fact wording is used
+  // only when the engine PUBLISHED the exit year and the sale lands before
+  // the schedule's last row — the schedule renders `gpFlows.length` rows,
+  // which is not always Returns' hold (a stale partnership run beside a
+  // re-run Returns), and an inferred exit index is never called "the
+  // modeled disposition".
+  const scheduleRows = wGpFlows?.length ?? 0;
+  const exitYearNum = exitIndex !== undefined ? exitIndex + 1 : undefined;
+  const offCycleExit = wExitYear !== undefined && exitIndex !== undefined && exitIndex < scheduleRows - 1;
+  const exitYearLabel = exitYearNum !== undefined ? String(exitYearNum) : has(holdYears) ? String(holdYears) : '—';
+  const scheduleNote = offCycleExit
+    ? `By hold year · disposition in year ${exitYearNum} · ${scheduleRows}-year schedule`
+    : `By hold year · close through disposition in year ${exitYearLabel}`;
+  const scheduleEnding = offCycleExit
+    ? `The modeled disposition lands in year ${exitYearNum}; the schedule runs ${scheduleRows} years and the rows after the sale are zero.`
+    : `The schedule ends at the modeled disposition in year ${exitYearLabel}.`;
 
   return (
     <div className="flex gap-4">
@@ -1112,9 +1129,7 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={exitIndex !== undefined && has(holdYears) && exitIndex + 1 < holdYears
-                  ? `By hold year · disposition in year ${exitIndex + 1} · schedule through the ${holdYears}-year hold`
-                  : `By hold year · close through disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}`}
+                note={scheduleNote}
               >
                 <PartnerCashFlows
                   gpEquity={gpEquity}
@@ -1124,6 +1139,7 @@ export default function PartnershipTab() {
                   gpFlows={wGpFlows}
                   lpFlows={wLpFlows}
                   exitIndex={exitIndex}
+                  scheduleEnding={scheduleEnding}
                   gpDist={gpDist}
                   lpDist={lpDist}
                   totalDist={totalDist}
@@ -1941,7 +1957,7 @@ export function partnerExitIndex(
 }
 
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, gpDist, lpDist, totalDist, holdYears,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, scheduleEnding, gpDist, lpDist, totalDist, holdYears,
 }: {
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
@@ -1957,6 +1973,9 @@ function PartnerCashFlows({
    *  lands before the hold, so neither string reads `holdYears` (review
    *  2026-11-29, fourth pass). */
   exitIndex: number | undefined;
+  /** The footnote's closing sentence, computed beside the header note in the
+   *  parent so the two can never name different years. */
+  scheduleEnding: string;
   gpDist: number | undefined;
   lpDist: number | undefined;
   totalDist: number | undefined;
@@ -2030,7 +2049,7 @@ function PartnerCashFlows({
         bg: r.bg,
         cells: r.cells.map((c) => ({ text: c.text, color: c.color })),
       }))}
-      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${exitIndex !== undefined && has(holdYears) && exitIndex + 1 < holdYears ? `The modeled disposition lands in year ${exitIndex + 1}; the schedule runs through the ${holdYears}-year hold and the rows after the sale are zero.` : `The schedule ends at the modeled disposition in year ${exitIndex !== undefined ? exitIndex + 1 : has(holdYears) ? holdYears : '—'}.`}`}
+      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${scheduleEnding}`}
     />
   );
 }

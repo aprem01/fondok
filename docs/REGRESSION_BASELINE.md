@@ -602,7 +602,7 @@ Pinned open, out of this branch: returns.py deferred-capital monthly window off 
 (FON ticket to be filed by Prem; see `apps/worker/tests/test_deferred_capital_monthly_window.py`,
 two strict xfails — `deferred_capital_year=2` lands in Year 3 of the monthly stream, and
 `deferred_capital_year == hold_years` never reaches it). Fixing it moves Returns goldens;
-`_capital_deploying_through` (returns.py ~831, the deferred-equity flag on the same end month) must move with the window.
+`_capital_deploying_through` (returns.py, the deferred-equity flag on the same end month) must move with the window.
 
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
