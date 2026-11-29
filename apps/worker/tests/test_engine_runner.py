@@ -1671,6 +1671,9 @@ async def test_partnership_input_runs_monthly_whenever_returns_publishes_monthly
     # The partner roll-up uses Returns' own year boundaries: the Kimpton seed
     # has a close date, so the offset is 0 (deal years from the close).
     assert inp.acquisition_month_offset == 0
+    # Review 2026-11-29 (second pass): the hold rides along so the deal-year
+    # roll-up has exactly one row per year of the Returns annual series.
+    assert inp.hold_years == 5
     assert inp.cash_flows == list(returns_out.cash_flows[1:])  # the annual series rides along
     out = ENGINE_REGISTRY["partnership"]().run(inp)
     assert out.period == "monthly"

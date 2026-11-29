@@ -4529,7 +4529,8 @@ export interface PartnershipOutputExtras {
    *  IRR's timing), `annual` as the fallback. Absent on runs predating it. */
   period?: 'annual' | 'monthly';
   /** The monthly GP stream the monthly IRR is solved on (index 0 = close);
-   *  empty on an annual run. `gp_cash_flows` is its hold-year roll-up. */
+   *  empty on an annual run. `gp_cash_flows` is its deal-year roll-up on the
+   *  Returns engine's year boundaries, one row per year of the annual series. */
   gp_cash_flows_monthly?: number[];
   /** The monthly LP stream (index 0 = close); empty on an annual run. */
   lp_cash_flows_monthly?: number[];

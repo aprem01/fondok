@@ -850,7 +850,7 @@ function SummaryStatement({
                   <span style={{ fontWeight: 600, color: palette.ink }}>LP / GP / Total Distributions are withheld</span>
                   {' — '}
                   {distributionsUnavailable}
-                  {'. The waterfall ran; its partner flows do not line up with this statement\'s years, so the rows are not shown rather than shown misaligned. Re-run the model; if it persists, the run needs a look.'}
+                  {'. The waterfall ran, but for one or more years its LP + GP flows do not add up to the levered cash flow it was given, so the rows are not shown rather than shown wrong. The Partnership tab carries the waterfall\'s own figures.'}
                 </span>
               ) : (
               <span>

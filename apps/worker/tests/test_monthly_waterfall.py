@@ -301,6 +301,38 @@ def test_rollup_by_year_uses_returns_year_boundaries_with_an_offset():
     assert _rollup_by_year(stream, 0) == _rollup_by_year(stream)
 
 
+def test_rollup_by_year_has_exactly_the_hold_rows_with_the_sale_in_the_last():
+    """Review (2026-11-29, second pass): the Returns annual series has one row
+    per hold year with the sale in Year ``hold``; the roll-up must sit beside
+    it one for one. Months past the last year-end (``12·hold − offset``) fold
+    into the final year; a series that ends early leaves later years at zero."""
+    stream = [-100.0] + [1.0] * 60
+    assert _rollup_by_year(stream, 9, 5) == [3.0, 12.0, 12.0, 12.0, 21.0]
+    assert _rollup_by_year(stream, 0, 5) == [12.0] * 5
+    assert sum(_rollup_by_year(stream, 9, 5)) == sum(stream[1:])
+    # An off-cycle exit at month 30 of a 5-year hold: Years 4–5 are zero rows.
+    assert _rollup_by_year([-100.0] + [1.0] * 30, 0, 5) == [12.0, 12.0, 6.0, 0.0, 0.0]
+
+
+def test_offset_deal_yearly_series_has_the_hold_rows_and_ties_to_the_levered_rollup():
+    """A legacy deal with a stored offset and no close date (offset 9, hold 5)
+    gets five yearly partner rows — the stub Year 1 and the sale folded into
+    Year 5 — that add up to the deal-year roll-up of the levered series."""
+    monthly = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
+    payload = _mk(
+        total_equity=10_000_000.0,
+        period="monthly",
+        cash_flows_monthly=monthly,
+        hold_years=5,  # Returns' five annual rows
+        acquisition_month_offset=9,
+    )
+    out = PartnershipEngine().run(payload)
+    assert out.period == "monthly"
+    assert len(out.gp_cash_flows) == len(out.lp_cash_flows) == 5
+    total = [g + l for g, l in zip(out.gp_cash_flows, out.lp_cash_flows)]
+    assert total == pytest.approx(_rollup_by_year(monthly, 9, 5), abs=0.01)
+
+
 # ─────────────── Review findings 2026-11-29 — accrual and the deal IRR's grid ───────────────
 #
 # (1) the preferred return accrues ``pref / 12`` a month: a year always sums to

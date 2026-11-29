@@ -13,14 +13,17 @@ which tier the residual lands in.
 
 FON-66: the same walk runs on the MONTHLY levered series when the Returns
 engine publishes one (``period="monthly"``), on the SAME nominal ``t = m / 12``
-month grid the Returns engine solves the deal IRR on — so the partner IRRs
-differ from the deal IRR by the waterfall alone, never by timing, and an LP
-can reconcile the two. The preferred return then accrues ``unreturned ×
-pref / 12`` every month (twelve months always sum to ``unreturned × pref``, the
-annual definition, whatever the cash-flow timing) and the output carries the
-same rows (ROC, pref, catch-up, promote tiers) plus the deal-year roll-up of
-the partner flows so the Year N schedule and the cash-flow statement keep the
-annual shape.
+month grid the Returns engine solves the deal IRR on — so a partner IRR and
+the deal IRR share their timing and an LP can reconcile the two. The
+preferred return then accrues ``pref / 12`` on the capital outstanding each
+month: on a constant balance twelve months sum to the annual definition
+(``unreturned × pref``); capital returned mid-year stops accruing from that
+month, so the year's accrual is lower than the annual path's top-of-year
+accrual on the opening balance. Only a deal whose flows all land at year-ends
+reproduces the annual result exactly. The output carries the same rows (ROC,
+pref, catch-up, promote tiers) plus the deal-year roll-up of the partner flows
+— exactly as many years as the Returns engine's annual series — so the Year N
+schedule and the cash-flow statement keep the annual shape.
 
 FON-67 (D3): a deficit period on EITHER path is funded by a dated pro-rata
 capital call (by ownership split) — a negative partner cash flow that adds to
@@ -135,6 +138,11 @@ class PartnershipInputExt(BaseModel):
     # the cash-flow statement's distribution rows line up with Returns' annual
     # series. 0 = hold years from the close (every deal with a close date).
     acquisition_month_offset: Annotated[int, Field(ge=0, le=11)] = 0
+    # The hold in years — how many rows the Returns engine's annual series has.
+    # Set by the runner; the deal-year roll-up of a monthly run then has
+    # exactly this many rows (the sale folded into the last). None → the
+    # roll-up runs to the last month of the stream.
+    hold_years: Annotated[int, Field(ge=1)] | None = None
 
 
 class TierAllocation(BaseModel):
@@ -168,7 +176,8 @@ class PartnershipOutputExt(PartnershipOutput):
     # Partner flows by DEAL YEAR (index 0 = Year 1; the close draw excluded) on
     # both paths — the Year N schedule and the cash-flow statement read these.
     # On a monthly run they are the roll-up of ``*_monthly`` on the Returns
-    # engine's year boundaries (``12k − acquisition_month_offset``).
+    # engine's year boundaries (``12k − acquisition_month_offset``), with as
+    # many rows as Returns' annual series and the sale folded into the last.
     gp_cash_flows: list[float] = Field(default_factory=list)
     lp_cash_flows: list[float] = Field(default_factory=list)
     # The monthly partner streams (index 0 = close) the monthly IRRs are solved
@@ -385,11 +394,14 @@ def _monthly_pref_accrual(pref_rate: float, n: int) -> list[float]:
     """Per-month preferred-return accrual rate on unreturned capital (FON-66):
     ``pref / 12`` every month after the close (index 0 accrues nothing).
 
-    The annual path accrues ``unreturned × pref`` once a year and never
-    compounds accrued-but-unpaid pref. The monthly path keeps that definition
-    on the month grid with simple monthly accrual: twelve months on a constant
-    balance sum to ``unreturned × pref`` exactly, whether or not the months
-    carry cash flows, and unpaid pref never compounds. (An earlier cut accrued
+    The annual path accrues ``unreturned × pref`` once a year, on the opening
+    balance, and never compounds accrued-but-unpaid pref. The monthly path
+    keeps that definition on the month grid with simple monthly accrual on the
+    capital outstanding each month: twelve months on a constant balance sum to
+    ``unreturned × pref`` exactly, whether or not the months carry cash flows,
+    and unpaid pref never compounds. Capital returned mid-year stops accruing
+    from that month, so such a year accrues less than the annual path's
+    top-of-year figure. (An earlier cut accrued
     ``(1 + pref)^(days/365) − 1`` with the compounding base reset at every
     cash-flow month, so a deal paying a distribution every month accrued ~9.6%
     for a 10% pref and the shortfall was paid to the LP out of the GP's
@@ -400,21 +412,31 @@ def _monthly_pref_accrual(pref_rate: float, n: int) -> list[float]:
     return [0.0] + [pref_rate / 12.0] * (n - 1)
 
 
-def _rollup_by_year(stream: list[float], offset: int = 0) -> list[float]:
+def _rollup_by_year(stream: list[float], offset: int = 0, years: int | None = None) -> list[float]:
     """Deal-year buckets of a monthly partner stream (index 0 = close, excluded).
 
     Year boundaries sit at ``12k − offset`` — the same month → year mapping
     the Returns engine's annual series uses (``acquisition_month_offset``;
     FON-67): with offset 0, months 1–12 → Year 1, 13–24 → Year 2, …; with a
     mid-year close on a calendar-year model, Year 1 is the stub to the first
-    year-end. A trailing partial year is its own bucket. This is what the
-    Year N schedule and the cash-flow statement read on a monthly run, so they
-    keep the annual path's shape and line up column by column with Returns.
+    year-end. ``years`` is the number of rows the Returns annual series has
+    (the hold): the result has exactly that many entries — months past the
+    last year-end (the sale month on an offset deal) fold into the final year,
+    the way Returns books the sale in Year ``hold``, and a series that ends
+    early (an off-cycle exit) leaves the later years at zero. Without
+    ``years`` the buckets run to the last month. This is what the Year N
+    schedule and the cash-flow statement read on a monthly run, so they keep
+    the annual path's shape and sit beside Returns' columns one for one.
+    (Review 2026-11-29: an earlier cut gave an offset deal ``hold + 1``
+    buckets, so its distribution rows could never tie.)
     """
     off = max(0, min(11, int(offset)))
-    out: list[float] = []
+    out: list[float] = [0.0] * years if years and years > 0 else []
+    last = len(out) - 1
     for m in range(1, len(stream)):
         y = (m + off - 1) // 12
+        if last >= 0:
+            y = min(y, last)
         while y >= len(out):
             out.append(0.0)
         out[y] += stream[m]
@@ -427,8 +449,8 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
     One walk serves both periods (FON-66): the annual path runs it over the
     yearly series (period 0 = the close equity), the monthly path over the
     levered monthly series (period 0 = the close draw) with ``pref / 12``
-    monthly accrual and IRRs on the nominal ``m / 12`` month grid — the deal
-    IRR's own grid. Every tier — return of capital, preferred return, GP
+    monthly accrual and IRRs solved on the same nominal ``m / 12`` month grid
+    as the deal IRR. Every tier — return of capital, preferred return, GP
     catch-up, the IRR-hurdle promote bands — is the same code, so the two
     paths reproduce each other exactly wherever the timing is the same.
     """
@@ -723,10 +745,10 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
     def _run_monthly(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
         """Monthly waterfall (FON-66): the same walk as the annual path over the
         levered monthly series (month 0 = close), with the preferred return
-        accrued ``pref / 12`` a month and the partner IRRs solved on the nominal
-        ``t = m / 12`` month grid — exactly the grid the Returns engine solves
-        the deal IRR on (``monthly_cashflow.xirr``), so a partner IRR and the
-        deal IRR never differ by timing."""
+        accrued ``pref / 12`` a month and the partner IRRs solved on the same
+        nominal ``t = m / 12`` month grid the Returns engine solves the deal
+        IRR on (``monthly_cashflow.xirr``). The deal-year roll-up has one row
+        per hold year when the runner passed ``hold_years``."""
         flows = [float(x) for x in payload.cash_flows_monthly]
         calls = list(payload.capital_calls_monthly)
         accrual = _monthly_pref_accrual(payload.pref_rate, len(flows))
@@ -743,14 +765,17 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         lp_irr = xirr(times, lp_cf)
         gp_pct = payload.gp_equity_pct
         lp_pct = payload.lp_equity_pct
+        # The Returns annual series has one row per hold year; the roll-up
+        # sits beside it one for one when the runner said the hold.
+        years = payload.hold_years
         return self._assemble(
             payload,
             w,
             gp_irr=gp_irr,
             lp_irr=lp_irr,
             period="monthly",
-            gp_cash_flows=_rollup_by_year(gp_cf, payload.acquisition_month_offset),
-            lp_cash_flows=_rollup_by_year(lp_cf, payload.acquisition_month_offset),
+            gp_cash_flows=_rollup_by_year(gp_cf, payload.acquisition_month_offset, years),
+            lp_cash_flows=_rollup_by_year(lp_cf, payload.acquisition_month_offset, years),
             gp_cash_flows_monthly=gp_cf,
             lp_cash_flows_monthly=lp_cf,
             contributed_formula="contributed_equity = Σ pro-rata monthly equity draws",

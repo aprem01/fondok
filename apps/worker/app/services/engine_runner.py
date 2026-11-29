@@ -9827,6 +9827,10 @@ def _build_input_for(
                 if base.get("acquisition_close_date") not in (None, "")
                 else None
             ),
+            # The hold — the Returns annual series has one row per year, and
+            # the monthly run's deal-year roll-up must sit beside it one for
+            # one (the sale folded into the last row).
+            hold_years=int(float(base["hold_years"])) if base.get("hold_years") not in (None, "") else None,
             # FON-67 — the same month offset the Returns input carries (0 on a
             # deal whose close date sets the deal years), so the partner flows
             # roll up on Returns' own year boundaries.
@@ -9856,6 +9860,14 @@ def _build_input_for(
             # partnership engine reported ``not_applicable``): the statement
             # then has no distribution lines and says why.
             partnership=accumulated.get("partnership"),
+            # FON-66 review — the same offset the Returns and partnership
+            # inputs carry, so the monthly levered series rolls up on the
+            # partnership engine's year boundaries for the distribution tie.
+            acquisition_month_offset=(
+                max(0, min(11, int(float(base["acquisition_month_offset"]))))
+                if base.get("acquisition_month_offset") not in (None, "")
+                else 0
+            ),
             transfer_tax_pct=float(base.get("transfer_tax_pct") or 0.0),
             deferred_capital=float(_dc) if _dc not in (None, "") else 0.0,
             deferred_capital_year=(

@@ -636,7 +636,7 @@ describe('CashFlowTab — distributions when the partnership waterfall did not r
 
   it('a withheld reason (the waterfall ran but its rows do not tie by year) is shown as withheld, not as awaiting terms', () => {
     const WITHHELD =
-      'partner distributions withheld: the partnership waterfall\'s LP + GP flows do not tie to Net Cash Flow to Equity by deal year — Year 2: LP + GP 1,250,000 vs levered 1,000,000';
+      'partner distributions withheld: the partnership waterfall\'s LP + GP flows do not add up to the levered cash flow to equity it was given, by deal year — Year 2: LP + GP 1,250,000 vs levered 1,000,000';
     hoisted.outputs = envelopeWithReturns(
       { ...CF_WORKER, distributions: [], distributions_unavailable: WITHHELD },
       { levered_irr: 0.066, unlevered_irr: 0.068, equity_multiple: 1.36 },
@@ -652,6 +652,9 @@ describe('CashFlowTab — distributions when the partnership waterfall did not r
     expect(note.textContent).toContain(WITHHELD);
     expect(note.textContent).not.toContain('did not run on this deal');
     expect(note.textContent).not.toContain('Awaiting partnership terms');
+    // Review 2026-11-29: a re-run cannot fix a waterfall that does not add up,
+    // so the note names the divergence and never advises one.
+    expect(note.textContent).not.toMatch(/re-run/i);
     expect(screen.queryByTestId('cash-flow-distributions-partnership-link')).toBeNull();
   });
 

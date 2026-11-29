@@ -42,7 +42,7 @@ from .base import BaseEngine
 from .capital import CapitalEngineOutput
 from .debt import DebtEngineOutputExt
 from .expense import ExpenseEngineOutput
-from .partnership import NO_WATERFALL_REASON, PartnershipOutputExt
+from .partnership import NO_WATERFALL_REASON, PartnershipOutputExt, _rollup_by_year
 from .returns import ReturnsEngineOutputExt
 
 # Reconciliation tolerance — the composed statement must tie out to the
@@ -69,6 +69,10 @@ class CashFlowStatementInput(BaseModel):
     # partnership engine reported ``not_applicable``); the statement then has
     # no distribution lines and ``distributions_unavailable`` says why.
     partnership: PartnershipOutputExt | None = None
+    # FON-67 — the Returns input's acquisition month offset (0 on a deal whose
+    # close date sets the deal years), so the monthly levered series rolls up
+    # on the same year boundaries the partnership engine used.
+    acquisition_month_offset: Annotated[int, Field(ge=0, le=11)] = 0
     # Transfer / recordation tax rate applied to the gross sale on exit — the
     # returns engine deducts it alongside brokerage selling costs, so the
     # unlevered disposition line must too (0 unless the analyst set it).
@@ -84,10 +88,18 @@ class CashFlowStatementInput(BaseModel):
 
 
 #: Why the distribution rows are withheld when the partner flows do not tie
-#: to the levered cash flow to equity per deal year (FON-66 review).
+#: to the levered cash flow the waterfall ran on, per deal year (FON-66 review).
 DISTRIBUTIONS_NOT_TIED_REASON = (
     "partner distributions withheld: the partnership waterfall's LP + GP flows "
-    "do not tie to Net Cash Flow to Equity by deal year —"
+    "do not add up to the levered cash flow to equity it was given, by deal year —"
+)
+
+#: The basis sentence on the Total Distributions row of a monthly waterfall.
+MONTHLY_DISTRIBUTIONS_BASIS_NOTE = (
+    "On a monthly waterfall these rows are deal-year sums of the monthly levered "
+    "cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated "
+    "equity draw schedule they can differ from Net Cash Flow to Equity, which is "
+    "the annual series."
 )
 
 _TIE_TOLERANCE_USD = 1.0
@@ -99,10 +111,12 @@ def _distribution_tie_mismatch(
     """None when ``lp[i] + gp[i]`` equals ``levered[i]`` for every deal year
     (within a dollar) and the three series are the same length; else a short
     statement of the first difference, for the ``distributions_unavailable``
-    reason."""
-    if not (len(lp) == len(gp) == len(levered)):
+    reason. Each length is named on its own so an LP / GP skew reads as one."""
+    if len(lp) != len(gp):
+        return f"the LP series has {len(lp)} year(s), the GP series {len(gp)}"
+    if len(lp) != len(levered):
         return (
-            f"the partner series has {len(lp)} year(s), the levered series "
+            f"the partner series have {len(lp)} year(s), the levered series "
             f"{len(levered)}"
         )
     for i, (a, b, c) in enumerate(zip(lp, gp, levered), start=1):
@@ -569,14 +583,32 @@ class CashFlowStatementEngine(
                 )
             )
         # FON-66 review (2026-11-29) — the partner rows are a view over the
-        # same levered cash to equity, per deal year: they must tie to Net
-        # Cash Flow to Equity column by column (within a dollar), or they are
-        # withheld with a reason rather than printed misaligned (a monthly
-        # waterfall rolled up on different year boundaries than Returns, or a
-        # run whose partner series is a different length).
+        # levered cash to equity the waterfall ran on, per deal year: LP + GP
+        # must add up to it column by column (within a dollar), or the rows
+        # are withheld with a reason rather than printed wrong. A monthly
+        # waterfall consumed ``returns.levered_monthly``, so its rows are
+        # checked against the deal-year roll-up of THAT series on the same
+        # year boundaries (``12k − acquisition_month_offset``, as many years
+        # as the statement) — not against the annual series, which on a deal
+        # with an off-cycle exit or a dated draw schedule legitimately differs
+        # from the monthly sum (the Total row's note says so). The annual
+        # waterfall consumed ``returns.cash_flows``, so its rows tie to Net
+        # Cash Flow to Equity itself.
         distributions_unavailable: str | None = None if part is not None else NO_WATERFALL_REASON
+        monthly_basis = bool(
+            part is not None and part.period == "monthly" and ret.levered_monthly
+        )
         if part is not None and lp_flows and gp_flows:
-            mismatch = _distribution_tie_mismatch(lp_flows, gp_flows, lev_canon[1:])
+            expected = (
+                _rollup_by_year(
+                    [float(x) for x in ret.levered_monthly],
+                    payload.acquisition_month_offset,
+                    hold,
+                )
+                if monthly_basis
+                else lev_canon[1:]
+            )
+            mismatch = _distribution_tie_mismatch(lp_flows, gp_flows, expected)
             if mismatch is not None:
                 dist_lines = []
                 lp_flows = gp_flows = []
@@ -597,6 +629,7 @@ class CashFlowStatementEngine(
                         "through Return of Capital), so this row ties to Net "
                         "Cash Flow to Equity; the Partnership tab's Total "
                         "distributions is gross of those calls."
+                        + (" " + MONTHLY_DISTRIBUTIONS_BASIS_NOTE if monthly_basis else "")
                     ),
                 )
             )
