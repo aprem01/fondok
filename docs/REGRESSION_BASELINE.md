@@ -570,9 +570,11 @@ Domain lead (Sam, QA round 4, 2026-11-27): distributions are pro-rata to
 contributed capital — the GP's co-invest is returned and earns the preferred
 return alongside the LP's capital, not through the promote — and the
 waterfall runs **monthly** by default on the same monthly cash flows as the
-deal IRR (`period: monthly`, with the hold-year roll-up kept for the tab and
+deal IRR (`period: monthly`, with the deal-year roll-up kept for the tab and
 the exports). Prem approved the re-baseline on 2026-11-29. The commit
-carries `golden: expected`.
+carries `golden: expected`. The files were written once on 2026-11-29 and
+rewritten the same day after the review fixes below (the first cut encoded
+a preferred-return under-accrual; see "Why").
 
 | File | Mode | CI step |
 | --- | --- | --- |
@@ -581,26 +583,48 @@ carries `golden: expected`.
 
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
-Returns, Debt, Cash Flow totals or Stabilization moved; the only
-non-partnership raw leaves that changed are the LP / GP rows of
-`cash_flow.distributions` (the partnership split of an unchanged total,
-18,259,660.23 + 2,028,851.14 = 18,263,998.12 + 2,024,513.24) and that row's
-note, which now explains a negative period as a pro-rata capital call.
+Returns, Debt, Cash Flow totals or Stabilization moved as a headline.
 
 Seed fixture (both modes):
 
 | Field | 2026-11-03 | 2026-11-29 | Why |
 | --- | --- | --- | --- |
-| LP IRR | 7.7555% | 8.0647% | monthly timing of the same flows |
-| GP IRR | 7.7555% | 8.0199% | monthly timing; co-invest paid pro-rata, promote on top |
-| LP / GP equity multiple | 1.3762x / 1.3762x | 1.3765x / 1.3740x | pro-rata co-invest |
-| LP / GP distributions | 24,280,506.89 / 2,697,834.10 | 24,284,844.79 / 2,693,496.20 | the same total |
+| LP IRR | 7.7555% | 8.0602% | the same flows on monthly timing (the deal IRR's own m/12 grid) |
+| GP IRR | 7.7555% | 8.0602% | the same; pro-rata co-invest, and no promote is earned, so GP = LP exactly |
+| LP / GP equity multiple | 1.3762x / 1.3762x | 1.3762x / 1.3762x | unchanged — every dollar is return of capital or pro-rata pref |
+| LP / GP distributions | 24,280,506.89 / 2,697,834.10 | 24,280,506.89 / 2,697,834.10 | unchanged, same total |
 
-Documents fixture: LP = GP IRR −12.2604% → −12.3926% (`growth_only`),
-4.5156% → 4.6158% (`benchmark`) — timing only, below the first hurdle so no
+The first 2026-11-29 cut had GP IRR 8.0199% < LP IRR 8.0647% and a
+$43,379 "Preferred (to 10%)" band paid 100% to the LP. That was not the
+pro-rata convention: the monthly pref accrued `(1+p)^(days/365) − 1` with
+its compounding base reset at every cash-flow month, so a deal with a cash
+flow every month accrued ~9.6% for a 10% pref and the LP-only band topped the
+LP up out of the GP's co-invest. The pref now accrues `p / 12` a month (a
+year always sums to `p`) and the partner IRRs are solved on the nominal
+`m / 12` grid the deal IRR uses, so the band never fires on this deal and GP
+= LP.
+
+Documents fixture: LP = GP IRR −12.2604% → −12.3984% (`growth_only`),
+4.5156% → 4.6180% (`benchmark`) — timing only, below the first hurdle so no
 promote is paid and the multiples and distributions are unchanged.
 
-Also carried into the new files (not headline, already live): the revenue
-engine's `topline_methodology_version` 3 → 7 and the shorter "no benchmark"
-reason text, which had drifted since the 2026-11-03 cut without a headline
-move.
+**Every non-partnership raw leaf that differs from the 2026-11-03 files**
+(both fixtures, both modes; all already live on main before this branch, so
+the gate carries them without a headline move):
+
+- `cash_flow.distributions[].values` / `note` and the matching
+  `cash_flow.provenance.distributions.*` — the LP / GP split of an unchanged
+  total, and the row note that now explains a negative period as a pro-rata
+  capital call.
+- `expense.run_rate_noi_at_entry`, `expense.run_rate_noi_basis`,
+  `expense.stabilization.stabilized_cash_noi_margin` — FON-122 entry-NOI
+  fields and the stabilized margin, `None` in the 11-03 cut, published since
+  8d0dbc89 / 84f2281b.
+- `revenue.closed_months`, `revenue.topline_methodology_version` (3 → 7),
+  `topline_methodology` — FON-121/122 topline fields already live.
+- `benchmark` mode only: `revenue.topline_by_year[].reason` (shorter "no
+  benchmark" text), and on the documents fixture the
+  `benchmark_adr_source` / `benchmark_occupancy_source` / `ramp_pct` /
+  `ramp_state` leaves and the per-year `adr` / `occupancy` / `rooms_revenue`
+  provenance notes — the FON-117 ramp fields, already live.
+- `generated_from_commit`, `generated_on` — the file stamp.

@@ -3840,7 +3840,7 @@
       "contributed_equity": 1960290.0,
       "distributions": 1058744.199848003,
       "equity_multiple": 0.5400957000484637,
-      "irr": -0.12392644287887572,
+      "irr": -0.12398425249163289,
       "partner": "GP"
      },
      "gp_additional_contributions": 0.0,
@@ -3918,7 +3918,7 @@
       "contributed_equity": 17642610.0,
       "distributions": 9528697.798632018,
       "equity_multiple": 0.5400957000484633,
-      "irr": -0.12392644287887083,
+      "irr": -0.12398425249163289,
       "partner": "LP"
      },
      "lp_additional_contributions": 0.0,
@@ -4485,7 +4485,7 @@
        "reason": null,
        "source": null,
        "state": "calculated",
-       "value": -0.12392644287887572
+       "value": -0.12398425249163289
       },
       "gp_additional_contributions": {
        "assumption_key": null,
@@ -4986,7 +4986,7 @@
        "reason": null,
        "source": null,
        "state": "calculated",
-       "value": -0.12392644287887083
+       "value": -0.12398425249163289
       },
       "lp_additional_contributions": {
        "assumption_key": null,
@@ -16726,7 +16726,7 @@
        1606953.537659914,
        1410238.4120070965,
        1206638.2569564318,
-       18263998.123997252
+       18259660.22543585
       ]
      },
      {
@@ -16738,7 +16738,7 @@
        178550.39307332385,
        156693.15688967734,
        134070.9174396035,
-       2024513.2375981358
+       2028851.1361595383
       ]
      },
      {
@@ -16854,14 +16854,14 @@
         "name": "GP Distributions",
         "source": null,
         "traces_to": "partnership.gp_cash_flows",
-        "value": 2693496.2006669594
+        "value": 2697834.0992283616
        }
       ],
       "note": "Partnership \u2192 GP cash flows incl. promote (total promote $0).",
       "reason": null,
       "source": null,
       "state": "linked",
-      "value": 2693496.2006669594
+      "value": 2697834.0992283616
      },
      "distributions.lp_distributions": {
       "assumption_key": null,
@@ -16872,14 +16872,14 @@
         "name": "LP Distributions",
         "source": null,
         "traces_to": "partnership.lp_cash_flows",
-        "value": 24284844.791616663
+        "value": 24280506.89305526
        }
       ],
       "note": "Partnership \u2192 LP cash flows (pref + residual).",
       "reason": null,
       "source": null,
       "state": "linked",
-      "value": 24284844.791616663
+      "value": 24280506.89305526
      },
      "distributions.total_distributions": {
       "assumption_key": null,
@@ -20005,9 +20005,9 @@
     "deal_id": "d849e90a-9581-519c-a796-5e09277b7260",
     "gp": {
      "contributed_equity": 1960290.0,
-     "distributions": 2693496.20066696,
-     "equity_multiple": 1.3740294551657968,
-     "irr": 0.08019881304440388,
+     "distributions": 2697834.099228362,
+     "equity_multiple": 1.3762423413007066,
+     "irr": 0.08060211864029543,
      "partner": "GP"
     },
     "gp_additional_contributions": 0.0,
@@ -20016,7 +20016,7 @@
      178550.39307332385,
      156693.15688967734,
      134070.9174396035,
-     2024513.2375981358
+     2028851.1361595383
     ],
     "gp_cash_flows_monthly": [
      -1960290.0,
@@ -20079,13 +20079,13 @@
      9221.40830073142,
      9221.40830073142,
      9221.40830073142,
-     1923077.7462900903
+     1927415.6448514927
     ],
     "lp": {
      "contributed_equity": 17642610.0,
-     "distributions": 24284844.791616663,
-     "equity_multiple": 1.376488217537919,
-     "irr": 0.08064689000096445,
+     "distributions": 24280506.89305526,
+     "equity_multiple": 1.3762423413007066,
+     "irr": 0.08060211864030276,
      "partner": "LP"
     },
     "lp_additional_contributions": 0.0,
@@ -20094,7 +20094,7 @@
      1606953.537659914,
      1410238.4120070965,
      1206638.2569564318,
-     18263998.123997252
+     18259660.22543585
     ],
     "lp_cash_flows_monthly": [
      -17642610.0,
@@ -20157,7 +20157,7 @@
      82992.67470658282,
      82992.67470658282,
      82992.67470658282,
-     17351078.702224843
+     17346740.80366344
     ],
     "period": "monthly",
     "promote_amount": 0.0,
@@ -20189,7 +20189,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 2693496.20066696
+      "value": 2697834.099228362
      },
      "gp.equity_multiple": {
       "assumption_key": null,
@@ -20200,7 +20200,7 @@
         "name": "gp_distributions",
         "source": null,
         "traces_to": "gp.distributions",
-        "value": 2693496.20066696
+        "value": 2697834.099228362
        },
        {
         "assumption_key": null,
@@ -20214,7 +20214,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 1.3740294551657968
+      "value": 1.3762423413007066
      },
      "gp.irr": {
       "assumption_key": null,
@@ -20645,14 +20645,14 @@
         "name": "cash_flow_month_60",
         "source": null,
         "traces_to": null,
-        "value": 1923077.7462900903
+        "value": 1927415.6448514927
        }
       ],
       "note": "Calculated, not sourced \u2014 solved iteratively over the GP cash flow stream (period 0 = \u2212GP contributed equity).",
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 0.08019881304440388
+      "value": 0.08060211864029543
      },
      "gp_additional_contributions": {
       "assumption_key": null,
@@ -20690,7 +20690,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 24284844.791616663
+      "value": 24280506.89305526
      },
      "lp.equity_multiple": {
       "assumption_key": null,
@@ -20701,7 +20701,7 @@
         "name": "lp_distributions",
         "source": null,
         "traces_to": "lp.distributions",
-        "value": 24284844.791616663
+        "value": 24280506.89305526
        },
        {
         "assumption_key": null,
@@ -20715,7 +20715,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 1.376488217537919
+      "value": 1.3762423413007066
      },
      "lp.irr": {
       "assumption_key": null,
@@ -21146,14 +21146,14 @@
         "name": "cash_flow_month_60",
         "source": null,
         "traces_to": null,
-        "value": 17351078.702224843
+        "value": 17346740.80366344
        }
       ],
       "note": "Calculated, not sourced \u2014 solved iteratively over the LP cash flow stream (period 0 = \u2212LP contributed equity).",
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 0.08064689000096445
+      "value": 0.08060211864030276
      },
      "lp_additional_contributions": {
       "assumption_key": null,
@@ -21246,7 +21246,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 733206.2006669573
+      "value": 737544.0992283598
      },
      "tier_allocations[1].lp_amount": {
       "assumption_key": null,
@@ -21256,7 +21256,7 @@
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 6598855.806002614
+      "value": 6637896.89305524
      },
      "tier_allocations[1].total_amount": {
       "assumption_key": null,
@@ -21267,66 +21267,21 @@
         "name": "gp_amount",
         "source": null,
         "traces_to": "tier_allocations[1].gp_amount",
-        "value": 733206.2006669573
+        "value": 737544.0992283598
        },
        {
         "assumption_key": null,
         "name": "lp_amount",
         "source": null,
         "traces_to": "tier_allocations[1].lp_amount",
-        "value": 6598855.806002614
+        "value": 6637896.89305524
        }
       ],
       "note": null,
       "reason": null,
       "source": null,
       "state": "calculated",
-      "value": 7332062.006669572
-     },
-     "tier_allocations[2].gp_amount": {
-      "assumption_key": null,
-      "formula": "gp_amount = GP split of the 'Preferred (to 10%)' tier's distributed cash",
-      "inputs": [],
-      "note": "promote tier.",
-      "reason": null,
-      "source": null,
-      "state": "calculated",
-      "value": 0.0
-     },
-     "tier_allocations[2].lp_amount": {
-      "assumption_key": null,
-      "formula": "lp_amount = LP split of the 'Preferred (to 10%)' tier's distributed cash",
-      "inputs": [],
-      "note": "promote tier.",
-      "reason": null,
-      "source": null,
-      "state": "calculated",
-      "value": 43378.98561402783
-     },
-     "tier_allocations[2].total_amount": {
-      "assumption_key": null,
-      "formula": "total_amount = gp_amount + lp_amount",
-      "inputs": [
-       {
-        "assumption_key": null,
-        "name": "gp_amount",
-        "source": null,
-        "traces_to": "tier_allocations[2].gp_amount",
-        "value": 0.0
-       },
-       {
-        "assumption_key": null,
-        "name": "lp_amount",
-        "source": null,
-        "traces_to": "tier_allocations[2].lp_amount",
-        "value": 43378.98561402783
-       }
-      ],
-      "note": null,
-      "reason": null,
-      "source": null,
-      "state": "calculated",
-      "value": 43378.98561402783
+      "value": 7375440.992283599
      },
      "total_contributions": {
       "assumption_key": null,
@@ -21362,14 +21317,14 @@
         "name": "gp_distributions",
         "source": null,
         "traces_to": "gp.distributions",
-        "value": 2693496.20066696
+        "value": 2697834.099228362
        },
        {
         "assumption_key": null,
         "name": "lp_distributions",
         "source": null,
         "traces_to": "lp.distributions",
-        "value": 24284844.791616663
+        "value": 24280506.89305526
        }
       ],
       "note": null,
@@ -21389,18 +21344,11 @@
       "total_amount": 19602900.000000026
      },
      {
-      "gp_amount": 733206.2006669573,
+      "gp_amount": 737544.0992283598,
       "kind": "preferred",
       "label": "Preferred Return",
-      "lp_amount": 6598855.806002614,
-      "total_amount": 7332062.006669572
-     },
-     {
-      "gp_amount": 0.0,
-      "kind": "promote",
-      "label": "Preferred (to 10%)",
-      "lp_amount": 43378.98561402783,
-      "total_amount": 43378.98561402783
+      "lp_amount": 6637896.89305524,
+      "total_amount": 7375440.992283599
      }
     ],
     "total_contributions": 19602900.0,
@@ -32290,7 +32238,7 @@
  },
  "fixture": "d849e90a-9581-519c-a796-5e09277b7260",
  "fixture_description": "Kimpton Angler seed set (apps/worker/tests/fixtures/kimpton_seed.py, injected via run_all_engines(assumptions=...); no deal row, no documents, no overrides), run through run_all_engines exactly as tests/test_engine_runner.py::test_run_all_engines_kimpton does.",
- "generated_from_commit": "7401cfe37e919d68f645f2c64602c682dc07f9de",
+ "generated_from_commit": "88266b65dc0a9056c174257ee61dc12b5bb9ff04",
  "generated_on": "2026-11-29",
  "regenerate": "python scripts/compare_golden_baseline.py --write evals/baselines/<name>.json",
  "schema": "fondok.golden-baseline/1",
