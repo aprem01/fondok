@@ -1007,12 +1007,14 @@ describe('PartnershipTab — one-tier stack: preview name + Initial Promote Spli
 // FON-66 — the partner IRRs sit beside the deal IRR; one sentence says whether
 // they share its monthly timing, driven by the engine's ``period`` field.
 describe('PartnershipTab — IRR timing footnote (FON-66)', () => {
-  it('a monthly run says the partner IRRs use the same monthly cash flows as the deal IRR', () => {
+  it('a monthly run says the partner IRRs share the deal IRR\'s monthly cash flows and month grid', () => {
     activeOutputs = withPartnershipOutputs({ period: 'monthly' });
     renderWithSources();
     const note = screen.getByTestId('partnership-irr-timing-footnote');
     expect(note.textContent).toBe(PARTNERSHIP_IRR_TIMING_MONTHLY);
-    expect(note.textContent).toBe('Partner IRRs use the same monthly cash flows as the deal IRR.');
+    expect(note.textContent).toBe(
+      'Partner IRRs are solved on the same monthly cash flows and the same month grid as the deal IRR; they differ from it by the waterfall alone, not by timing.',
+    );
   });
 
   it('an annual fallback says the partner IRRs are on year-end flows and can differ by timing', () => {

@@ -9,7 +9,8 @@ import pytest
 from app.engines.partnership import (
     PartnershipEngine,
     PartnershipInputExt,
-    _monthly_period_days,
+    _monthly_pref_accrual,
+    _rollup_by_year,
 )
 from fondok_schemas.partnership import WaterfallTier
 
@@ -60,29 +61,6 @@ def test_monthly_promote_grows_with_upside():
     assert high.gp.equity_multiple > low.gp.equity_multiple
 
 
-def test_actual_365_period_days_from_month_end_close():
-    # A 9/30 close → successive month-ends: Oct 31 (31d), Nov 30 (30d), Dec 31 (31d)…
-    days = _monthly_period_days("2025-09-30", 6)
-    assert days[0] == 0.0
-    assert days[1:6] == [31.0, 30.0, 31.0, 31.0, 28.0]
-
-
-def test_actual_365_pref_matches_institutional_convention():
-    # Begin*(1+10%)^(31/365)-Begin on $13.305M ≈ $108.1K (the Kimpton model's
-    # actual/365 accrual), materially below a naive 10%/12 = ~$110.9K.
-    days = _monthly_period_days("2025-09-30", 2)
-    bal = 13_305_000.0
-    accr = bal * (1.10) ** (days[1] / 365.0) - bal
-    assert abs(accr - 108_139) < 5
-    assert accr < bal * (0.10 / 12)  # strictly less than simple monthly
-
-
-def test_no_close_date_falls_back_to_nominal_months():
-    days = _monthly_period_days(None, 4)
-    assert days[0] == 0.0
-    assert all(abs(d - 365.0 / 12.0) < 1e-9 for d in days[1:])
-
-
 def test_monthly_contributions_fund_pro_rata():
     # Two equity draws (close + a later renovation draw) split 90/10.
     mcf = [-14_000_000.0] + [0.0] * 5 + [-6_000_000.0] + [0.0] * 53 + [45e6]
@@ -129,12 +107,15 @@ def test_kimpton_source_model_reconciles():
     replace them. The deal-level IRR / EM / peak equity are convention-free and
     still reconcile to the source model.
 
-    Pinned pro-rata figures (engine output on these flows, 2026-11-27, to six
-    decimals): LP IRR 0.342280 / 2.149904x, GP IRR 0.712407 / 5.377404x. The
+    Pinned pro-rata figures (engine output on these flows, 2026-11-29, to six
+    decimals): LP IRR 0.342411 / 2.149027x, GP IRR 0.714665 / 5.385292x. The
     GP's co-invest shares the ROC and the pref (LP ~2 pts below the source
     split) while its promote dollars are unchanged (GP ~14 pts above). A move
     in these four numbers means the convention moved — not a tolerance to
-    widen.
+    widen. (2026-11-27 → 2026-11-29: LP 0.342280 / 2.149904x, GP 0.712407 /
+    5.377404x moved to these when the pref accrual became ``pref / 12`` a
+    month and the partner IRRs moved onto the deal IRR's nominal m/12 grid —
+    the review fixes of 2026-11-29.)
     """
     from app.engines.monthly_cashflow import xirr as _xirr_tuples
 
@@ -161,10 +142,10 @@ def test_kimpton_source_model_reconciles():
 
     # The pro-rata convention, pinned to four decimals (replaces the source
     # model's LP 36.2362% / 2.192x, GP 57.6714% / 5.00x — see the docstring).
-    assert out.lp.irr == pytest.approx(0.3423, abs=5e-5), out.lp.irr
-    assert out.lp.equity_multiple == pytest.approx(2.1499, abs=5e-5), out.lp.equity_multiple
-    assert out.gp.irr == pytest.approx(0.7124, abs=5e-5), out.gp.irr
-    assert out.gp.equity_multiple == pytest.approx(5.3774, abs=5e-5), out.gp.equity_multiple
+    assert out.lp.irr == pytest.approx(0.3424, abs=5e-5), out.lp.irr
+    assert out.lp.equity_multiple == pytest.approx(2.1490, abs=5e-5), out.lp.equity_multiple
+    assert out.gp.irr == pytest.approx(0.7147, abs=5e-5), out.gp.irr
+    assert out.gp.equity_multiple == pytest.approx(5.3853, abs=5e-5), out.gp.equity_multiple
 
     # Ordering the convention implies: the LP sits below the deal, the GP above.
     assert out.lp.irr < deal_irr < out.gp.irr, (out.lp.irr, deal_irr, out.gp.irr)
@@ -301,41 +282,106 @@ def test_parity_pref_only_deal_pays_no_promote_on_either_path():
     assert abs(a.gp.irr - a.lp.irr) < 1e-9 and abs(m.gp.irr - m.lp.irr) < 1e-6
 
 
-def test_real_close_date_differs_only_by_actual_day_counts():
-    # With a real calendar the month-ends carry actual/365 day counts (a leap
-    # year is 366/365 of a year), so the monthly path differs from the annual
-    # path by true timing only — a few basis points, never a different tier.
-    a_in, m_in = _year_end_pair(_PARITY_SERIES, close_date="2025-12-31")
-    a, m = PartnershipEngine().run(a_in), PartnershipEngine().run(m_in)
-    assert [t.label for t in m.tier_allocations] == [t.label for t in a.tier_allocations]
-    assert abs(m.gp.irr - a.gp.irr) < 0.001 and abs(m.lp.irr - a.lp.irr) < 0.001
-    assert abs(m.gp.distributions - a.gp.distributions) < 1_000.0
-
-
-def test_monthly_pref_accrual_sums_to_annual_rate_and_resets():
-    from app.engines.partnership import _monthly_pref_accrual_rates
-
-    days = _monthly_period_days(None, 25)
-    flows = [-1.0] + [0.0] * 24
-    rates = _monthly_pref_accrual_rates(0.10, days, flows, [])
-    assert rates[0] == 0.0
-    # Twelve nominal months compound to exactly the annual rate …
-    assert abs(sum(rates[1:13]) - 0.10) < 1e-12
-    # … and the base resets at the anniversary, so year 2 accrues the same
-    # (unpaid pref never compounds across years — the annual convention).
-    assert abs(sum(rates[13:25]) - 0.10) < 1e-12
-    # A month that carries a cash flow resets the base: each month then
-    # accrues (1+p)^(1/12) − 1 on its own — the actual/365 convention.
-    flows2 = [-1.0] + [1.0] * 24
-    rates2 = _monthly_pref_accrual_rates(0.10, days, flows2, [])
-    assert all(abs(r - (1.10 ** (1.0 / 12.0) - 1.0)) < 1e-12 for r in rates2[1:])
-    assert sum(rates2[1:13]) < 0.10  # simple-summed stretches, below the annual rate
-
-
 def test_rollup_by_year_buckets_hold_years():
-    from app.engines.partnership import _rollup_by_year
-
     stream = [-100.0] + [1.0] * 12 + [2.0] * 12 + [5.0] * 3
     assert _rollup_by_year(stream) == [12.0, 24.0, 15.0]
     assert _rollup_by_year([-1.0]) == []
     assert _rollup_by_year([]) == []
+
+
+def test_rollup_by_year_uses_returns_year_boundaries_with_an_offset():
+    """Review finding (2026-11-29): the Year N schedule and the cash-flow
+    statement's distribution rows must use the SAME year boundaries as Returns'
+    annual series — ``12k − acquisition_month_offset`` — so a 9/30 close on a
+    calendar-year model (offset 9) gives a 3-month stub Year 1, full years
+    after, and a trailing 9-month bucket; not hold years."""
+    stream = [-100.0] + [1.0] * 60
+    assert _rollup_by_year(stream, 9) == [3.0, 12.0, 12.0, 12.0, 12.0, 9.0]
+    assert _rollup_by_year(stream, 0) == [12.0] * 5
+    assert _rollup_by_year(stream, 0) == _rollup_by_year(stream)
+
+
+# ─────────────── Review findings 2026-11-29 — accrual and the deal IRR's grid ───────────────
+#
+# (1) the preferred return accrues ``pref / 12`` a month: a year always sums to
+#     the pref rate whatever the cash-flow timing (the earlier actual/365
+#     compounding reset its base at every cash-flow month, so a deal paying
+#     monthly accrued ~9.6% for a 10% pref);
+# (2) the partner IRRs are solved on the nominal ``t = m / 12`` grid the deal
+#     IRR uses, with or without a close date — a pref-only stack reproduces the
+#     deal IRR exactly for both partners.
+
+
+def test_monthly_pref_accrual_sums_to_the_annual_rate_every_year():
+    rates = _monthly_pref_accrual(0.10, 25)
+    assert rates[0] == 0.0
+    assert abs(sum(rates[1:13]) - 0.10) < 1e-12
+    assert abs(sum(rates[13:25]) - 0.10) < 1e-12
+    assert all(abs(r - 0.10 / 12.0) < 1e-15 for r in rates[1:])
+    assert _monthly_pref_accrual(0.08, 0) == [] and _monthly_pref_accrual(0.08, 1) == [0.0]
+
+
+_PREF_ONLY_MONTHLY = [-10_000_000.0] + [50_000.0] * 59 + [10_800_000.0]
+
+
+@pytest.mark.parametrize("close_date", [None, "2025-09-30", "2025-10-01", "2025-09-15"])
+def test_pref_only_stack_with_monthly_flows_pays_both_partners_the_deal_irr(close_date):
+    """Pro-rata co-invest: on a deal that never clears the preferred return,
+    every dollar is return of capital or pref, paid pro-rata, so the GP's
+    co-invest earns exactly the LP's IRR — and both equal the deal IRR, because
+    the partner IRRs are solved on the deal IRR's own month grid. The close
+    date must not move any of it."""
+    from app.engines.monthly_cashflow import xirr as _xirr_tuples
+
+    deal_irr = _xirr_tuples([(m / 12.0, v) for m, v in enumerate(_PREF_ONLY_MONTHLY)])
+    out = PartnershipEngine().run(
+        _mk(
+            total_equity=10_000_000,
+            period="monthly",
+            cash_flows_monthly=_PREF_ONLY_MONTHLY,
+            close_date=close_date,
+        )
+    )
+    assert out.promote_earned == 0.0
+    assert [t.kind for t in out.tier_allocations] == ["return_of_capital", "preferred"]
+    assert out.gp.irr == pytest.approx(out.lp.irr, abs=1e-9)
+    assert out.lp.irr == pytest.approx(deal_irr, abs=1e-6)
+    assert out.gp.irr == pytest.approx(deal_irr, abs=1e-6)
+
+
+def test_close_date_never_moves_the_monthly_result():
+    """The calendar is provenance only: the same monthly flows give the same
+    partner figures with any close date (nominal m/12 grid, pref / 12 accrual)."""
+    ref = PartnershipEngine().run(
+        _mk(period="monthly", cash_flows_monthly=_KIMPTON_LEVERED_CF, total_equity=19_852_216)
+    )
+    for cd in ("2025-09-30", "2025-10-01", "2025-09-15", "2024-02-29"):
+        out = PartnershipEngine().run(
+            _mk(
+                period="monthly",
+                cash_flows_monthly=_KIMPTON_LEVERED_CF,
+                total_equity=19_852_216,
+                close_date=cd,
+            )
+        )
+        assert out.lp.irr == ref.lp.irr and out.gp.irr == ref.gp.irr
+        assert out.promote_earned == ref.promote_earned
+        assert out.gp_cash_flows == ref.gp_cash_flows
+
+
+def test_first_promote_band_to_the_lp_hurdle_is_the_deal_terms_on_both_paths():
+    """A stack whose first band pays 100% to the LP up to a 10% LP IRR (the
+    Kimpton terms) tops the LP up out of the residual AFTER return of capital
+    and the pro-rata pref — on the annual path and the monthly path alike. So
+    a GP IRR below the LP IRR on such a stack is the band, not an accrual
+    shortfall: the review's 2026-11-29 series shows it on both paths."""
+    monthly = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
+    annual = [720_000.0] * 4 + [60_000.0 * 11 + 11_500_000.0]
+    a = PartnershipEngine().run(_mk(total_equity=10_000_000, cash_flows=annual))
+    m = PartnershipEngine().run(
+        _mk(total_equity=10_000_000, period="monthly", cash_flows_monthly=monthly)
+    )
+    for out in (a, m):
+        band = next(t for t in out.tier_allocations if t.label == "Pref")
+        assert band.gp_amount == 0.0 and band.lp_amount > 0.0
+        assert out.gp.irr < out.lp.irr

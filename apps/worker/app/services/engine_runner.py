@@ -9827,6 +9827,14 @@ def _build_input_for(
                 if base.get("acquisition_close_date") not in (None, "")
                 else None
             ),
+            # FON-67 — the same month offset the Returns input carries (0 on a
+            # deal whose close date sets the deal years), so the partner flows
+            # roll up on Returns' own year boundaries.
+            acquisition_month_offset=(
+                max(0, min(11, int(float(base["acquisition_month_offset"]))))
+                if base.get("acquisition_month_offset") not in (None, "")
+                else 0
+            ),
         )
 
     if engine_name == "cash_flow":

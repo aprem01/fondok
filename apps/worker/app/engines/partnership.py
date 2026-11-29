@@ -12,12 +12,15 @@ Annual cash flows are walked year-by-year so cumulative LP IRR controls
 which tier the residual lands in.
 
 FON-66: the same walk runs on the MONTHLY levered series when the Returns
-engine publishes one (``period="monthly"``), so the partner IRRs are XIRRs on
-the same month-end dates as the deal IRR and an LP can reconcile the two. The
-preferred return then accrues actual/365 between cash-flow dates (a whole year
-of accrual equals ``unreturned × pref`` exactly, the annual definition) and the
-output carries the same rows (ROC, pref, catch-up, promote tiers) plus the
-hold-year roll-up of the partner flows so the Year N schedule keeps its shape.
+engine publishes one (``period="monthly"``), on the SAME nominal ``t = m / 12``
+month grid the Returns engine solves the deal IRR on — so the partner IRRs
+differ from the deal IRR by the waterfall alone, never by timing, and an LP
+can reconcile the two. The preferred return then accrues ``unreturned ×
+pref / 12`` every month (twelve months always sum to ``unreturned × pref``, the
+annual definition, whatever the cash-flow timing) and the output carries the
+same rows (ROC, pref, catch-up, promote tiers) plus the deal-year roll-up of
+the partner flows so the Year N schedule and the cash-flow statement keep the
+annual shape.
 
 FON-67 (D3): a deficit period on EITHER path is funded by a dated pro-rata
 capital call (by ownership split) — a negative partner cash flow that adds to
@@ -28,8 +31,6 @@ Partnership → Returns carry one canonical treatment of additional equity.
 
 from __future__ import annotations
 
-import calendar
-from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -121,11 +122,19 @@ class PartnershipInputExt(BaseModel):
     capital_calls_monthly: list[Annotated[float, Field(ge=0)]] = Field(
         default_factory=list
     )
-    # FON-66/67 — acquisition close date (ISO). The monthly waterfall accrues
-    # the preferred return on an actual/365 fractional-year basis between the
-    # real month-end dates — Begin*(1+pref)^(days/365)-Begin — matching an
-    # institutional model. None falls back to nominal 365/12-day periods.
+    # FON-66/67 — acquisition close date (ISO), carried for provenance only.
+    # The monthly waterfall runs on the nominal ``t = m / 12`` month grid the
+    # deal IRR is solved on (Returns), so the calendar does not move the
+    # partner IRRs or the preferred-return accrual — a partner IRR and the deal
+    # IRR differ by the waterfall alone, never by day counts.
     close_date: str | None = None
+    # FON-67 — the Returns engine's acquisition month offset (0–11): the month
+    # grid's year boundaries sit at ``12k − offset`` (a mid-year close on a
+    # calendar-year model gets a stub Year 1), and the deal-year roll-up of
+    # the partner flows uses the same boundaries so the Year N schedule and
+    # the cash-flow statement's distribution rows line up with Returns' annual
+    # series. 0 = hold years from the close (every deal with a close date).
+    acquisition_month_offset: Annotated[int, Field(ge=0, le=11)] = 0
 
 
 class TierAllocation(BaseModel):
@@ -156,9 +165,10 @@ class PartnershipOutputExt(PartnershipOutput):
     # share the deal IRR's timing); ``annual`` is the fallback (year-end flows,
     # annual IRR) and the two can differ by timing — the tabs footnote it.
     period: Literal["annual", "monthly"] = "annual"
-    # Partner flows by HOLD YEAR (index 0 = Year 1; the close draw excluded) on
+    # Partner flows by DEAL YEAR (index 0 = Year 1; the close draw excluded) on
     # both paths — the Year N schedule and the cash-flow statement read these.
-    # On a monthly run they are the hold-year roll-up of ``*_monthly``.
+    # On a monthly run they are the roll-up of ``*_monthly`` on the Returns
+    # engine's year boundaries (``12k − acquisition_month_offset``).
     gp_cash_flows: list[float] = Field(default_factory=list)
     lp_cash_flows: list[float] = Field(default_factory=list)
     # The monthly partner streams (index 0 = close) the monthly IRRs are solved
@@ -371,79 +381,41 @@ def _partnership_provenance(
     return prov
 
 
-def _monthly_period_days(close_iso: str | None, n: int) -> list[float]:
-    """Actual days in each monthly accrual period (index 0 = close, no accrual).
+def _monthly_pref_accrual(pref_rate: float, n: int) -> list[float]:
+    """Per-month preferred-return accrual rate on unreturned capital (FON-66):
+    ``pref / 12`` every month after the close (index 0 accrues nothing).
 
-    Dates are the acquisition close date followed by successive month-ends, so
-    the preferred return compounds over the true day count between cash-flow
-    dates. Falls back to nominal 365/12-day periods when no close date is set.
+    The annual path accrues ``unreturned × pref`` once a year and never
+    compounds accrued-but-unpaid pref. The monthly path keeps that definition
+    on the month grid with simple monthly accrual: twelve months on a constant
+    balance sum to ``unreturned × pref`` exactly, whether or not the months
+    carry cash flows, and unpaid pref never compounds. (An earlier cut accrued
+    ``(1 + pref)^(days/365) − 1`` with the compounding base reset at every
+    cash-flow month, so a deal paying a distribution every month accrued ~9.6%
+    for a 10% pref and the shortfall was paid to the LP out of the GP's
+    co-invest — review finding, 2026-11-29.)
     """
     if n <= 0:
         return []
-    days = [0.0] * n
-    close: date | None = None
-    if isinstance(close_iso, str) and close_iso.strip():
-        try:
-            close = date.fromisoformat(close_iso.strip()[:10])
-        except ValueError:
-            close = None
-    if close is None:
-        for k in range(1, n):
-            days[k] = 365.0 / 12.0
-        return days
-    prev = close
-    year, month = close.year, close.month
-    for k in range(1, n):
-        month += 1
-        if month > 12:
-            month = 1
-            year += 1
-        cur = date(year, month, calendar.monthrange(year, month)[1])
-        days[k] = float((cur - prev).days)
-        prev = cur
-    return days
+    return [0.0] + [pref_rate / 12.0] * (n - 1)
 
 
-def _monthly_pref_accrual_rates(
-    pref_rate: float,
-    period_days: list[float],
-    flows: list[float],
-    calls: list[float],
-) -> list[float]:
-    """Per-month preferred-return accrual rate on unreturned capital (FON-66).
+def _rollup_by_year(stream: list[float], offset: int = 0) -> list[float]:
+    """Deal-year buckets of a monthly partner stream (index 0 = close, excluded).
 
-    The annual path accrues ``unreturned × pref_rate`` once a year and never
-    compounds accrued-but-unpaid pref. The monthly path keeps that definition
-    on a monthly calendar: between cash-flow dates the pref accrues on an
-    actual/365 basis, ``U × ((1 + pref)^(days/365) − 1)``, compounding within
-    the stretch so that twelve months of accrual on constant capital equals
-    ``U × pref`` exactly. The compounding base resets at every period that
-    carries a cash flow (draw, distribution or capital call) and at every
-    twelve-month anniversary of the close, so unpaid pref never compounds
-    across years — the annual convention. Index 0 (the close) accrues nothing.
+    Year boundaries sit at ``12k − offset`` — the same month → year mapping
+    the Returns engine's annual series uses (``acquisition_month_offset``;
+    FON-67): with offset 0, months 1–12 → Year 1, 13–24 → Year 2, …; with a
+    mid-year close on a calendar-year model, Year 1 is the stub to the first
+    year-end. A trailing partial year is its own bucket. This is what the
+    Year N schedule and the cash-flow statement read on a monthly run, so they
+    keep the annual path's shape and line up column by column with Returns.
     """
-    n = len(period_days)
-    rates = [0.0] * n
-    cum = 0.0
-    for k in range(1, n):
-        new_cum = cum + period_days[k] / 365.0
-        rates[k] = (1.0 + pref_rate) ** new_cum - (1.0 + pref_rate) ** cum
-        cum = new_cum
-        call = calls[k] if k < len(calls) else 0.0
-        if flows[k] != 0.0 or call > 1e-9 or k % 12 == 0:
-            cum = 0.0
-    return rates
-
-
-def _rollup_by_year(stream: list[float]) -> list[float]:
-    """Hold-year buckets of a monthly partner stream (index 0 = close, excluded):
-    months 1–12 → Year 1, 13–24 → Year 2, … (a trailing partial year is its own
-    bucket). This is what the Year N schedule and the cash-flow statement read
-    on a monthly run, so they keep the annual path's shape."""
+    off = max(0, min(11, int(offset)))
     out: list[float] = []
     for m in range(1, len(stream)):
-        y = (m - 1) // 12
-        if y >= len(out):
+        y = (m + off - 1) // 12
+        while y >= len(out):
             out.append(0.0)
         out[y] += stream[m]
     return out
@@ -454,10 +426,11 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
 
     One walk serves both periods (FON-66): the annual path runs it over the
     yearly series (period 0 = the close equity), the monthly path over the
-    levered monthly series (period 0 = the close draw) with actual/365 pref
-    accrual and date-based XIRRs. Every tier — return of capital, preferred
-    return, GP catch-up, the IRR-hurdle promote bands — is the same code, so
-    the two paths reproduce each other exactly wherever the timing is the same.
+    levered monthly series (period 0 = the close draw) with ``pref / 12``
+    monthly accrual and IRRs on the nominal ``m / 12`` month grid — the deal
+    IRR's own grid. Every tier — return of capital, preferred return, GP
+    catch-up, the IRR-hurdle promote bands — is the same code, so the two
+    paths reproduce each other exactly wherever the timing is the same.
     """
 
     name = "partnership"
@@ -750,23 +723,14 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
     def _run_monthly(self, payload: PartnershipInputExt) -> PartnershipOutputExt:
         """Monthly waterfall (FON-66): the same walk as the annual path over the
         levered monthly series (month 0 = close), with the preferred return
-        accrued actual/365 between the real month-end dates and partner IRRs
-        solved as XIRRs on those dates — the deal IRR's own timing."""
+        accrued ``pref / 12`` a month and the partner IRRs solved on the nominal
+        ``t = m / 12`` month grid — exactly the grid the Returns engine solves
+        the deal IRR on (``monthly_cashflow.xirr``), so a partner IRR and the
+        deal IRR never differ by timing."""
         flows = [float(x) for x in payload.cash_flows_monthly]
         calls = list(payload.capital_calls_monthly)
-        # Actual/365 day counts between the real month-end cash-flow dates.
-        period_days = _monthly_period_days(payload.close_date, len(flows))
-        accrual = _monthly_pref_accrual_rates(payload.pref_rate, period_days, flows, calls)
-
-        # Elapsed years at each month-end — the cumulative day count from
-        # ``period_days`` — matching the source model's date-based XIRR (a
-        # nominal m/12 grid drifts ~0.5 pt on the more-levered GP leg). With
-        # no close date the nominal periods reduce exactly to m/12.
-        times: list[float] = []
-        _cum = 0.0
-        for m in range(len(flows)):
-            _cum += period_days[m]
-            times.append(_cum / 365.0)
+        accrual = _monthly_pref_accrual(payload.pref_rate, len(flows))
+        times = [m / 12.0 for m in range(len(flows))]
 
         def _lp_irr_to_date(stream: list[float]) -> float:
             return xirr(times[: len(stream)], stream)
@@ -785,8 +749,8 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             gp_irr=gp_irr,
             lp_irr=lp_irr,
             period="monthly",
-            gp_cash_flows=_rollup_by_year(gp_cf),
-            lp_cash_flows=_rollup_by_year(lp_cf),
+            gp_cash_flows=_rollup_by_year(gp_cf, payload.acquisition_month_offset),
+            lp_cash_flows=_rollup_by_year(lp_cf, payload.acquisition_month_offset),
             gp_cash_flows_monthly=gp_cf,
             lp_cash_flows_monthly=lp_cf,
             contributed_formula="contributed_equity = Σ pro-rata monthly equity draws",
