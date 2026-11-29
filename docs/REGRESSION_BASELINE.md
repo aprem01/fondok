@@ -563,3 +563,44 @@ occupancy matches through 2028; from 2029 occupancy is the tab's ÷ 1.03
 stabilization in Year 4 (2029, where her ADR penetration reaches 100) the
 whole tab still reproduces to 1e-9.
 
+
+## 2026-11-29 re-baseline: FON-66 monthly waterfall + pro-rata co-invest (two dated files)
+
+Domain lead (Sam, QA round 4, 2026-11-27): distributions are pro-rata to
+contributed capital — the GP's co-invest is returned and earns the preferred
+return alongside the LP's capital, not through the promote — and the
+waterfall runs **monthly** by default on the same monthly cash flows as the
+deal IRR (`period: monthly`, with the hold-year roll-up kept for the tab and
+the exports). Prem approved the re-baseline on 2026-11-29. The commit
+carries `golden: expected`.
+
+| File | Mode | CI step |
+| --- | --- | --- |
+| `evals/baselines/kimpton-golden-2026-11-29-fon66-growth-only.json` | `growth_only` (**what deploys**; `DEFAULT_BASELINE`) | `scripts/check_golden_gate.py` |
+| `evals/baselines/kimpton-golden-2026-11-29-fon66-benchmark.json` | `benchmark` (`BENCHMARK_BASELINE`) | `scripts/check_golden_gate.py --topline-mode benchmark` |
+
+**Headline fields moved: Partnership only**, in both fixtures and both modes
+(compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
+Returns, Debt, Cash Flow totals or Stabilization moved; the only
+non-partnership raw leaves that changed are the LP / GP rows of
+`cash_flow.distributions` (the partnership split of an unchanged total,
+18,259,660.23 + 2,028,851.14 = 18,263,998.12 + 2,024,513.24) and that row's
+note, which now explains a negative period as a pro-rata capital call.
+
+Seed fixture (both modes):
+
+| Field | 2026-11-03 | 2026-11-29 | Why |
+| --- | --- | --- | --- |
+| LP IRR | 7.7555% | 8.0647% | monthly timing of the same flows |
+| GP IRR | 7.7555% | 8.0199% | monthly timing; co-invest paid pro-rata, promote on top |
+| LP / GP equity multiple | 1.3762x / 1.3762x | 1.3765x / 1.3740x | pro-rata co-invest |
+| LP / GP distributions | 24,280,506.89 / 2,697,834.10 | 24,284,844.79 / 2,693,496.20 | the same total |
+
+Documents fixture: LP = GP IRR −12.2604% → −12.3926% (`growth_only`),
+4.5156% → 4.6158% (`benchmark`) — timing only, below the first hurdle so no
+promote is paid and the multiples and distributions are unchanged.
+
+Also carried into the new files (not headline, already live): the revenue
+engine's `topline_methodology_version` 3 → 7 and the shorter "no benchmark"
+reason text, which had drifted since the 2026-11-03 cut without a headline
+move.
