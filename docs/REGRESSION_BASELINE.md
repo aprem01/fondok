@@ -581,6 +581,13 @@ a preferred-return under-accrual; see "Why").
 | `evals/baselines/kimpton-golden-2026-11-29-fon66-growth-only.json` | `growth_only` (**what deploys**; `DEFAULT_BASELINE`) | `scripts/check_golden_gate.py` |
 | `evals/baselines/kimpton-golden-2026-11-29-fon66-benchmark.json` | `benchmark` (`BENCHMARK_BASELINE`) | `scripts/check_golden_gate.py --topline-mode benchmark` |
 
+Rewritten in place a second time on 2026-11-29 (generated from 94d80568 + the second review's fixes):
+the only leaf that moved was `cash_flow.distributions[2].note`, which now ends with
+`MONTHLY_DISTRIBUTIONS_BASIS_NOTE` (the Total Distributions row of a monthly waterfall is the
+deal-year sum of the monthly levered cash flows, not the annual series). No partnership IRR,
+multiple, distribution or any other figure changed; both modes report 0 headline / 0 raw
+differences and the golden gate passes.
+
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
 Returns, Debt, Cash Flow totals or Stabilization moved as a headline.

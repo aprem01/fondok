@@ -577,7 +577,7 @@
       {
        "kind": "calc",
        "label": "Total Distributions",
-       "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls.",
+       "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls. On a monthly waterfall these rows are deal-year sums of the monthly levered cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated equity draw schedule they can differ from Net Cash Flow to Equity, which is the annual series.",
        "values": [
         962473.393253808,
         819895.6914063134,
@@ -718,7 +718,7 @@
        "assumption_key": null,
        "formula": "Total Distributions = \u03a3 component rows",
        "inputs": [],
-       "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls.",
+       "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls. On a monthly waterfall these rows are deal-year sums of the monthly levered cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated equity draw schedule they can differ from Net Cash Flow to Equity, which is the annual series.",
        "reason": null,
        "source": null,
        "state": "calculated",
@@ -16859,7 +16859,7 @@
      {
       "kind": "calc",
       "label": "Total Distributions",
-      "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls.",
+      "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls. On a monthly waterfall these rows are deal-year sums of the monthly levered cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated equity draw schedule they can differ from Net Cash Flow to Equity, which is the annual series.",
       "values": [
        1996684.9566621864,
        1785503.9307332379,
@@ -17000,7 +17000,7 @@
       "assumption_key": null,
       "formula": "Total Distributions = \u03a3 component rows",
       "inputs": [],
-      "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls.",
+      "note": "LP + GP distributions per period. A negative period is a pro-rata capital call (a contribution, returned first through Return of Capital), so this row ties to Net Cash Flow to Equity; the Partnership tab's Total distributions is gross of those calls. On a monthly waterfall these rows are deal-year sums of the monthly levered cash flows the waterfall ran on; on a deal with an off-cycle exit or a dated equity draw schedule they can differ from Net Cash Flow to Equity, which is the annual series.",
       "reason": null,
       "source": null,
       "state": "calculated",
@@ -32353,7 +32353,7 @@
  },
  "fixture": "d849e90a-9581-519c-a796-5e09277b7260",
  "fixture_description": "Kimpton Angler seed set (apps/worker/tests/fixtures/kimpton_seed.py, injected via run_all_engines(assumptions=...); no deal row, no documents, no overrides), run through run_all_engines exactly as tests/test_engine_runner.py::test_run_all_engines_kimpton does.",
- "generated_from_commit": "88266b65dc0a9056c174257ee61dc12b5bb9ff04",
+ "generated_from_commit": "94d805686d8e91f2d7861dbf5ce0ce0e9109de5a",
  "generated_on": "2026-11-29",
  "regenerate": "python scripts/compare_golden_baseline.py --write evals/baselines/<name>.json",
  "schema": "fondok.golden-baseline/1",
