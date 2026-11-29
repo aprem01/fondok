@@ -188,7 +188,7 @@ reason, and a half-entered tier is named in a notice above the tabs; neither is 
 A shortfall is funded as a dated pro-rata capital call by ownership split; the preferred return
 accrues on it.
 
-<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual_rates, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
+<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
 **Who is paid first — the pro-rata rule.** Every dollar distributed first returns contributed
 capital to all equity pro-rata: the GP's co-invest and the LP's capital are paid alongside each
 other (pari passu), by their share of the equity. The preferred return accrues on each partner's
@@ -200,18 +200,25 @@ co-invest that earns the same return as the LP's capital; it is never the only w
 paid. This is the one rule for both the monthly and the yearly waterfall (decided 2026-11-27; it
 replaces a source-model convention that paid the GP co-invest only through the promote bands).
 
-<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual_rates, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
+<!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
 **Timing.** The waterfall runs monthly by default: on the same monthly cash flows as the deal IRR
 whenever the Returns engine publishes its monthly series (every deal with a hold), and on the same
 month grid the deal IRR is solved on (month-ends counted from the close, t = m / 12), so the LP and
-GP IRRs differ from the levered IRR by the waterfall alone, never by timing: on a deal that never
-clears the preferred return, both partners earn exactly the deal IRR. The close date does not move
-the partner figures. Each month runs the same steps as the yearly waterfall — return of capital
-pro-rata, the preferred return pro-rata, the GP catch-up when the deal has one, then the promote
-tiers climbed on the cumulative LP IRR — so a deal with cash flows only at year-ends gives exactly
-the yearly result. The preferred return accrues on unreturned capital at one twelfth of the
-preferred rate each month: a whole year of accrual equals the preferred rate on that capital
-whatever the cash-flow timing, and unpaid accrual never compounds. A first promote band that pays
+GP IRRs share the deal IRR's timing: on a deal that never clears the preferred return, both partners
+earn the deal IRR. The close date does not move the partner figures. Each month runs the same steps
+as the yearly waterfall — return of capital pro-rata, the preferred return pro-rata, the GP
+catch-up when the deal has one, then the promote tiers climbed on the cumulative LP IRR — so a deal
+with cash flows only at year-ends gives exactly the yearly result. The preferred return accrues at
+one twelfth of the preferred rate each month on the capital outstanding that month: on a constant
+balance a whole year of accrual equals the preferred rate on that capital, capital returned
+mid-year stops accruing from that month (so such a year accrues less than the yearly waterfall's
+top-of-year figure on the opening balance), and unpaid accrual never compounds. The Year N
+schedule and the cash-flow statement's distribution rows are deal-year sums of the monthly partner
+flows on the Returns engine's own year boundaries, one row per year of its annual series with the
+sale in the final year; on a deal with an off-cycle exit or a dated equity draw schedule those sums
+can differ from the statement's Net Cash Flow to Equity, which is the annual series, and the row
+says so. Rows that do not add up to the levered cash flow the waterfall ran on are withheld with
+the reason rather than shown wrong. A first promote band that pays
 the LP alone up to its hurdle (a "preferred to 10%" band) is applied after return of capital and
 the pro-rata preferred return, on both paths alike, so on such terms the GP's co-invest can earn
 less than the LP: that is the band, not the accrual. The Partner Cash Flows schedule and the Cash
@@ -295,15 +302,21 @@ web app reads them via /deals/\{id\}/engine_outputs.
   `period="monthly"` whenever `returns.levered_monthly` is present (annual is the fallback;
   `waterfall_period` forces either) and feeds `cash_flows_monthly` / `capital_calls_monthly` /
   `close_date` (provenance only) and `acquisition_month_offset` (the Returns input's). The
-  monthly walk accrues the pref with `_monthly_pref_accrual` — `U × pref / 12` every month, so a
-  whole year equals `U × pref` whatever the flow timing — and solves the partner IRRs and the
-  promote-tier LP IRR as `xirr` on the nominal `t = m / 12` grid, the grid
-  `monthly_cashflow.xirr` solves the deal IRR on (review 2026-11-29: the earlier actual/365
-  compounding reset at every cash-flow month under-accrued a monthly-paying deal, and date-based
-  partner XIRRs differed from the deal IRR by day counts). The output carries `period`, the
-  deal-year roll-up in `gp_cash_flows` / `lp_cash_flows` on Returns' `12k − offset` year
-  boundaries (`_rollup_by_year`; what the Year N schedule and `cash_flow.distributions` read, both
-  periods) and the monthly streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`.
+  monthly walk accrues the pref with `_monthly_pref_accrual` — `U × pref / 12` on the capital
+  outstanding each month, so a constant balance accrues `U × pref` a year and mid-year return of
+  capital lowers the year's accrual against the annual path — and solves the partner IRRs and the
+  promote-tier LP IRR as `returns.xirr` on the same nominal `t = m / 12` grid
+  `monthly_cashflow.xirr` solves the deal IRR on (the solvers differ only on degenerate one-sign
+  streams; review 2026-11-29: the earlier actual/365 compounding reset at every cash-flow month
+  under-accrued a monthly-paying deal, and date-based partner XIRRs differed from the deal IRR by
+  day counts). The output carries `period`, the deal-year roll-up in `gp_cash_flows` /
+  `lp_cash_flows` on Returns' `12k − offset` year boundaries (`_rollup_by_year(stream, offset,
+  years)` — exactly `len(cash_flows)` rows, months past the last year-end folded into the final
+  year; what the Year N schedule and `cash_flow.distributions` read, both periods) and the monthly
+  streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`. `cash_flow` checks LP + GP per
+  year against the same roll-up of `returns.levered_monthly` (`acquisition_month_offset` on its
+  input) — not the annual series — and withholds the rows with `DISTRIBUTIONS_NOT_TIED_REASON`
+  only on a true mismatch; a monthly run's Total row carries `MONTHLY_DISTRIBUTIONS_BASIS_NOTE`.
   `cash_flow` withholds the distribution rows with `DISTRIBUTIONS_NOT_TIED_REASON` when
   `LP + GP` does not equal the levered cash flow to equity in every year (within $1) or the
   series differ in length. Parity is pinned in `tests/test_monthly_waterfall.py` (year-end
