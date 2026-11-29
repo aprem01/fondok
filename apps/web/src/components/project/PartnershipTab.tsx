@@ -1162,7 +1162,7 @@ export default function PartnershipTab() {
                   gpFlows={wGpFlows}
                   lpFlows={wLpFlows}
                   exitIndex={publishedBeyondRows ? undefined : exitIndex}
-                  markExitRow={!publishedBeyondRows}
+                  markExitRow={!publishedBeyondRows && exitIndex !== undefined}
                   scheduleEnding={scheduleEnding}
                   gpDist={gpDist}
                   lpDist={lpDist}
