@@ -215,10 +215,12 @@ mid-year stops accruing from that month (so such a year accrues less than the ye
 top-of-year figure on the opening balance), and unpaid accrual never compounds. The Year N
 schedule and the cash-flow statement's distribution rows are deal-year sums of the monthly partner
 flows on the Returns engine's own year boundaries, one row per year of its annual series with the
-sale in the final year; on a deal with an off-cycle exit or a dated equity draw schedule those sums
-can differ from the statement's Net Cash Flow to Equity, which is the annual series, and the row
-says so. Rows that do not add up to the levered cash flow the waterfall ran on are withheld with
-the reason rather than shown wrong. A first promote band that pays
+sale in the deal year it closes in (an off-cycle exit leaves the later years at zero, and the
+schedule marks that year as the exit). Those sums can differ from the statement's Net Cash Flow to
+Equity, which is the annual series, on a deal with an off-cycle exit, a dated equity draw
+schedule, deferred capital, or a stored acquisition month offset on a deal without a close date
+(calendar-stub years), and the row says so. Rows that do not add up to the levered cash flow the
+waterfall ran on are withheld with the reason rather than shown wrong. A first promote band that pays
 the LP alone up to its hurdle (a "preferred to 10%" band) is applied after return of capital and
 the pro-rata preferred return, on both paths alike, so on such terms the GP's co-invest can earn
 less than the LP: that is the band, not the accrual. The Partner Cash Flows schedule and the Cash
@@ -313,13 +315,15 @@ web app reads them via /deals/\{id\}/engine_outputs.
   `lp_cash_flows` on Returns' `12k − offset` year boundaries (`_rollup_by_year(stream, offset,
   years)` — exactly `len(cash_flows)` rows, months past the last year-end folded into the final
   year; what the Year N schedule and `cash_flow.distributions` read, both periods) and the monthly
-  streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`. `cash_flow` checks LP + GP per
-  year against the same roll-up of `returns.levered_monthly` (`acquisition_month_offset` on its
-  input) — not the annual series — and withholds the rows with `DISTRIBUTIONS_NOT_TIED_REASON`
-  only on a true mismatch; a monthly run's Total row carries `MONTHLY_DISTRIBUTIONS_BASIS_NOTE`.
-  `cash_flow` withholds the distribution rows with `DISTRIBUTIONS_NOT_TIED_REASON` when
-  `LP + GP` does not equal the levered cash flow to equity in every year (within $1) or the
-  series differ in length. Parity is pinned in `tests/test_monthly_waterfall.py` (year-end
+  streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`, plus `exit_year`, the deal year
+  the sale lands in (the last row on an annual run; on a monthly run with an off-cycle exit an
+  earlier row, the later rows being zero) — what the Partnership tab's "Exit distributions" and
+  "/ Exit" row read. `cash_flow` checks LP + GP per year against the series the waterfall ran on
+  — the same deal-year roll-up of `returns.levered_monthly` (`acquisition_month_offset` on its
+  input) on a monthly run, `returns.cash_flows` on an annual one — and withholds the rows with
+  `DISTRIBUTIONS_NOT_TIED_REASON` when `LP + GP` does not equal that series in every year (within
+  $1) or the series differ in length; a monthly run's Total row carries
+  `MONTHLY_DISTRIBUTIONS_BASIS_NOTE`. Parity is pinned in `tests/test_monthly_waterfall.py` (year-end
   flows: totals and tier rows to the cent, IRRs within 1e-4; a pref-only stack with monthly
   flows: GP IRR = LP IRR = deal IRR for any close date). The web footnote text lives in
   `apps/web/src/lib/partnershipTiming.ts`.
