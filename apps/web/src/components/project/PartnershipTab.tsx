@@ -655,34 +655,37 @@ export default function PartnershipTab() {
   //   published exit year before the last row → "the modeled disposition
   //     lands in year N; R rows, zeros after the sale";
   //   published exit year beyond the rows (stale schedule) → say so;
-  //   no published year (older run) with zero rows after the last cash →
-  //     "last cash in year N" — an inferred row is never called the modeled
-  //     disposition;
-  //   otherwise (sale in the last row, published or inferred) → the plain
-  //     "ends at the modeled disposition in year N".
+  //   no published year (the run did not publish one) → "last cash in year
+  //     N" — an inferred row is never called the modeled disposition, whether
+  //     it is the last row or not;
+  //   published year in the last row → the plain "ends at the modeled
+  //     disposition in year N".
   // `exitYearPublished` is the predicate `partnerExitIndex` honours, so the
-  // copy and the "/ Exit" row can never disagree.
+  // copy and the "/ Exit" row agree; when the published year lies beyond the
+  // rows no row is marked "/ Exit" at all. Nothing here reads Returns' hold.
   const scheduleRows = wGpFlows?.length ?? 0;
   const exitYearPublished =
     typeof wExitYear === 'number' && Number.isFinite(wExitYear) && wExitYear >= 1;
+  const publishedExitYear = exitYearPublished ? Math.round(wExitYear) : undefined;
   const exitYearNum = exitIndex !== undefined ? exitIndex + 1 : undefined;
-  const exitYearLabel = exitYearNum !== undefined ? String(exitYearNum) : has(holdYears) ? String(holdYears) : '—';
   const beforeLastRow = exitIndex !== undefined && exitIndex < scheduleRows - 1;
-  const publishedBeyondRows = exitYearPublished && Math.round(wExitYear) > scheduleRows;
+  const publishedBeyondRows =
+    publishedExitYear !== undefined && exitIndex !== undefined && publishedExitYear > scheduleRows;
   let scheduleNote: string;
   let scheduleEnding: string;
   if (publishedBeyondRows) {
-    scheduleNote = `By hold year · modeled disposition in year ${Math.round(wExitYear)} · this ${scheduleRows}-year schedule predates it`;
-    scheduleEnding = `The modeled disposition lands in year ${Math.round(wExitYear)}; this ${scheduleRows}-year schedule predates it — re-run the model.`;
-  } else if (exitYearPublished && beforeLastRow) {
+    scheduleNote = `By hold year · modeled disposition in year ${publishedExitYear} · this ${scheduleRows}-year schedule predates it`;
+    scheduleEnding = `The modeled disposition lands in year ${publishedExitYear}; this ${scheduleRows}-year schedule predates it — re-run the model.`;
+  } else if (publishedExitYear !== undefined && exitIndex !== undefined && beforeLastRow) {
     scheduleNote = `By hold year · disposition in year ${exitYearNum} · ${scheduleRows}-year schedule`;
     scheduleEnding = `The modeled disposition lands in year ${exitYearNum}; the schedule runs ${scheduleRows} years and the rows after the sale are zero.`;
-  } else if (beforeLastRow) {
+  } else if (publishedExitYear === undefined && exitIndex !== undefined) {
     scheduleNote = `By hold year · last cash in year ${exitYearNum} · ${scheduleRows}-year schedule`;
-    scheduleEnding = `The last row carrying cash is year ${exitYearNum}; the schedule runs ${scheduleRows} years. This run predates the published exit year — re-run the model to name the disposition year.`;
+    scheduleEnding = `The last row carrying cash is year ${exitYearNum}; the schedule runs ${scheduleRows} years. This run did not publish the disposition year — re-run the model to name it.`;
   } else {
-    scheduleNote = `By hold year · close through disposition in year ${exitYearLabel}`;
-    scheduleEnding = `The schedule ends at the modeled disposition in year ${exitYearLabel}.`;
+    const label = exitYearNum !== undefined ? String(exitYearNum) : publishedExitYear !== undefined ? String(publishedExitYear) : '—';
+    scheduleNote = `By hold year · close through disposition in year ${label}`;
+    scheduleEnding = `The schedule ends at the modeled disposition in year ${label}.`;
   }
 
   return (
@@ -1158,7 +1161,8 @@ export default function PartnershipTab() {
                   lpInitialEquity={lpInitialEquity}
                   gpFlows={wGpFlows}
                   lpFlows={wLpFlows}
-                  exitIndex={exitIndex}
+                  exitIndex={publishedBeyondRows ? undefined : exitIndex}
+                  markExitRow={!publishedBeyondRows}
                   scheduleEnding={scheduleEnding}
                   gpDist={gpDist}
                   lpDist={lpDist}
@@ -1976,7 +1980,7 @@ export function partnerExitIndex(
 }
 
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, scheduleEnding, gpDist, lpDist, totalDist,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist,
 }: {
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
@@ -1992,6 +1996,9 @@ function PartnerCashFlows({
    *  lands before the hold, so neither string reads `holdYears` (review
    *  2026-11-29, fourth pass). */
   exitIndex: number | undefined;
+  /** False when the published exit year lies beyond the rows: no row is the
+   *  sale, so none is marked "/ Exit". */
+  markExitRow: boolean;
   /** The footnote's closing sentence, computed beside the header note in the
    *  parent so the two can never name different years. */
   scheduleEnding: string;
@@ -2025,7 +2032,7 @@ function PartnerCashFlows({
     },
     ...gpFlows!.map((gp, i) => {
       const lp = lpFlows![i] ?? 0;
-      const isExit = i === (exitIndex ?? gpFlows!.length - 1);
+      const isExit = markExitRow && i === (exitIndex ?? gpFlows!.length - 1);
       // FON-67 (D3) — a negative partner flow is a dated pro-rata capital call
       // (the engine funds a deficit period that way). It belongs in the
       // contribution column, never rendered as a negative distribution.

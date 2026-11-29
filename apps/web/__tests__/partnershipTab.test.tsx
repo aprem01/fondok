@@ -1049,8 +1049,10 @@ describe('PartnershipTab — partner schedule is by hold year on a monthly run (
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.queryByText('Year 6')).toBeNull();
-    // The sub-tab note no longer claims the schedule is "Annual" — it is by hold year.
-    expect(screen.getByText(/By hold year · close through disposition in year 5/)).toBeInTheDocument();
+    // The sub-tab note no longer claims the schedule is "Annual" — it is by
+    // hold year. This fixture publishes no exit_year, so the note names the
+    // last row carrying cash rather than "the modeled disposition".
+    expect(screen.getByText(/By hold year · last cash in year 5 · 5-year schedule/)).toBeInTheDocument();
   });
 
   it('a 61-entry monthly stream alongside the roll-up does not change the row count', () => {
@@ -1164,6 +1166,19 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     expect(screen.queryByText(/modeled disposition/)).toBeNull();
   });
 
+  it('a run predating exit_year with the sale in the last row is still "last cash", not "modeled disposition"', () => {
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      gp_cash_flows: [100_000, 200_000, 300_000, 400_000, 3_583_668],
+      lp_cash_flows: [500_000, 600_000, 700_000, 800_000, 24_153_008],
+    });
+    renderWithSources();
+    openSchedule();
+    expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+    expect(screen.getByText(/By hold year · last cash in year 5 · 5-year schedule/)).toBeInTheDocument();
+    expect(screen.queryByText(/modeled disposition/)).toBeNull();
+  });
+
   it('a null exit_year is an unpublished one: the inferred copy, not the modeled-disposition copy', () => {
     activeOutputs = withPartnershipOutputs({
       period: 'monthly',
@@ -1175,7 +1190,7 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     openSchedule();
     expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
     expect(screen.getByText(/By hold year · last cash in year 3 · 5-year schedule/)).toBeInTheDocument();
-    expect(screen.queryByText(/modeled disposition lands in year/)).toBeNull();
+    expect(screen.queryByText(/modeled disposition/)).toBeNull();
   });
 
   it('a published exit year beyond the rows says the schedule predates it', () => {
@@ -1187,7 +1202,9 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     });
     renderWithSources();
     openSchedule();
-    expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+    // No row is the sale, so none is marked "/ Exit".
+    expect(screen.queryByText(/\/ Exit/)).toBeNull();
+    expect(screen.getByText('Year 5')).toBeInTheDocument();
     expect(screen.getByText(/modeled disposition in year 7 · this 5-year schedule predates it/)).toBeInTheDocument();
     expect(screen.getByText(/this 5-year schedule predates it — re-run the model\./)).toBeInTheDocument();
     expect(screen.queryByText(/ends at the modeled disposition in year 5/)).toBeNull();
