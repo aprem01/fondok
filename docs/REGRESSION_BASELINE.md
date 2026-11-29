@@ -588,6 +588,12 @@ deal-year sum of the monthly levered cash flows, not the annual series). No part
 multiple, distribution or any other figure changed; both modes report 0 headline / 0 raw
 differences and the golden gate passes.
 
+Rewritten in place a third time on 2026-11-29 (the third review's fixes): two leaves moved in
+both fixtures and both modes — `partnership.exit_year` (new; the deal year the sale lands in,
+`5` here) and `cash_flow.distributions[2].note` (the basis note now names deferred capital and a
+stored acquisition month offset as causes and says the sale lands in the deal year it closes in).
+No figure changed; both modes report 0 headline / 0 raw differences and the golden gate passes.
+
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
 Returns, Debt, Cash Flow totals or Stabilization moved as a headline.
