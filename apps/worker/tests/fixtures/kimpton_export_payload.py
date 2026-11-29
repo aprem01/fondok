@@ -41,21 +41,54 @@ def kimpton_model() -> dict[str, Any]:
         "location": "Miami Beach, FL",
         "brand": "Kimpton",
         "keys": 132,
-        "model_version": "fondok-engine-1.0",
+        # No ``build_sha`` / ``run_id``: this dict was never a worker build, so the
+        # cover's Model Version reads "not available" off it (the live payload
+        # carries both — see ``_assemble_live_payload``).
         "investment_engine": {
             "purchase_price_usd": 36_400_000,
             "price_per_key_usd": 275_758,
             "closing_costs_usd": 728_736,
             "renovation_budget_usd": 5_280_000,
+            # The capital engine's renovation breakdown (FON-71): the platform
+            # default 75 / 15 / 10 split of the $5.28M budget, no contingency, so
+            # the total equals the budget (the Renovation use line).
+            "renovation_base_usd": 5_280_000,
+            "renovation_hard_costs_usd": 3_960_000,
+            "renovation_soft_costs_usd": 792_000,
+            "renovation_professional_fees_usd": 528_000,
+            "renovation_split_note": (
+                "Platform default split — 75% hard costs / 15% soft costs / 10% professional fees; "
+                "the deal carried no itemized renovation budget"
+            ),
+            "renovation_contingency_pct": 0.0,
+            "renovation_contingency_usd": 0.0,
+            "renovation_total_usd": 5_280_000,
             "renovation_per_key_usd": 40_000,
-            "soft_costs_usd": 528_000,
-            "contingency_usd": 528_000,
+            # No deal-level Soft Costs / Contingency: the live builder sets
+            # ``soft_costs_usd`` / ``contingency_usd`` ONLY from a Sources &
+            # Uses line, and this deal's ``uses`` carry none — so the block
+            # foots to ``total_capital_usd`` (review 2026-11-27: a stray
+            # ``contingency_usd`` over-footed it by $528,000).
             "working_capital_usd": 500_000,
             "loan_costs_usd": 364_368,
-            "total_capital_usd": 43_309_906,
-            "total_capital_per_key_usd": 328_105,
-            "entry_cap_rate_t12": 0.1148,
-            "entry_cap_rate_year1_uw": 0.1293,
+            # = the ``uses`` lines below (36.4M + 728,736 + 5.28M + 500K + 364,368).
+            "total_capital_usd": 43_273_104,
+            "total_capital_per_key_usd": 327_827,
+            # Whole-dollar NOI figures (the proforma rows below are in $000s):
+            # Year 1 before reserve, the undisplaced entry NOI (this fixture's
+            # Year 1 carries no displacement) and the T-12's own NOI before
+            # reserve (the memo's "T-12 actual of $4.18M").
+            "year1_noi_before_reserve_usd": 5_308_245,
+            "entry_noi_usd": 5_308_245,
+            # Fix 2026-11-28 — the live builder marks WHICH figure the entry NOI
+            # is; the exports print the basis only for "run_rate" (an engine
+            # stamp), never for the field's presence.
+            "entry_noi_basis": "run_rate",
+            "t12_noi_before_reserve_usd": 4_180_000,
+            # The caps are these NOIs ÷ the purchase price (the workbook writes
+            # them as formulas over those cells).
+            "entry_cap_rate_t12": 4_180_000 / 36_400_000,
+            "entry_cap_rate_year1_uw": 5_308_245 / 36_400_000,
             "year1_yield_on_cost": 0.1086,
         },
         "p_and_l_engine_proforma": {
@@ -76,8 +109,8 @@ def kimpton_model() -> dict[str, Any]:
         },
         "debt_engine": {
             "loan_amount_usd": 23_683_922,
-            "ltv_cost": 0.547,
             "ltv_value": 0.65,
+            # Senior-only LTC (capital.senior_ltc); no ``ltv_cost`` — no engine emits one.
             "ltc": 0.547,
             # Senior-only deal: the all-debt basis equals the senior's.
             "total_debt_usd": 23_683_922,
@@ -219,13 +252,18 @@ def kimpton_model() -> dict[str, Any]:
             {"name": "Base Case", "irr": 0.2348, "unlevered_irr": 0.1684, "multiple": 2.12, "avg_coc": 0.046, "exit_value_usd": 73_142_000, "base": True},
             {"name": "Upside", "irr": 0.3120, "unlevered_irr": 0.2210, "multiple": 2.58, "avg_coc": 0.061, "exit_value_usd": 84_500_000},
         ],
-        # UI / chrome — Sources & Uses, comps, variance
+        # UI / chrome — Sources & Uses, comps, variance. Review 2026-11-27: the
+        # live payload builds ``uses`` from the SAME ``capital.uses`` rows
+        # ``investment_engine.purchase_price_usd`` is read from, so the Purchase
+        # Price line is the deal's $36,400,000 (it used to carry the original
+        # model.json's $36,436,802 and the deck's slide 5 disagreed with slide 3).
+        # Equity and Total Capital move by the same $36,802 so the stack foots.
         "sources": [
             {"label": "Senior Debt", "amount": 23_683_922, "pct": 0.547},
-            {"label": "Equity", "amount": 19_625_984, "pct": 0.453},
+            {"label": "Equity", "amount": 19_589_182, "pct": 0.453},
         ],
         "uses": [
-            {"label": "Purchase Price", "amount": 36_436_802},
+            {"label": "Purchase Price", "amount": 36_400_000},
             {"label": "Closing Costs", "amount": 728_736},
             {"label": "Renovation", "amount": 5_280_000},
             {"label": "Working Capital", "amount": 500_000},

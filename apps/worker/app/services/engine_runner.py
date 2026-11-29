@@ -9007,30 +9007,89 @@ def _year_one_displaced(accumulated: dict[str, BaseModel]) -> bool:
     return y1.occupancy_displacement_factor < 1.0 or y1.adr_displacement_factor < 1.0
 
 
-def _entry_revenue(
+def _year_one_penetration_moves(topline: ToplineDrivers, hold_years: int) -> dict[str, float]:
+    """The metrics whose Year 1 the topline moves off today's index — the T-12's
+    own level against the benchmark (``start_index_*``) — and that index. Empty
+    when Year 1 already runs at it for every metric that has one: a metric with
+    no index (no T-12, a new or reopened hotel), an explicit Year-1 value or no
+    Year-1 benchmark is not penetrated and is left as it runs."""
+    from ..engines.revenue import penetration_for_year
+
+    bench = next((b for b in topline.benchmark_by_year if b.year == 1), None)
+    moved: dict[str, float] = {}
+    for metric, start, by_year in (
+        ("occupancy", topline.start_index_occ, topline.penetration_occ_by_year),
+        ("adr", topline.start_index_adr, topline.penetration_adr_by_year),
+    ):
+        if start is None or metric in topline.explicit_year1:
+            continue
+        if bench is None or getattr(bench, metric) is None:
+            continue
+        v = by_year[0] if by_year else None
+        pen = v if v is not None else penetration_for_year(topline, metric, 1, hold_years)[0]
+        if abs(pen - start) > 1e-9:
+            moved[metric] = start
+    return moved
+
+
+def _entry_topline(topline: ToplineDrivers | None, hold_years: int) -> ToplineDrivers | None:
+    """FON-122 follow-up (Sam, 2026-11-26) — the entry run's topline, or ``None``
+    when the deal's own already is it.
+
+    Sam's QA: the undisplaced Year 1 still carried the penetration RAMP (Year 1
+    ADR $263 against a T-12 of $233), so the entry cap stripped the renovation's
+    disruption but kept its upside. The entry basis is Year 1 AT the T-12's own
+    occupancy and ADR: each metric whose today's index is known runs Year 1 at
+    that index — no movement toward the stabilized penetration, whether the
+    straight line, an analyst's ramp or a by-year target would move it. Held
+    through the Year-1 per-year override, which the engine applies before any
+    ramp; nothing else about the topline changes, and the deal's own years are
+    never run on it. The benchmark's own Year-1 level (the comp set grown by the
+    year's market growth) is kept: the index is what is held."""
+    if topline is None:
+        return None
+    moved = _year_one_penetration_moves(topline, hold_years)
+    if not moved:
+        return None
+    update: dict[str, Any] = {}
+    for metric, key in (("occupancy", "penetration_occ_by_year"), ("adr", "penetration_adr_by_year")):
+        if metric in moved:
+            current = list(getattr(topline, key))
+            update[key] = [moved[metric], *current[1:]]
+    return topline.model_copy(update=update)
+
+
+def _entry_basis(
     deal_id: str, base: dict[str, Any], accumulated: dict[str, BaseModel]
-) -> FBRevenueOutput | None:
-    """FON-122 (Sam, 2026-11-23) — the deal's revenue with the closure and every
-    displacement lever off (``ExpenseEngineInput.entry_revenue``), built whenever
-    anything suppresses Year 1: a closure OR a displacement factor below 1. One
-    path for a closed and a merely displaced deal. ``None`` when Year 1 has
-    neither — the projection's own Year 1 is then the entry NOI."""
-    if _closed_months_for(base) <= 0 and not _year_one_displaced(accumulated):
-        return None
+) -> tuple[FBRevenueOutput | None, FBRevenueYear | None]:
+    """``(entry_revenue, seed_year_one)`` for ``ExpenseEngineInput``.
+
+    FON-122 (Sam, 2026-11-23) — the entry NOI's revenue is the deal's with the
+    closure and every displacement lever off, built whenever anything suppresses
+    Year 1: a closure OR a displacement factor below 1 (one path for both). FON-122
+    follow-up (Sam, 2026-11-26) — and with Year 1's penetration held at the T-12's
+    own index (:func:`_entry_topline`), built whenever the topline moves it. ``None``
+    when Year 1 has none of the three — the projection's own Year 1 is then the
+    entry NOI, exactly as before.
+
+    The seed (the cost level later years grow from when Year 1 is displaced) stays
+    the UNDISPLACED Year 1 with the deal's own topline, ramp included, so the
+    projection's ``years[]`` never move with the entry basis."""
+    closed = _closed_months_for(base) > 0
+    displaced = _year_one_displaced(accumulated)
     payload = _build_input_for("revenue", deal_id, base, accumulated)
-    revenue = RevenueEngine().run(payload.model_copy(update=_UNDISPLACED_REVENUE))
-    return FBRevenueEngine().run(_build_input_for("fb", deal_id, base, {"revenue": revenue}))
+    held = _entry_topline(payload.topline, payload.hold_years)
+    if not closed and not displaced and held is None:
+        return None, None
 
+    def run(update: dict[str, Any]) -> FBRevenueOutput:
+        revenue = RevenueEngine().run(payload.model_copy(update=update))
+        return FBRevenueEngine().run(_build_input_for("fb", deal_id, base, {"revenue": revenue}))
 
-def _seed_year_one(
-    accumulated: dict[str, BaseModel], entry: FBRevenueOutput | None
-) -> FBRevenueYear | None:
-    """Year 1 without its displacement or closure (``ExpenseEngineInput.seed_year_one``);
-    ``None`` when Year 1 is not displaced (a closure alone seeds through
-    :func:`_expense_revenue_basis`, as before)."""
-    if entry is None or not _year_one_displaced(accumulated):
-        return None
-    return entry.years[0]
+    undisplaced = run(_UNDISPLACED_REVENUE) if displaced or held is None else None
+    entry = run({**_UNDISPLACED_REVENUE, "topline": held}) if held is not None else undisplaced
+    seed = undisplaced.years[0] if displaced and undisplaced is not None else None
+    return entry, seed
 
 
 def _expense_revenue_basis(
@@ -9248,9 +9307,10 @@ def _build_input_for(
 
     if engine_name == "expense":
         expense_basis, open_shares, actual_revenue = _expense_revenue_basis(deal_id, base, accumulated)
-        # FON-122 (Sam, 2026-11-23) — the entry NOI's revenue: no closure, no
-        # displacement, built when either suppresses Year 1 (one path for both).
-        entry_revenue = _entry_revenue(deal_id, base, accumulated)
+        # FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry NOI's revenue: no
+        # closure, no displacement, Year 1 at the T-12's own index (no ramp),
+        # built when any of the three would move Year 1 (one path for all).
+        entry_revenue, seed_year_one = _entry_basis(deal_id, base, accumulated)
         return ExpenseEngineInput(
             deal_id=deal_uuid,
             revenue=expense_basis["fb"],
@@ -9263,7 +9323,7 @@ def _build_input_for(
             actual_revenue=actual_revenue,
             actual_occupancy_by_year=_occupancy_by_year(accumulated) if actual_revenue is not None else None,
             entry_revenue=entry_revenue,
-            seed_year_one=_seed_year_one(accumulated, entry_revenue),
+            seed_year_one=seed_year_one,
             hotel_type=base.get("hotel_type", "full"),
             mgmt_fee_pct=base["mgmt_fee_pct"],
             ffe_reserve_pct=base["ffe_reserve_pct"],
@@ -10391,6 +10451,166 @@ async def run_all_engines(
     missing_identity = set(missing_identity_inputs(base_inputs))
     accumulated: dict[str, BaseModel] = {}
 
+    # Review 2026-11-27 — an exception escaping the chain (a persistence error,
+    # a bug in the runner itself; engine exceptions are caught inside
+    # ``run_single_engine``) used to leave every later engine with NO row: the
+    # web polled the run until its 60 s timeout and printed a generic message.
+    # The run must still reach a terminal state, so every scheduled engine
+    # that has no row yet lands ``failed`` naming the abort, and the exception
+    # then propagates as before (the background task logs it).
+    try:
+        await _run_chain(
+            session, deal_id=deal_id, tenant_id=tenant_id, run_id=run_id,
+            overrides=overrides, scenario_id=scenario_id, base_inputs=base_inputs,
+            missing_identity=missing_identity, accumulated=accumulated,
+            results=results, record=_record,
+        )
+    except Exception as exc:  # noqa: BLE001 — re-raised after the rows land
+        await _abort_remaining_engines(
+            session, deal_id=deal_id, tenant_id=tenant_id, run_id=run_id,
+            results=results, record=_record, exc=exc,
+        )
+        raise
+
+    # Phase 2.1 — persist this run's value lineage. Best-effort by design:
+    # a lineage failure must never fail a model run, and the module is
+    # landing on a sibling branch, so the import is guarded too.
+    if persist_for_run is not None:
+        try:
+            await persist_for_run(session, deal_id, tenant_id, run_id)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "lineage: persist_for_run failed for deal %s run %s "
+                "(engine results are unaffected)",
+                deal_id,
+                run_id,
+            )
+
+    return results
+
+
+def run_aborted_message(exc: BaseException) -> str:
+    """The ``error`` text on an engine row the chain never reached.
+
+    Names only the exception TYPE: this text is served to the browser on the
+    run-status endpoint, and a driver or ORM error's ``str()`` can carry SQL,
+    a host name or a connection string. The full exception goes to the log
+    (``logger.exception`` in ``run_all_engines``), never to the row.
+    """
+    return (
+        f"run aborted before this engine ({type(exc).__name__}); "
+        "the failure has been logged"
+    )
+
+
+def run_aborted_while_running_message(exc: BaseException) -> str:
+    """The ``error`` text on the ``running`` row the RAISING step left behind
+    (review 2026-11-27, nit 3b): that engine was not "before" the abort — it
+    was the one running when the chain died. Type only, as above."""
+    return (
+        f"run aborted while this engine was running ({type(exc).__name__}); "
+        "the failure has been logged"
+    )
+
+
+async def _abort_remaining_engines(
+    session: AsyncSession,
+    *,
+    deal_id: str,
+    tenant_id: str,
+    run_id: str,
+    results: dict[str, dict[str, Any]],
+    record: Callable[[dict[str, Any]], None],
+    exc: BaseException,
+) -> None:
+    """Land a ``failed`` row for every engine in ``ENGINE_NAMES`` that has
+    none for this run (``engine_error``, "run aborted before this engine
+    (<Type>); the failure has been logged"), and fail the ``running`` row the
+    raising step left behind with its own words ("run aborted while this
+    engine was running (<Type>); the failure has been logged"), so
+    ``get_run_status`` reports a terminal run. Row text names the exception
+    TYPE only (:func:`run_aborted_message`); the message goes to the log.
+
+    Best-effort: a persistence failure on one engine is logged, never raised
+    over the original exception, and the session is rolled back before the
+    next engine is tried — on Postgres one failed INSERT aborts the whole
+    transaction, and without that rollback every later row would fail too.
+
+    Out of scope: ``asyncio.CancelledError`` (worker shutdown, a cancelled
+    request) is a ``BaseException`` that the ``except Exception`` clauses here
+    let through on purpose. The terminal-row guarantee holds for exceptions;
+    a cancelled task is not caught to write rows (never ``except
+    BaseException`` here)."""
+    # On Postgres the failed statement aborted the transaction; nothing can be
+    # written until it is rolled back (see the loader branch above).
+    try:
+        await session.rollback()
+    except Exception:  # noqa: BLE001
+        logger.debug("abort: rollback failed", exc_info=True)
+    message = run_aborted_message(exc)
+    running_message = run_aborted_while_running_message(exc)
+    try:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id, engine_name, status FROM engine_outputs "
+                    "WHERE run_id = :run AND tenant_id = :tenant"
+                ),
+                {"run": run_id, "tenant": str(tenant_id)},
+            )
+        ).mappings().all()
+    except Exception:  # noqa: BLE001
+        logger.exception("abort: could not read run %s rows; recording nothing", run_id)
+        return
+    written = {r["engine_name"]: r for r in rows}
+    for name in ENGINE_NAMES:
+        if name in results:
+            continue
+        row = written.get(name)
+        was_running = row is not None and row["status"] == "running"
+        failure = EngineFailure(
+            engine=name,
+            reason=ReasonCode.ENGINE_ERROR,
+            message=running_message if was_running else message,
+            exception_type=type(exc).__name__,
+        )
+        try:
+            if was_running:
+                await _persist_failed(session, row_id=str(row["id"]), tenant_id=tenant_id, failure=failure)
+                record(_failed_result(failure, runtime_ms=0))
+            elif row is None:
+                record(
+                    await _persist_failure_row(
+                        session, deal_id=deal_id, tenant_id=tenant_id, run_id=run_id, failure=failure,
+                    )
+                )
+        except Exception:  # noqa: BLE001
+            logger.exception("abort: could not fail engine %s on run %s", name, run_id)
+            # Postgres: the failed statement aborted the transaction; roll it
+            # back so the NEXT engine's row can still be written (nit 3a).
+            try:
+                await session.rollback()
+            except Exception:  # noqa: BLE001
+                logger.debug("abort: rollback after a failed row write failed", exc_info=True)
+
+
+async def _run_chain(
+    session: AsyncSession,
+    *,
+    deal_id: str,
+    tenant_id: str,
+    run_id: str,
+    overrides: dict[str, Any] | None,
+    scenario_id: str | None,
+    base_inputs: Any,
+    missing_identity: set[str],
+    accumulated: dict[str, BaseModel],
+    results: dict[str, dict[str, Any]],
+    record: Callable[[dict[str, Any]], None],
+) -> None:
+    """The per-engine loop of :func:`run_all_engines` (split out so an
+    exception from any step is caught in one place)."""
+    _record = record
     for name in ENGINE_NAMES:
         needed = identity_inputs_needed(name) & missing_identity
         if needed:
@@ -10453,22 +10673,6 @@ async def run_all_engines(
             scenario_id=scenario_id,
         )
         _record(result)
-
-    # Phase 2.1 — persist this run's value lineage. Best-effort by design:
-    # a lineage failure must never fail a model run, and the module is
-    # landing on a sibling branch, so the import is guarded too.
-    if persist_for_run is not None:
-        try:
-            await persist_for_run(session, deal_id, tenant_id, run_id)
-        except Exception:  # noqa: BLE001
-            logger.exception(
-                "lineage: persist_for_run failed for deal %s run %s "
-                "(engine results are unaffected)",
-                deal_id,
-                run_id,
-            )
-
-    return results
 
 
 # ─────────────────────── Ephemeral sandbox preview ────────────────────

@@ -30,7 +30,6 @@
           "Submarket": "\u2014"
         }
       },
-      "model_version": "fondok-engine-live",
       "sensitivity_engine": {
         "unavailable_reason": "the sensitivity engine has not run on this deal's canonical run"
       }
@@ -38,7 +37,6 @@
     "model_keys": [
       "deal_name",
       "market",
-      "model_version",
       "sensitivity_engine"
     ]
   },
@@ -85,13 +83,13 @@
       "keys",
       "location",
       "market",
-      "model_version",
       "named_scenarios",
       "op_ratio_provenance",
       "p_and_l_engine_proforma",
       "partnership_engine",
       "pricing_unavailable",
       "returns_engine",
+      "run_id",
       "scenario_outputs",
       "sensitivity_engine",
       "sources",

@@ -80,13 +80,13 @@
  * because keeping the analyst's words does not make their figures current.
  */
 
-import { ON_UNDISPLACED_YEAR_ONE, closedAtEntry } from '@/lib/purchasePrice';
+import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { History, RefreshCw, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
-import { fmtCurrency, fmtPct } from '@/lib/format';
+import { fmtCurrency, fmtPct, withArticle } from '@/lib/format';
 import { stabilizedNoiAfterReserve, STABILIZED_NOI_LABEL } from '@/lib/engines/noi';
 import { EXIT_SCHEDULE_MISSING, EXIT_SCHEDULE_TITLE, headlineReturns } from '@/lib/engines/returns';
 import { ExitScheduleTable } from '@/components/project/ExitScheduleCard';
@@ -130,6 +130,23 @@ interface DealMetrics {
   /** FON-122 — what prints instead of the going-in cap for a closed-at-purchase hotel without one. */
   capNa: string | null;
   capOnRunRate: boolean;
+  /**
+   * Fix 2026-11-28 — which figure `entryNoi` is, read from the engine's
+   * `expense.run_rate_noi_basis` stamp: the basis is claimed for `held_index`
+   * only; an unstamped entry NOI (`earlier_run`) says so and asks for a re-run.
+   */
+  entryBasis: EntryBasis;
+  /**
+   * FON-122 (Sam, 2026-11-26) — the entry NOI the going-in cap is struck on
+   * (`expense.run_rate_noi_at_entry`: Year 1 at T-12 occupancy and ADR, no
+   * displacement, before FF&E reserve); null when the run did not publish it.
+   */
+  entryNoi: number | null;
+  /** The in-place cap (T-12): the basis statement's own NOI before reserve ÷ price; null without both. */
+  inPlaceCap: number | null;
+  t12Ebitda: number | null;
+  /** The dated flag when the T-12 is out of date for a going-in cap (closed-at-purchase rule); null otherwise. */
+  t12OutOfDate: string | null;
   revpar: number | null;
   adr: number | null;
   occupancy: number | null;
@@ -181,8 +198,9 @@ function extractMetrics(
   }
 
   const noi = y1exp ? num(y1exp.noi_institutional) ?? num(y1exp.noi) : null;
-  // FON-122 (Sam, 2026-11-23) — the going-in cap is on Year 1 with no closure
-  // and no displacement whenever the run published that figure.
+  // FON-122 (Sam, 2026-11-23 / 2026-11-26) — the going-in cap is on the entry
+  // NOI (Year 1 at T-12 occupancy and ADR, no closure, no displacement)
+  // whenever the run published that figure; the in-place (T-12) cap sits beside it.
   const atEntry = closedAtEntry(
     g<number>('revenue', 'closed_months'),
     g<number>('expense', 'run_rate_noi_at_entry'),
@@ -190,12 +208,15 @@ function extractMetrics(
     g<string>('expense', 't12_period_end'),
     g<number>('expense', 't12_months_before_close'),
     noi,
+    g<string>('expense', 'run_rate_noi_basis'),
   );
   const capNa = atEntry.na ?? null;
   const capOnRunRate = atEntry.normalized;
   const capRate = atEntry.closed
     ? atEntry.cap ?? null
     : atEntry.cap ?? (noi != null && purchasePrice ? noi / purchasePrice : null);
+  const t12Ebitda = num(g<number>('expense', 't12_ebitda'));
+  const inPlace = inPlaceCap(t12Ebitda, purchasePrice);
 
   // FON-118 — the returns headline through the ONE reader (sentinel-free; the
   // headline is the selected row of the exit schedule). Nothing derived here.
@@ -221,6 +242,11 @@ function extractMetrics(
     capRate,
     capNa,
     capOnRunRate,
+    entryBasis: atEntry.entryBasis,
+    entryNoi: atEntry.entryNoi ?? null,
+    inPlaceCap: inPlace ?? null,
+    t12Ebitda,
+    t12OutOfDate: atEntry.outOfDate ?? null,
     revpar,
     adr: y1rev && y1rev.occupancy !== 0 ? num(y1rev.adr) : null,
     occupancy: y1rev ? num(y1rev.occupancy) : null,
@@ -301,23 +327,42 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
   const hold = m.holdYears ?? 5;
   const basis = m.pricePerKey != null ? `${fmtCurrency(m.pricePerKey, { compact: true })}/key` : null;
 
+  // Sam's QA (2026-11-26): "a 8.3%" — every number-led phrase takes the article
+  // it is read with (`withArticle`: "an 8.3%", "an 11%", "a 7%").
   const thesisBits: string[] = [];
   if (m.purchasePrice != null) {
-    thesisBits.push(`At a ${fmtCurrency(m.purchasePrice, { compact: true })} basis${basis ? ` (${basis})` : ''}`);
+    const amount = fmtCurrency(m.purchasePrice, { compact: true });
+    thesisBits.push(`At ${withArticle(amount)} basis${basis ? ` (${basis})` : ''}`);
   }
+  const holdPhrase = withArticle(`${hold}-year hold`);
   if (irr != null && mult != null) {
     thesisBits.push(
-      `the deal underwrites to a ${fmtPct(irr, 1)} levered IRR and a ${mult.toFixed(2)}x equity multiple over a ${hold}-year hold`,
+      `the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR and ${withArticle(`${mult.toFixed(2)}x`)} equity multiple over ${holdPhrase}`,
     );
   } else if (irr != null) {
-    thesisBits.push(`the deal underwrites to a ${fmtPct(irr, 1)} levered IRR over a ${hold}-year hold`);
+    thesisBits.push(`the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR over ${holdPhrase}`);
   }
-  if (m.capOnRunRate && m.capRate != null) {
-    thesisBits.push(`entering on a ${fmtPct(m.capRate, 1)} going-in cap ${ON_UNDISPLACED_YEAR_ONE}`);
-  } else if (m.noi != null && m.capRate != null) {
-    thesisBits.push(
-      `entering on a ${fmtPct(m.capRate, 1)} going-in cap against ${fmtCurrency(m.noi, { compact: true })} of Year-1 NOI`,
-    );
+  if (m.capRate != null) {
+    // FON-122 — the cap names the entry NOI it is struck on; when that is not
+    // the projected Year 1 (a closure, displacement or ramp was taken out) it
+    // says so and prints both figures, so "8.3% beside $1.65M" reads as intended.
+    const cap = `entering on ${withArticle(fmtPct(m.capRate, 1))} going-in cap`;
+    if (m.capOnRunRate && m.entryNoi != null) {
+      thesisBits.push(
+        `${cap} against ${fmtCurrency(m.entryNoi, { compact: true })} of entry NOI (${ENTRY_NOI_BASIS})${
+          m.noi != null ? `, not the ${fmtCurrency(m.noi, { compact: true })} projected Year-1 NOI` : ''
+        }`,
+      );
+    } else if (m.entryBasis === 'earlier_run' && m.entryNoi != null) {
+      // Fix 2026-11-28 — an entry NOI the run published WITHOUT the engine's
+      // basis stamp: the thesis says what it is and never the basis.
+      thesisBits.push(`${cap} against ${fmtCurrency(m.entryNoi, { compact: true })} of entry NOI (${ENTRY_NOI_EARLIER_RUN_NOTE})`);
+    } else if (m.entryNoi != null || m.noi != null) {
+      // `!= null`, not truthiness: an entry NOI of exactly $0 still prints "$0".
+      thesisBits.push(`${cap} against ${fmtCurrency((m.entryNoi ?? m.noi) as number, { compact: true })} of Year-1 NOI`);
+    } else {
+      thesisBits.push(cap);
+    }
   }
   let thesis = thesisBits.length ? `${thesisBits.join(', ')}. ` : '';
   thesis +=
@@ -330,7 +375,7 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
   const highlights: string[] = [];
   if (irr != null) {
     highlights.push(
-      `Levered IRR of ${fmtPct(irr, 1)} ${irr >= IRR_STRONG ? 'clears' : irr >= IRR_FLOOR ? 'approaches' : 'sits below'} a ${Math.round(IRR_STRONG * 100)}% target over a ${hold}-year hold.`,
+      `Levered IRR of ${fmtPct(irr, 1)} ${irr >= IRR_STRONG ? 'clears' : irr >= IRR_FLOOR ? 'approaches' : 'sits below'} ${withArticle(`${Math.round(IRR_STRONG * 100)}%`)} target over ${withArticle(`${hold}-year hold`)}.`,
     );
   }
   if (mult != null) highlights.push(`Equity multiple of ${mult.toFixed(2)}x returns ${mult.toFixed(2)}× invested capital across the hold.`);
@@ -365,7 +410,7 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
     risks.push(`In-place occupancy of ${fmtPct(m.occupancy, 0)} leaves limited occupancy upside; RevPAR growth must come from ADR.`);
   }
   if (m.revenueCagr != null && m.revenueCagr > 0) {
-    risks.push(`Pro forma assumes a ${fmtPct(m.revenueCagr, 1)} revenue CAGR — a softer demand environment compresses returns.`);
+    risks.push(`Pro forma assumes ${withArticle(fmtPct(m.revenueCagr, 1))} revenue CAGR — a softer demand environment compresses returns.`);
   }
   if (m.debtYield != null && m.debtYield < 0.1) risks.push(`Debt yield of ${fmtPct(m.debtYield, 1)} is thin — refinance risk if rates stay elevated at exit.`);
   if (risks.length < 3) risks.push('Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.');
@@ -380,6 +425,33 @@ const perKeyK = (v: number | null): string => (v == null ? '—' : `$${Math.roun
 const whole$ = (v: number | null): string => (v == null ? '—' : `$${Math.round(v)}`);
 const xMult = (v: number | null): string => (v == null ? '—' : `${v.toFixed(2)}x`);
 const pctOr = (v: number | null, d = 1): string => (v == null ? '—' : fmtPct(v, d));
+
+/**
+ * The lines under the Going-In Cap tile (review 2026-11-27). A REFUSED cap
+ * (closed hotel: stale T-12 / not yet open) is checked first and points at
+ * yield on cost — `closedAtEntry` keeps `entryNoi` when the T-12 is out of
+ * date, and the tile used to print "n/a, T-12 ends …" over "Entry NOI $X ·
+ * <basis>" (a refused cap shows no basis). Then the entry NOI and its basis
+ * when the run published that NOI (`!= null`: an entry NOI of $0 is still
+ * one); a cap on the projected Year 1 says so.
+ */
+function entryCapSub(m: DealMetrics): string[] {
+  // Rule (d), 2026-11-28: the figure prints whenever it exists, refused cap or not; yield on cost alone only without one.
+  if (m.capNa != null) return m.entryNoi != null ? [`Entry NOI ${mm(m.entryNoi)}`, 'See Yield on Cost on Returns'] : ['See Yield on Cost on Returns'];
+  // Fix 2026-11-28 — the basis is said of a STAMPED entry NOI only; an earlier run's names itself.
+  if (m.entryNoi != null) return [`Entry NOI ${mm(m.entryNoi)}`, m.entryBasis === 'held_index' ? ENTRY_NOI_BASIS : ENTRY_NOI_EARLIER_RUN_NOTE];
+  if (m.capRate != null) return [ENTRY_CAP_PROJECTED_SUB];
+  return [];
+}
+
+/** The Capitalization row's value for the same cap: the refusal alone ("n/a, …"), "8.32% · Entry NOI $3.03M", or the cap alone when the run published no entry NOI. */
+function entryCapRow(m: DealMetrics): string {
+  if (m.capNa != null) return m.capNa;
+  const cap = pctOr(m.capRate, 2);
+  if (m.entryNoi != null) return `${cap} · Entry NOI ${mm(m.entryNoi)}`;
+  if (m.capRate != null) return `${cap} · projected Year 1 NOI`;
+  return cap;
+}
 
 // ─────────────────────────── memo point model ─────────────────────────────
 interface MemoPoint {
@@ -1299,6 +1371,8 @@ export default function ICMemoTab({ project }: { project: Project }) {
      *  figure ("kpi:returns.levered_irr"). Phase 2.4. */
     engine: string;
     path: string;
+    /** FON-122 — the figure(s) behind a derived tile, printed under the value (the entry NOI behind the cap, the T-12 NOI behind the in-place cap). */
+    sub?: string[];
   }
   const overriddenPP = (deal?.field_overrides ?? {})['purchase_price'] != null;
   const snapshot: Snap[] = [
@@ -1309,7 +1383,26 @@ export default function ICMemoTab({ project }: { project: Project }) {
     // FF&E reserve, the canonical bare-"NOI" basis), so the provenance popover
     // must point at THAT field, not the after-reserve `noi` it used to explain.
     { label: 'NOI (Y1)', value: mm(metrics.noi), state: provState('expense', 'years.0.noi_institutional', 'calculated'), src: 'P&L / Future P&L', engine: 'expense', path: 'years.0.noi_institutional' },
-    { label: metrics.capOnRunRate ? `Going-In Cap Rate ${ON_UNDISPLACED_YEAR_ONE}` : 'Going-In Cap Rate', value: metrics.capNa ?? pctOr(metrics.capRate, 2), state: provState('capital', 'entry_cap_rate', 'calculated'), src: 'CAPEX', engine: 'capital', path: 'entry_cap_rate' },
+    // FON-122 (Sam, 2026-11-26) — the cap shows the entry NOI it is struck on and
+    // its basis, so an 8.3% cap beside a lower NOI (Y1) reads as intended.
+    // Review 2026-11-27 — the basis is attached only when the run published
+    // that entry NOI; a cap that fell back to the projected Year 1 ÷ price says
+    // so (and asks for a re-run) rather than printing "Entry NOI —" under a
+    // basis it was not struck on. A refused cap (n/a) points at yield on cost.
+    {
+      label: 'Going-In Cap Rate', value: metrics.capNa ?? pctOr(metrics.capRate, 2),
+      state: provState('capital', 'entry_cap_rate', 'calculated'), src: 'CAPEX', engine: 'capital', path: 'entry_cap_rate',
+      sub: entryCapSub(metrics),
+    },
+    // FON-122 — the in-place (T-12) cap beside it: the T-12's own NOI before
+    // reserve ÷ price; "—" when the statement states none. The dated flag rides
+    // along when the T-12 is out of date for a going-in cap.
+    {
+      label: IN_PLACE_CAP_LABEL, value: pctOr(metrics.inPlaceCap, 2),
+      state: metrics.inPlaceCap != null ? provState('expense', 't12_ebitda', 'calculated') : 'awaiting_data',
+      src: 'P&L / Historical P&L', engine: 'expense', path: 't12_ebitda',
+      sub: [`T-12 NOI ${mm(metrics.t12Ebitda)}`, metrics.t12OutOfDate ?? IN_PLACE_CAP_SUB],
+    },
     { label: 'Levered IRR', value: pctOr(metrics.leveredIrr), state: provState('returns', 'levered_irr', 'calculated'), src: 'Returns', engine: 'returns', path: 'levered_irr' },
     { label: 'Equity Multiple', value: xMult(metrics.equityMultiple), state: provState('returns', 'equity_multiple', 'calculated'), src: 'Returns', engine: 'returns', path: 'equity_multiple' },
     { label: 'DSCR (Y1)', value: xMult(metrics.dscr), state: provState('debt', 'year_one_dscr', 'calculated'), src: 'Financing', engine: 'debt', path: 'year_one_dscr' },
@@ -1333,6 +1426,10 @@ export default function ICMemoTab({ project }: { project: Project }) {
       title: 'Capitalization', link: 'View CAPEX →', tab: 'investment', sub: 'sources-and-uses',
       rows: [
         ['Purchase Price', mm(metrics.purchasePrice)],
+        // FON-122 — the two caps, each with the NOI it is struck on; "—" when unsourced.
+        // Review 2026-11-27 — no "Entry NOI —" beside a cap on the projected Year 1.
+        ['Going-In Cap Rate', entryCapRow(metrics)],
+        [IN_PLACE_CAP_LABEL, `${pctOr(metrics.inPlaceCap, 2)} · T-12 NOI ${mm(metrics.t12Ebitda)}`],
         ['Renovation / CapEx', mm(metrics.renovation)],
         ['Total Project Cost', mm(metrics.totalCost)],
         ['Initial Equity', mm(metrics.equity)],
@@ -1523,7 +1620,7 @@ export default function ICMemoTab({ project }: { project: Project }) {
           {sections.deal && (
             <div style={{ ...card(), borderTop: 'none', borderRadius: '0 0 10px 10px', padding: '14px 24px 16px', marginBottom: 16 }}>
               <HeaderRow title="Deal snapshot" note="Base Case · Latest model run" />
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(9, 1fr)', gap: 0 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${snapshot.length}, 1fr)`, gap: 0 }}>
                 {snapshot.map((m, i) => (
                   <SnapshotTile key={m.label} m={m} first={i === 0} dealId={dealId} />
                 ))}
@@ -1828,14 +1925,16 @@ export default function ICMemoTab({ project }: { project: Project }) {
                 {canExport ? 'Base Case · Latest model run' : 'Awaiting model run'}
               </span>
             </div>
-            <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: 14, alignItems: 'start' }}>
-              {/* The Excel model is the deliverable today. The IC Memo PDF and
-                  Deal Presentation PPTX exports are not shipped, so no card
-                  pretends they are — the plain line beside the Excel card says
-                  what exists. The worker endpoints and `api.exports.download`
-                  stay wired; add a card here when a deliverable is live. */}
+            <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }}>
+              {/* Sam, 2026-11-27 — the IC Memo PDF and Deal Presentation PPTX
+                  are self-serve: the worker endpoints (`/export/memo.pdf`,
+                  `/export/presentation.pptx`) render from the latest model run
+                  and carry the deal's Readiness in the footer (FON-80), so a
+                  reader always sees how far the model is. */}
               {([
                 { title: 'Excel Model', ext: '.xlsx', body: 'Complete underwriting model with assumptions, calculations and source references.', path: 'excel', live: true },
+                { title: 'IC Memo', ext: '.pdf', body: 'Committee memo from the latest model run. The footer carries the deal\'s Readiness and extraction score.', path: 'memo.pdf', live: true },
+                { title: 'Deal Presentation', ext: '.pptx', body: 'Committee deck from the latest model run, same figures and footer as the memo.', path: 'presentation.pptx', live: true },
               ] as { title: string; ext: string; body: string; path: 'excel' | 'memo.pdf' | 'presentation.pptx'; live: boolean }[]).map(({ title, ext, body, path, live }) => {
                 const busy = exportBusy === path;
                 return (
@@ -1868,14 +1967,6 @@ export default function ICMemoTab({ project }: { project: Project }) {
                 </div>
                 );
               })}
-              <p
-                data-testid="memo-export-note"
-                style={{ fontSize: 12, color: palette.textSecondary, lineHeight: 1.6, margin: 0, padding: '14px 15px' }}
-              >
-                PDF and presentation exports are produced from the Excel model today — download the Excel
-                model and build the committee pack from it. Ask your Fondok contact for a prepared PDF memo
-                or deck.
-              </p>
             </div>
           </div>
 
@@ -1982,7 +2073,7 @@ function SnapshotTile({
   first,
   dealId,
 }: {
-  m: { label: string; value: string; state: ValueState; src: string; engine: string; path: string };
+  m: { label: string; value: string; state: ValueState; src: string; engine: string; path: string; sub?: string[] };
   first: boolean;
   dealId: string;
 }) {
@@ -2021,6 +2112,13 @@ function SnapshotTile({
         <ProvenanceDot state={m.state} size={7} />
         {m.value}
       </span>
+      {m.sub?.map((line) => (
+        // FON-122 — the figure behind a derived tile (the entry NOI behind the
+        // cap; the T-12 NOI behind the in-place cap) and its basis, in plain sight.
+        <span key={line} style={{ fontSize: 9.5, color: palette.textMuted, lineHeight: 1.3 }}>
+          {line}
+        </span>
+      ))}
       {hover && (
         <span style={{ position: 'absolute', top: '100%', left: first ? 0 : 14, marginTop: 1, fontSize: 9, fontWeight: 600, letterSpacing: '.02em', color: LINK, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
           Trace to source →

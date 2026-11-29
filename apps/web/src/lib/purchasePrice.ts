@@ -133,22 +133,114 @@ export type EntryCapRate =
  *  - otherwise (it completed without a Year-1 NOI) → `engine_skipped`.
  */
 /**
- * FON-122 (Sam, 2026-11-23): every deal's going-in cap is struck on Year 1 NOI
- * before the FF&E reserve with NO closure and NO displacement — the expense
- * engine's `run_rate_noi_at_entry` (the name is kept for payload compatibility;
- * a deal with neither reads its own Year 1 there) — never on a closed or
- * displaced Year 1. Beside it the in-place cap: the T-12's own NOI before
- * reserve ÷ price, "—" when the basis statement states none. A closed hotel
- * keeps its refusals: a T-12 that ends more than twelve months before the close
- * is out of date ("n/a" with the dated flag), and with no entry NOI at all it
- * has no entry cap; yield on cost is the measure.
+ * FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's going-in cap is struck on
+ * Year 1 at the T-12's own occupancy and ADR (the penetration held at today's
+ * index — no ramp toward the stabilized target), NO closure, NO displacement,
+ * NOI before the FF&E reserve on Year 1's cost structure — the expense engine's
+ * `run_rate_noi_at_entry` (the name is kept for payload compatibility; a deal
+ * none of the three moves reads its own Year 1 there) — never on a closed,
+ * displaced or ramped Year 1. Sam's QA: the earlier "undisplaced" Year 1 still
+ * carried the ramp (ADR $263 against a T-12 of $233). Beside it the in-place
+ * cap: the T-12's own NOI before reserve ÷ price, "—" when the basis statement
+ * states none. A closed hotel keeps its refusals: a T-12 that ends more than
+ * twelve months before the close is out of date ("n/a" with the dated flag),
+ * and with no entry NOI at all it has no entry cap; yield on cost is the measure.
  */
 export const NOT_YET_OPEN = 'n/a, not yet open';
-/** The entry NOI's basis, in plain sight under the rows that carry it. */
-export const ENTRY_NOI_BASIS = 'Year 1 NOI before FF&E reserve, no closure, no displacement';
-export const ENTRY_CAP_SUB = `${ENTRY_NOI_BASIS} ÷ price`;
-/** Said beside a cap whose entry NOI is NOT the projected Year 1 (a closure or displacement was taken out). */
-export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 NOI without the closure or displacement';
+/**
+ * The entry NOI's basis, in plain sight under every row and tile that carries
+ * the entry cap — ONE string on this side (the worker's `labels.ENTRY_NOI_BASIS`
+ * is the same words).
+ */
+export const ENTRY_NOI_BASIS = 'Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve';
+/**
+ * Under the Entry Cap row: the formula in brief. The basis sentence itself
+ * sits ONCE, on the Entry NOI row above it (review 2026-11-27: the two
+ * adjacent rows used to print the same 70-character sentence).
+ */
+export const ENTRY_CAP_SUB = 'Entry NOI ÷ price';
+/**
+ * Review 2026-11-27 — what the entry-cap tile / row says instead when the run
+ * published no entry NOI and the cap fell back to the projected Year 1 ÷ price
+ * (an open hotel's pre-FON-122 run): the basis above is NOT claimed for it.
+ * The worker's `labels.ENTRY_CAP_PROJECTED_SUB` is the same words.
+ */
+export const ENTRY_CAP_PROJECTED_SUB = 'Projected Year 1 NOI ÷ price · re-run the model for the entry basis';
+/**
+ * Review 2026-11-27 (nit 4) — what the pair is CALLED on that fallback. The
+ * exports label it "Entry NOI (Year 1, undisplaced)" / "Entry Cap (Year 1,
+ * undisplaced)"; said about the bare projected Year 1 that is a false claim,
+ * so every surface names the figure instead. The worker's
+ * `labels.ENTRY_NOI_PROJECTED_LABEL` / `ENTRY_CAP_PROJECTED_LABEL` are the same words.
+ */
+export const ENTRY_NOI_PROJECTED_LABEL = 'Entry NOI (projected Year 1)';
+export const ENTRY_CAP_PROJECTED_LABEL = 'Entry Cap (projected Year 1)';
+/** Beside the Entry NOI figure itself on that fallback (the worker's `labels.ENTRY_NOI_PROJECTED_NOTE`). */
+export const ENTRY_NOI_PROJECTED_NOTE = 'Projected Year 1 NOI · re-run the model for the entry basis';
+/**
+ * Fix 2026-11-28 (live walk on deal b67bfdee) — the engine STAMPS the rule the
+ * entry NOI was struck under (`expense.run_rate_noi_basis`), and this is the ONE
+ * value that earns the basis string above. A run from before the stamp carries
+ * `run_rate_noi_at_entry` without it — between 2026-11-24 and 2026-11-28 that
+ * field held an undisplaced-but-RAMPED Year 1 — so the field's presence proves
+ * nothing about the basis. The worker's `fondok_schemas.entry_basis.ENTRY_NOI_BASIS_STAMP`
+ * (a leaf module; re-exported by the worker's export labels) is the same word.
+ */
+export const ENTRY_NOI_BASIS_STAMP = 'year1_t12_index';
+/**
+ * What every surface says instead for an UNSTAMPED entry NOI (an earlier run's):
+ * what the figure is and the re-run ask — never the basis. The worker's
+ * `labels.ENTRY_NOI_EARLIER_RUN_NOTE` / `ENTRY_CAP_EARLIER_RUN_SUB` /
+ * `ENTRY_NOI_EARLIER_RUN_LABEL` / `ENTRY_CAP_EARLIER_RUN_LABEL` are the same words.
+ */
+export const ENTRY_NOI_EARLIER_RUN_NOTE = 'Entry NOI from a model run before the entry basis · re-run the model';
+export const ENTRY_CAP_EARLIER_RUN_SUB = 'Entry NOI ÷ price · from a model run before the entry basis · re-run the model';
+export const ENTRY_NOI_EARLIER_RUN_LABEL = 'Entry NOI (earlier run)';
+export const ENTRY_CAP_EARLIER_RUN_LABEL = 'Entry Cap (earlier run)';
+/** Beside a going-in cap struck on an earlier run's entry NOI — where `ON_UNDISPLACED_YEAR_ONE` would otherwise go. */
+export const ON_EARLIER_RUN = 'from a model run before the entry basis · re-run the model';
+/**
+ * Which figure the entry NOI on screen is:
+ *  - `held_index` — the engine's entry NOI, stamped (`run_rate_noi_basis === ENTRY_NOI_BASIS_STAMP`): the basis may be claimed;
+ *  - `earlier_run` — an entry NOI the run published WITHOUT the stamp: an earlier run's, the basis is never claimed;
+ *  - `projected` — an open hotel's run that published no entry NOI: the projected Year 1 stands in;
+ *  - `closed` — a closed-at-purchase hotel with no entry NOI: the cap is refused, nothing to claim.
+ */
+export type EntryBasis = 'held_index' | 'earlier_run' | 'projected' | 'closed';
+
+/*
+ * THE RULE for the entry NOI and the entry cap, on every surface (2026-11-28) —
+ * the mirror of the worker's `labels.ENTRY_BASIS_RULE`, word for word in effect:
+ *
+ * (a) The FIGURE's label and note describe the figure and come from its basis
+ *     (`entryBasis`) whenever the entry NOI is present: `held_index` → "Entry NOI
+ *     (Year 1, undisplaced)" + ENTRY_NOI_BASIS; `earlier_run` → "Entry NOI (earlier
+ *     run)" + ENTRY_NOI_EARLIER_RUN_NOTE; `projected` → the projected label + note.
+ *     A refused cap does NOT change the figure's label or note. With NO figure the
+ *     labels are the bare ENTRY_NOI_BARE_LABEL / ENTRY_CAP_BARE_LABEL and the
+ *     figure's note is null (`entryNoiNote`).
+ * (b) The CAP's sub describes the cap: the refusal reason first (not yet open /
+ *     T-12 out of date / no purchase price — `entryCapRefusalDefinition`), else the
+ *     fallback sub for `earlier_run` / `projected` (`entryCapFallbackSub`), else the
+ *     formula / basis sub (`entryCapSub` does all three). The cap's LABEL follows the
+ *     figure's basis.
+ * (c) "Not yet open" is said ONLY when there is no entry NOI; a present entry NOI
+ *     with no / zero purchase price is `noPrice` ("No purchase price to strike a cap
+ *     on"). A T-12 more than twelve months before a closed hotel's close outranks both.
+ * (d) The IC memo tile prints "Entry NOI $X" whenever the figure exists, even when
+ *     the cap is refused; "See Yield on Cost" alone only when there is no figure.
+ */
+/** The labels when the run carries NO entry NOI at all (the worker's `ENTRY_NOI_BARE_LABEL` / `ENTRY_CAP_BARE_LABEL`). */
+export const ENTRY_NOI_BARE_LABEL = 'Entry NOI';
+export const ENTRY_CAP_BARE_LABEL = 'Entry Cap';
+/** Why the cap was refused — the cap's sub on every surface (the worker's `labels` strings, same words). */
+export const ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = 'The T-12 is out of date for a going-in cap';
+export const ENTRY_CAP_NOT_YET_OPEN_DEFINITION = 'Closed at purchase: no entry NOI to quote a cap on';
+export const ENTRY_CAP_NO_PRICE_DEFINITION = 'No purchase price to strike a cap on';
+/** The cap cell for a closed hotel's no-price refusal (the worker's `ENTRY_CAP_NO_PRICE_NA`). */
+export const NO_PRICE_NA = 'n/a, no purchase price';
+/** Said beside a cap whose entry NOI is NOT the projected Year 1 (a closure, a displacement or the ramp was taken out). */
+export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 at T-12 occupancy and ADR, without the closure, displacement or ramp';
 /** @deprecated the "closing for renovation" wording is retired; the old name maps to the new text. */
 export const ON_RUN_RATE_CLOSING = ON_UNDISPLACED_YEAR_ONE;
 export const IN_PLACE_CAP_LABEL = 'In-place cap (T-12)';
@@ -189,26 +281,35 @@ export function t12OutOfDate(
 export interface ClosedAtEntry {
   /** The hotel is closed at purchase. */
   closed: boolean;
-  /** Year 1 NOI before FF&E reserve with no closure and no displacement — the entry NOI the cap is struck on. */
+  /** Year 1 at T-12 occupancy and ADR, no closure, no displacement, before FF&E reserve — the entry NOI the cap is struck on. */
   entryNoi: number | undefined;
   /** Entry NOI ÷ price, when the T-12 is current. */
   cap: number | undefined;
   /** The dated flag when the T-12 ends more than twelve months before the close. */
   outOfDate: string | undefined;
-  /** Closed with no entry NOI (or no price) to quote a cap on. */
+  /** Closed with no entry NOI to quote a cap on (rule c: said only without a figure). */
   notYetOpen: boolean;
+  /** An entry NOI with no / zero purchase price to strike it on (rule c). */
+  noPrice: boolean;
   /** What prints instead of the cap, when it does not read; undefined when it does. */
   na: string | undefined;
-  /** The entry NOI is not the projected Year 1: a closure or a displacement was taken out of it. */
+  /** The entry NOI is not the projected Year 1: a closure, a displacement or the penetration ramp was taken out of it — said ONLY of a stamped (`held_index`) entry NOI. */
   normalized: boolean;
+  /** Which figure `entryNoi` is (fix 2026-11-28): read from the engine's stamp, never from the figure being present. */
+  entryBasis: EntryBasis;
 }
 
 /**
- * The entry basis (FON-122). `runRateNoi` is the engine's undisplaced, unclosed
- * Year 1 NOI and is preferred whenever present; a run before this rule
+ * The entry basis (FON-122). `runRateNoi` is the engine's entry NOI — Year 1 at
+ * the T-12's own occupancy and ADR, unclosed, undisplaced — and is preferred
+ * whenever present; a run before this rule
  * published it only for a closed hotel, so an open hotel without it falls back
  * to its own Year 1 on the caller's side (`entryNoi` undefined here). `year1Noi`
  * (the projected Year 1) only says whether the entry NOI was normalized.
+ * `runRateBasis` is the engine's `run_rate_noi_basis` stamp (fix 2026-11-28):
+ * only `ENTRY_NOI_BASIS_STAMP` makes the entry NOI `held_index`; an entry NOI
+ * without it is an earlier run's, and nothing about its basis is claimed —
+ * not the basis string, not "normalized".
  */
 export function closedAtEntry(
   closedMonths: number | null | undefined,
@@ -217,16 +318,75 @@ export function closedAtEntry(
   t12PeriodEnd?: string | null,
   t12MonthsBeforeClose?: number | null,
   year1Noi?: number | null,
+  runRateBasis?: string | null,
 ): ClosedAtEntry {
   const closed = (closedMonths ?? 0) > 0;
   const entryNoi = typeof runRateNoi === 'number' && Number.isFinite(runRateNoi) ? runRateNoi : undefined;
   const outOfDate = closed ? t12OutOfDate(t12PeriodEnd, t12MonthsBeforeClose) : undefined;
-  const cap = outOfDate === undefined && entryNoi !== undefined && price != null && price > 0 ? entryNoi / price : undefined;
-  const notYetOpen = closed && outOfDate === undefined && cap === undefined;
-  const na = outOfDate !== undefined ? `n/a, ${outOfDate}` : notYetOpen ? NOT_YET_OPEN : undefined;
-  const normalized = entryNoi !== undefined
+  const hasPrice = price != null && Number.isFinite(price) && price > 0;
+  const cap = outOfDate === undefined && entryNoi !== undefined && hasPrice ? entryNoi / price : undefined;
+  // Rule (c): "not yet open" only without a figure; a figure with no price is its own refusal.
+  const notYetOpen = closed && outOfDate === undefined && entryNoi === undefined;
+  const noPrice = outOfDate === undefined && entryNoi !== undefined && !hasPrice;
+  const na = outOfDate !== undefined ? `n/a, ${outOfDate}` : notYetOpen ? NOT_YET_OPEN : closed && noPrice ? NO_PRICE_NA : undefined;
+  const entryBasis: EntryBasis = entryNoi !== undefined
+    ? (runRateBasis === ENTRY_NOI_BASIS_STAMP ? 'held_index' : 'earlier_run')
+    : closed ? 'closed' : 'projected';
+  const normalized = entryNoi !== undefined && entryBasis === 'held_index'
     && (closed || (typeof year1Noi === 'number' && Number.isFinite(year1Noi) && Math.abs(entryNoi - year1Noi) > 0.5));
-  return { closed, entryNoi, cap, outOfDate, notYetOpen, na, normalized };
+  return { closed, entryNoi, cap, outOfDate, notYetOpen, noPrice, na, normalized, entryBasis };
+}
+
+/**
+ * The sentence beside the Entry NOI figure: the basis string for a stamped
+ * entry NOI, else what the figure is and the re-run ask; null for a closed
+ * hotel with no entry NOI (the row prints "n/a, not yet open" instead).
+ */
+export function entryNoiNote(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string | null {
+  switch (atEntry.entryBasis) {
+    case 'held_index': return ENTRY_NOI_BASIS;
+    case 'earlier_run': return ENTRY_NOI_EARLIER_RUN_NOTE;
+    case 'projected': return ENTRY_NOI_PROJECTED_NOTE;
+    default: return null;
+  }
+}
+
+/**
+ * Rule (b), first clause: why the cap was refused, as its sub prints it; null
+ * when nothing refused it.
+ */
+export function entryCapRefusalDefinition(atEntry: Pick<ClosedAtEntry, 'outOfDate' | 'notYetOpen' | 'noPrice'>): string | null {
+  if (atEntry.outOfDate !== undefined) return ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION;
+  if (atEntry.notYetOpen) return ENTRY_CAP_NOT_YET_OPEN_DEFINITION;
+  if (atEntry.noPrice) return ENTRY_CAP_NO_PRICE_DEFINITION;
+  return null;
+}
+
+/**
+ * Rule (b), second clause: the cap's sub when it is on the bare projected Year 1
+ * or an earlier run's unstamped entry NOI; null otherwise.
+ */
+export function entryCapFallbackSub(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string | null {
+  switch (atEntry.entryBasis) {
+    case 'earlier_run': return ENTRY_CAP_EARLIER_RUN_SUB;
+    case 'projected': return ENTRY_CAP_PROJECTED_SUB;
+    default: return null;
+  }
+}
+
+/** Rule (b) in one call: the refusal, else the fallback, else null (the caller's own formula / basis sub). */
+export function entryCapSub(atEntry: Pick<ClosedAtEntry, 'entryBasis' | 'outOfDate' | 'notYetOpen' | 'noPrice'>): string | null {
+  return entryCapRefusalDefinition(atEntry) ?? entryCapFallbackSub(atEntry);
+}
+
+/** Rule (a): what the Entry Cap popover calls its Entry NOI input — the figure's own label; bare without a figure. */
+export function entryNoiInputLabel(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string {
+  switch (atEntry.entryBasis) {
+    case 'earlier_run': return ENTRY_NOI_EARLIER_RUN_LABEL;
+    case 'projected': return ENTRY_NOI_PROJECTED_LABEL;
+    case 'held_index': return 'Entry NOI';
+    default: return ENTRY_NOI_BARE_LABEL;
+  }
 }
 
 export function entryCapRate(

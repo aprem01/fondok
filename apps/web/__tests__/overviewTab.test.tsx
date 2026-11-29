@@ -210,7 +210,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
     key && mockReasons[key] ? { source: '', value: null, reason: mockReasons[key] } : null,
 }));
 
-import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, closedAtEntry, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
+import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
 import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
@@ -426,6 +426,165 @@ describe('OverviewTab — "Where this came from" popover', () => {
     expect(screen.getByText('Entry NOI ÷ Purchase Price')).toBeInTheDocument();
     // Its Purchase Price input is named as an input, not "Calculated".
     expect(screen.getByText('Input · Overview / CAPEX ↗')).toBeInTheDocument();
+  });
+
+  it('review 2026-11-27 — the Entry Cap popover states the basis once (or, on a projected fallback, says so); the brief sub sits under the label', () => {
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    const withEntryNoi = (runRate: number) => ({
+      ...OUTPUTS,
+      engines: {
+        ...base.engines,
+        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: runRate, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP } },
+      },
+    } as unknown as EngineOutputsResponse);
+    const openEntryCap = () => {
+      const entry = screen.getByTestId('overview-section-entry-valuation');
+      fireEvent.click(within(entry).getByText('Entry Cap Rate'));
+      return screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    };
+    const count = (hay: string, needle: string) => hay.split(needle).length - 1;
+
+    // The label-sub is the brief formula, not the 70-character basis sentence.
+    expect(ENTRY_CAP_SUB).toBe('Entry NOI ÷ price');
+    expect(ENTRY_CAP_SUB).not.toBe(ENTRY_NOI_BASIS);
+
+    // (a) the engine's entry NOI equals Year 1: the basis, once; the formula is the bare one.
+    outputsRef.value = withEntryNoi(3_100_000);
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    let dialog = openEntryCap();
+    expect(count(dialog, ENTRY_NOI_BASIS)).toBe(1);
+    expect(count(dialog, 'Entry NOI ÷ Purchase Price')).toBe(1);
+    expect(dialog).not.toContain(`Entry NOI (${ENTRY_NOI_BASIS}) ÷ Purchase Price`);
+    expect(dialog).not.toContain(ENTRY_CAP_PROJECTED_SUB);
+    cleanup();
+
+    // (b) normalized (Year 1 displaced): one statement about what was taken out — the basis sentence stays on the Entry NOI row.
+    outputsRef.value = withEntryNoi(3_400_000);
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    dialog = openEntryCap();
+    expect(dialog).toContain(`Struck ${ON_UNDISPLACED_YEAR_ONE}.`);
+    expect(count(dialog, ENTRY_NOI_BASIS)).toBe(0);
+    expect(count(dialog, ON_UNDISPLACED_YEAR_ONE)).toBe(1);
+    cleanup();
+
+    // (c) a run that published no entry NOI (pre-FON-122): the cap is on the projected Year 1 and says so.
+    outputsRef.value = OUTPUTS;
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    expect(rowValue('Entry Cap Rate')).toBe('9.12%'); // 3.1M ÷ 34M, the projected Year 1
+    dialog = openEntryCap();
+    expect(dialog).toContain(ENTRY_CAP_PROJECTED_SUB);
+    expect(count(dialog, ENTRY_NOI_BASIS)).toBe(0);
+    // Review round 2 (nit 4): the label-sub under the row says the same — not the bare formula.
+    expect(screen.getAllByText(ENTRY_CAP_PROJECTED_SUB).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ENTRY_CAP_SUB)).toBeNull();
+  });
+
+  it('fix 2026-11-28 — an entry NOI WITHOUT the engine stamp is an earlier run: every line says so and none claims the basis; with the stamp the basis is back', () => {
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    const withExpense = (patch: Record<string, unknown>) => ({
+      ...OUTPUTS,
+      engines: { ...base.engines, expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, ...patch } } },
+    } as unknown as EngineOutputsResponse);
+    // The live scenario (deal b67bfdee, last run 2026-11-24): the run published an entry NOI
+    // above the displaced Year 1 — and no `run_rate_noi_basis`, because it predates the stamp.
+    outputsRef.value = withExpense({ run_rate_noi_at_entry: 3_400_000, t12_ebitda: 2_720_000 });
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000'); // the figure itself is untouched
+    expect(rowValue('Entry Cap Rate')).toBe('10.00%');
+    // The label-sub under the cap row is the earlier-run sentence, not the brief formula, not the projected one.
+    expect(screen.getAllByText(ENTRY_CAP_EARLIER_RUN_SUB).length).toBeGreaterThan(0);
+    expect(ENTRY_CAP_EARLIER_RUN_SUB).toBe('Entry NOI ÷ price · from a model run before the entry basis · re-run the model');
+    expect(screen.queryByText(ENTRY_CAP_SUB)).toBeNull();
+    expect(screen.queryByText(ENTRY_CAP_PROJECTED_SUB)).toBeNull();
+    // Nothing on the page claims the basis or says "without the closure, displacement or ramp".
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
+    // The KPI tiles' going-in sentence says what the cap is on.
+    expect(screen.getAllByText(ON_EARLIER_RUN, { exact: false }).length).toBeGreaterThan(0);
+    // The Entry Cap popover: the earlier-run sentence; the input named as the earlier run's figure.
+    const entry = screen.getByTestId('overview-section-entry-valuation');
+    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
+    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_CAP_EARLIER_RUN_SUB);
+    expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
+    expect(ENTRY_NOI_EARLIER_RUN_LABEL).toBe('Entry NOI (earlier run)');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    expect(dialog).not.toContain(ON_UNDISPLACED_YEAR_ONE);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    cleanup();
+
+    // The Entry NOI row's own popover: the earlier-run note, never the basis.
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
+    expect(ENTRY_NOI_EARLIER_RUN_NOTE).toBe('Entry NOI from a model run before the entry basis · re-run the model');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    cleanup();
+
+    // The same figure WITH the engine's stamp: the basis, "Struck on …", and nothing says earlier run.
+    outputsRef.value = withExpense({ run_rate_noi_at_entry: 3_400_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP, t12_ebitda: 2_720_000 });
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    expect(rowValue('Entry Cap Rate')).toBe('10.00%');
+    expect(screen.getByText(ENTRY_CAP_SUB)).toBeInTheDocument();
+    expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB)).toHaveLength(0);
+    expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
+    expect(screen.queryAllByText(ON_EARLIER_RUN, { exact: false })).toHaveLength(0);
+    expect(screen.getAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false }).length).toBeGreaterThan(0);
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_BASIS);
+    expect(dialog).not.toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
+    outputsRef.value = OUTPUTS;
+  });
+
+  it('review 2026-11-27 round 2 (nit 4) — a projected fallback is labelled projected on every line: label-sub, the cap input, the Entry NOI popover', () => {
+    // The default fixture publishes no `run_rate_noi_at_entry`: an open hotel's pre-FON-122 run.
+    outputsRef.value = OUTPUTS;
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const entry = screen.getByTestId('overview-section-entry-valuation');
+    expect(rowValue('Entry Cap Rate')).toBe('9.12%');
+    // The label-subs: the Entry NOI definition, the PROJECTED cap sub, the in-place sub.
+    expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
+      'After property tax and insurance, before the FF&E reserve', ENTRY_CAP_PROJECTED_SUB, IN_PLACE_CAP_SUB,
+    ]);
+    // The cap popover names its input as the projected figure, never "Entry NOI" bare.
+    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
+    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_PROJECTED_LABEL);
+    expect(ENTRY_NOI_PROJECTED_LABEL).toBe('Entry NOI (projected Year 1)');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    cleanup();
+
+    // The Entry NOI row's own popover says what the figure is and asks for a re-run — not the basis.
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_PROJECTED_NOTE);
+    expect(ENTRY_NOI_PROJECTED_NOTE).toBe('Projected Year 1 NOI · re-run the model for the entry basis');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    cleanup();
+
+    // With the engine's entry NOI on the run nothing is "projected" anywhere.
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    outputsRef.value = {
+      ...OUTPUTS,
+      engines: { ...base.engines, expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_100_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP } } },
+    } as unknown as EngineOutputsResponse;
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    expect(screen.getByText(ENTRY_CAP_SUB)).toBeInTheDocument();
+    expect(screen.queryByText(ENTRY_CAP_PROJECTED_SUB)).toBeNull();
+    expect(screen.queryByText(ENTRY_NOI_PROJECTED_LABEL)).toBeNull();
+    // The basis itself: open + no entry NOI → projected; an entry NOI → stamped or an earlier run's; closed with none → closed.
+    expect(closedAtEntry(0, null, 34_000_000).entryBasis).toBe('projected');
+    expect(closedAtEntry(0, 3_100_000, 34_000_000, null, null, null, ENTRY_NOI_BASIS_STAMP).entryBasis).toBe('held_index');
+    expect(closedAtEntry(0, 3_100_000, 34_000_000).entryBasis).toBe('earlier_run');
+    expect(closedAtEntry(6, null, 34_000_000).entryBasis).toBe('closed');
+    outputsRef.value = OUTPUTS;
   });
 });
 
@@ -764,8 +923,9 @@ describe('OverviewTab — deep links name the target sub-tab', () => {
     expect(sub).toHaveTextContent(NOI_BEFORE_RESERVE_DEFINITION);
     expect(NOI_BEFORE_RESERVE_DEFINITION).toBe('After property tax and insurance, before the FF&E reserve');
     // FON-122 (Sam, 2026-11-23) — the two cap rows carry their basis the same way; no other row does.
+    // (The default fixture publishes no entry NOI, so the cap's sub is the projected one — nit 4.)
     expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
-      NOI_BEFORE_RESERVE_DEFINITION, ENTRY_CAP_SUB, IN_PLACE_CAP_SUB,
+      NOI_BEFORE_RESERVE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, IN_PLACE_CAP_SUB,
     ]);
     expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,100,000');
   });
@@ -1726,12 +1886,91 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     expect(rowValue('Entry Cap Rate')).toBe('n/a, not yet open');
+    // Review 2026-11-28 (item 3) — the Entry NOI row reads "n/a, not yet open" too, and its
+    // popover states the NOI definition alone: no basis is claimed for a figure that is not there.
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    expect(rowValue(label)).toBe(NOT_YET_OPEN);
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    const dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain('After property tax and insurance, before the FF&E reserve');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    expect(dialog).not.toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
+    expect(dialog).not.toContain(ENTRY_NOI_PROJECTED_NOTE);
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    outputsRef.value = OUTPUTS;
+  });
+
+  it('THE RULE on the Overview rows — closed + dated T-12 + earlier run: "(earlier run)" labels, the refusal as the cap sub, the earlier-run note on the figure', () => {
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    outputsRef.value = {
+      ...OUTPUTS,
+      engines: {
+        ...base.engines,
+        revenue: { status: 'complete', outputs: { closed_months: 6 } },
+        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_400_000, t12_period_end: '2025-03-31', t12_months_before_close: 14 } },
+      },
+    } as unknown as EngineOutputsResponse;
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const na = 'n/a, T-12 ends Mar 2025, 14 months before close';
+    expect(rowValue('Entry Cap Rate')).toBe(na);
+    expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000'); // the figure stays (rule a)
+    // Rule (b): the cap's label-sub is the refusal — not the earlier-run sub, not the formula.
+    expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
+      'After property tax and insurance, before the FF&E reserve', ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, IN_PLACE_CAP_SUB,
+    ]);
+    expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    // The cap popover names its input as the earlier run's figure (rule a) and leads with the refusal.
+    const entry = screen.getByTestId('overview-section-entry-valuation');
+    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
+    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
+    expect(dialog).toContain('The T-12 is out of date for a going-in cap');
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    cleanup();
+    // The figure's own popover: the earlier-run note (rule a), untouched by the refusal.
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
+    expect(dialog).not.toContain(ENTRY_NOI_BASIS);
+    outputsRef.value = OUTPUTS;
+  });
+
+  it('THE RULE on the Overview rows — closed + no price + stamped figure: the cap is refused for the price, the figure keeps its basis', () => {
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    const capital = { ...base.engines.capital.outputs } as Record<string, unknown>;
+    delete capital.purchase_price;
+    delete capital.price_per_key;
+    capital.uses = (capital.uses as Array<{ label: string }>).filter((u) => !/purchase/i.test(u.label));
+    outputsRef.value = {
+      ...OUTPUTS,
+      engines: {
+        ...base.engines,
+        capital: { ...base.engines.capital, outputs: capital },
+        revenue: { status: 'complete', outputs: { closed_months: 6 } },
+        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_400_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP } },
+      },
+    } as unknown as EngineOutputsResponse;
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    expect(rowValue('Entry Cap Rate')).toBe(NO_PRICE_NA); // rule (c): its own reason, never "not yet open"
+    expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000');
+    expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
+      'After property tax and insurance, before the FF&E reserve', ENTRY_CAP_NO_PRICE_DEFINITION, IN_PLACE_CAP_SUB,
+    ]);
+    expect(screen.queryByText(NOT_YET_OPEN)).toBeNull();
+    // The figure's note is its basis (rule a), refused cap or not.
+    const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
+    fireEvent.click(rowFor(label).lastElementChild as HTMLElement);
+    const dialog = screen.getByRole('dialog', { name: /Where Run-Rate \/ Entry NOI \(before FF&E reserve\) came from/i }).textContent ?? '';
+    expect(dialog).toContain(ENTRY_NOI_BASIS);
     outputsRef.value = OUTPUTS;
   });
 
   it('a closed hotel quotes the cap on its entry NOI, not on the closed Year 1 (FON-122)', () => {
-    expect(closedAtEntry(9, 4_000_000, 50_000_000, '2025-06-30', 3)).toEqual({
-      closed: true, entryNoi: 4_000_000, cap: 0.08, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: true,
+    expect(closedAtEntry(9, 4_000_000, 50_000_000, '2025-06-30', 3, null, ENTRY_NOI_BASIS_STAMP)).toEqual({
+      closed: true, entryNoi: 4_000_000, cap: 0.08, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: true, entryBasis: 'held_index', noPrice: false,
     });
     // An undated current T-12 says nothing about staleness: the cap reads.
     expect(closedAtEntry(9, 4_000_000, 50_000_000).cap).toBe(0.08);
@@ -1741,15 +1980,51 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
 
   it('every deal prefers the undisplaced entry NOI; it is "normalized" only when it differs from Year 1 (FON-122, Sam 2026-11-23)', () => {
     // An open, displaced deal: the entry NOI is Year 1 with the displacement taken out.
-    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 3_500_000)).toEqual({
-      closed: false, entryNoi: 4_000_000, cap: 0.08, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: true,
+    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 3_500_000, ENTRY_NOI_BASIS_STAMP)).toEqual({
+      closed: false, entryNoi: 4_000_000, cap: 0.08, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: true, entryBasis: 'held_index', noPrice: false,
     });
     // Nothing suppressed Year 1: the same figure, nothing to say about it.
-    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 4_000_000)).toMatchObject({ cap: 0.08, normalized: false });
+    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 4_000_000, ENTRY_NOI_BASIS_STAMP)).toMatchObject({ cap: 0.08, normalized: false, entryBasis: 'held_index' });
     // A run before the rule (no entry NOI on an open hotel): the caller falls back to Year 1.
     expect(closedAtEntry(0, null, 50_000_000, null, null, 4_000_000)).toEqual({
-      closed: false, entryNoi: undefined, cap: undefined, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: false,
+      closed: false, entryNoi: undefined, cap: undefined, outOfDate: undefined, notYetOpen: false, na: undefined, normalized: false, entryBasis: 'projected', noPrice: false,
     });
+    // Fix 2026-11-28 — the same entry NOI WITHOUT the engine's stamp is an earlier run's: the cap is
+    // struck on it (the figure is what it is) but nothing is "normalized" and no basis is claimed.
+    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 3_500_000)).toMatchObject({ cap: 0.08, normalized: false, entryBasis: 'earlier_run' });
+    expect(closedAtEntry(0, 4_000_000, 50_000_000, null, null, 3_500_000, 'some_other_stamp')).toMatchObject({ entryBasis: 'earlier_run' });
+    expect(closedAtEntry(9, 4_000_000, 50_000_000, '2025-06-30', 3)).toMatchObject({ cap: 0.08, normalized: false, entryBasis: 'earlier_run' });
+    expect(closedAtEntry(9, null, 50_000_000)).toMatchObject({ entryBasis: 'closed' });
+    expect(ENTRY_NOI_BASIS_STAMP).toBe('year1_t12_index');
+  });
+
+  it('THE RULE (2026-11-28) — closedAtEntry over {stamped, unstamped, none} × {open, closed, closed + dated T-12, closed + no price}', () => {
+    const S = ENTRY_NOI_BASIS_STAMP;
+    const dated = ['2025-03-31', 14] as const;
+    const cases: Array<[string, ReturnType<typeof closedAtEntry>, Partial<ReturnType<typeof closedAtEntry>>, string | null, string | null, string]> = [
+      // name, result, expected flags, figure note (rule a), cap sub (rule b), cap input label (rule a)
+      ['stamped open', closedAtEntry(0, 4e6, 5e7, null, null, 3.5e6, S), { entryBasis: 'held_index', cap: 0.08, noPrice: false, notYetOpen: false, na: undefined }, ENTRY_NOI_BASIS, null, 'Entry NOI'],
+      ['stamped closed ok', closedAtEntry(9, 4e6, 5e7, null, null, null, S), { entryBasis: 'held_index', cap: 0.08, normalized: true, na: undefined }, ENTRY_NOI_BASIS, null, 'Entry NOI'],
+      ['stamped closed dated', closedAtEntry(9, 4e6, 5e7, ...dated, null, S), { entryBasis: 'held_index', cap: undefined, na: 'n/a, T-12 ends Mar 2025, 14 months before close', noPrice: false }, ENTRY_NOI_BASIS, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, 'Entry NOI'],
+      ['stamped closed no price', closedAtEntry(9, 4e6, null, null, null, null, S), { entryBasis: 'held_index', cap: undefined, noPrice: true, notYetOpen: false, na: NO_PRICE_NA }, ENTRY_NOI_BASIS, ENTRY_CAP_NO_PRICE_DEFINITION, 'Entry NOI'],
+      ['unstamped open', closedAtEntry(0, 4e6, 5e7, null, null, 3.5e6), { entryBasis: 'earlier_run', cap: 0.08, normalized: false }, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_NOI_EARLIER_RUN_LABEL],
+      ['unstamped closed ok', closedAtEntry(9, 4e6, 5e7), { entryBasis: 'earlier_run', cap: 0.08, normalized: false }, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_NOI_EARLIER_RUN_LABEL],
+      ['unstamped closed dated', closedAtEntry(9, 4e6, 5e7, ...dated), { entryBasis: 'earlier_run', na: 'n/a, T-12 ends Mar 2025, 14 months before close' }, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_EARLIER_RUN_LABEL],
+      ['unstamped closed no price', closedAtEntry(9, 4e6, 0), { entryBasis: 'earlier_run', noPrice: true, na: NO_PRICE_NA }, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_NOI_EARLIER_RUN_LABEL],
+      ['no figure open', closedAtEntry(0, null, 5e7, null, null, 4e6), { entryBasis: 'projected', cap: undefined, notYetOpen: false, noPrice: false }, ENTRY_NOI_PROJECTED_NOTE, ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_PROJECTED_LABEL],
+      ['no figure closed', closedAtEntry(9, null, 5e7), { entryBasis: 'closed', notYetOpen: true, na: NOT_YET_OPEN, noPrice: false }, null, 'Closed at purchase: no entry NOI to quote a cap on', 'Entry NOI'],
+      ['no figure closed dated', closedAtEntry(9, null, 5e7, ...dated), { entryBasis: 'closed', notYetOpen: false, na: 'n/a, T-12 ends Mar 2025, 14 months before close' }, null, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, 'Entry NOI'],
+      ['no figure closed no price', closedAtEntry(9, null, null), { entryBasis: 'closed', notYetOpen: true, noPrice: false, na: NOT_YET_OPEN }, null, 'Closed at purchase: no entry NOI to quote a cap on', 'Entry NOI'],
+    ];
+    for (const [name, result, flags, note, sub, input] of cases) {
+      expect(result, name).toMatchObject(flags);
+      expect(entryNoiNote(result), name).toBe(note);
+      expect(entryCapSub(result), name).toBe(sub);
+      expect(entryNoiInputLabel(result), name).toBe(input);
+    }
+    // Rule (c): "not yet open" is never said of a figure; a figure with no price is its own refusal.
+    expect(closedAtEntry(9, 4e6, null, null, null, null, S).notYetOpen).toBe(false);
+    expect(closedAtEntry(0, 4e6, null, null, null, null, S)).toMatchObject({ noPrice: true, na: undefined }); // open: the reasoned dash says it
     // The in-place cap: the T-12's own NOI before reserve ÷ price, nothing without both.
     expect(inPlaceCap(3_000_000, 50_000_000)).toBe(0.06);
     expect(inPlaceCap(null, 50_000_000)).toBeUndefined();
@@ -1764,7 +2039,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
       engines: {
         ...base.engines,
         // Year 1 is displaced ($3.1M); the entry NOI with the displacement out is $3.4M; the T-12 states $2.72M.
-        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_400_000, t12_ebitda: 2_720_000 } },
+        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_400_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP, t12_ebitda: 2_720_000 } },
       },
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
@@ -1780,7 +2055,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
       ...OUTPUTS,
       engines: {
         ...base.engines,
-        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_100_000 } },
+        expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: 3_100_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP } },
       },
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);

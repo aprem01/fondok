@@ -162,6 +162,25 @@ async def _modeled_payload():
 
 
 @pytest.mark.asyncio
+async def test_build_sha_is_absent_not_null_when_the_worker_has_none(monkeypatch) -> None:
+    """Review 2026-11-27 — the payload never carries ``build_sha: null``: the
+    key is absent when no SHA is set (the cover's "not available: no build SHA
+    …" reads the absence the same), and the SHA itself when one is."""
+    from app.api.health import build_info
+
+    monkeypatch.delenv("RAILWAY_GIT_COMMIT_SHA", raising=False)
+    monkeypatch.delenv("FONDOK_BUILD_SHA", raising=False)
+    assert build_info()["build_sha"] is None
+    _deal, model, _memo = await _bare_payload()
+    assert "build_sha" not in model
+    assert None not in model.values()
+
+    monkeypatch.setenv("FONDOK_BUILD_SHA", "84f2281b9c0d4e5f6a7b8c9d0e1f2a3b4c5d6e7f")
+    _deal, model, _memo = await _bare_payload()
+    assert model["build_sha"] == "84f2281b9c0d4e5f6a7b8c9d0e1f2a3b4c5d6e7f"
+
+
+@pytest.mark.asyncio
 async def test_payload_matches_the_snapshot_but_for_refusals() -> None:
     """``deal`` / ``memo`` byte-identical to the snapshot; the ``model`` key
     set equal to it plus ``refusals``.
@@ -457,3 +476,48 @@ def test_dedupe_and_distinct_codes_read_models_and_dicts_alike() -> None:
     ]
     assert len(dedupe(items)) == 2
     assert distinct_codes(items) == [ReasonCode.NO_SOURCE, ReasonCode.UNIT_UNKNOWN]
+
+
+# ═════════════════ Sam QA 2026-11-27 — Model Version = build SHA · run ═════════════════
+
+
+@pytest.mark.asyncio
+async def test_live_payload_carries_the_build_sha_and_canonical_run_for_the_cover(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The live model's ``build_sha`` is what ``/health`` reports (here via
+    ``FONDOK_BUILD_SHA``), ``run_id`` is the deal's canonical run, and the
+    workbook's cover prints "<sha8> · run <run8>" off them. With no SHA set the
+    model omits the key and the cover says "not available" — never a placeholder."""
+    from openpyxl import load_workbook
+
+    from app.database import get_session_factory
+    from app.export import build_excel
+    from app.services.engine_runner import get_canonical_run_id
+
+    monkeypatch.delenv("RAILWAY_GIT_COMMIT_SHA", raising=False)
+    monkeypatch.setenv("FONDOK_BUILD_SHA", "84f2281b9c0d4e5f6a7b8c9d0e1f2a3b4c5d6e7f")
+    deal_id, (_deal, model, _memo) = await _modeled_payload()
+
+    assert model["build_sha"] == "84f2281b9c0d4e5f6a7b8c9d0e1f2a3b4c5d6e7f"
+    assert "model_version" not in model
+    async with get_session_factory()() as session:
+        tenant_id = (
+            await session.execute(
+                text("SELECT tenant_id FROM deals WHERE id = :id"), {"id": deal_id}
+            )
+        ).scalar_one()
+        canonical = await get_canonical_run_id(session, deal_id=deal_id, tenant_id=str(tenant_id))
+    assert canonical is not None
+    assert model["run_id"] == str(canonical)
+
+    ws = load_workbook(build_excel(deal_id, model, tmp_path / "live.xlsx"), read_only=True)["Cover"]
+    assert ws["A8"].value == "Model Version"
+    assert ws["B8"].value == f"84f2281b · run {model['run_id'][:8]}"
+
+    # No SHA in the environment: the bare payload carries no key at all
+    # (review 2026-11-27 — never ``build_sha: null``).
+    monkeypatch.delenv("FONDOK_BUILD_SHA", raising=False)
+    _d, bare, _m = await _bare_payload()
+    assert "build_sha" not in bare
+    assert "run_id" not in bare

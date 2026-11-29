@@ -66,6 +66,10 @@ from ..engines.timeline import parse_iso_date
 from .labels import (
     BENCHMARK_DEFAULT_NOTE,
     CASH_NOI,
+    ENTRY_NOI_BASIS_EARLIER_RUN as _LABEL_EARLIER_RUN,
+    ENTRY_NOI_BASIS_PROJECTED as _LABEL_PROJECTED,
+    ENTRY_NOI_BASIS_RUN_RATE as _LABEL_RUN_RATE,
+    ENTRY_NOI_BASIS_STAMP,
     IRR_GRID_ENGINE_ERROR_NOTE,
     IRR_GRID_NO_CELLS_NOTE,
     IRR_GRID_NO_TARGET_NOTE,
@@ -154,6 +158,17 @@ def t12_out_of_date(period_end: str | None, months_before_close: int | None) -> 
     ends = f"ends {end.strftime('%b %Y')}" if end is not None else "ends"
     return f"T-12 {ends}, {months_before_close} months before close"
 
+#: ``investment_engine.entry_noi_basis`` — which NOI ``entry_noi_usd`` is:
+#: the engine's FON-122 entry NOI STAMPED with the held-index rule
+#: (``run_rate``); the same field from a run that predates the stamp
+#: (``earlier_run`` — fix 2026-11-28: never inferred from presence, the
+#: 11-24 → 11-28 runs held a ramped Year 1 there); or the bare projected
+#: Year 1 an open hotel's pre-FON-122 run falls back to (``projected_year1``).
+#: The codes are ``labels``' (one vocabulary for the builders and the readers).
+ENTRY_NOI_BASIS_RUN_RATE = _LABEL_RUN_RATE
+ENTRY_NOI_BASIS_EARLIER_RUN = _LABEL_EARLIER_RUN
+ENTRY_NOI_BASIS_PROJECTED_Y1 = _LABEL_PROJECTED
+
 
 def _build_investment(
     capital: dict[str, Any],
@@ -166,6 +181,7 @@ def _build_investment(
     cash_noi_y1: float | None = None,
     stabilized_cash_noi: float | None = None,
     t12_ebitda: float | None = None,
+    run_rate_basis: str | None = None,
 ) -> dict[str, Any]:
     """``investment_engine`` block from the capital engine + a derived cap/yield.
 
@@ -176,6 +192,8 @@ def _build_investment(
     statement's own NOI before reserve: the in-place (T-12) cap's numerator.
     ``cash_noi_y1`` / ``stabilized_cash_noi`` are AFTER the reserve — the
     yield-on-cost basis since FON-82 (Sam, 2026-11-11: "same for yield on cost").
+    ``run_rate_basis`` is the engine's ``run_rate_noi_basis`` stamp: only
+    ``labels.ENTRY_NOI_BASIS_STAMP`` makes ``entry_noi_basis`` ``run_rate``.
     """
     out: dict[str, Any] = {}
     uses = capital.get("uses") if isinstance(capital.get("uses"), list) else []
@@ -205,6 +223,47 @@ def _build_investment(
         if renovation is not None:
             out["renovation_per_key_usd"] = round(renovation / keys)
 
+    # Sam QA 2026-11-27 — the renovation breakdown the Investment tab shows
+    # (Hard / Soft / Professional Fees off ``renovation_breakdown``, FON-71) and
+    # the contingency fold-in (``renovation_base_usd`` + ``renovation_contingency_usd``
+    # = ``renovation_total_usd``, the Renovation use line). Read straight from the
+    # capital engine, never re-split here; absent when the engine did not emit
+    # them (no renovation budget → breakdown is null), so the sheet says so.
+    # ``renovation_split_note`` is the engine's own provenance badge (platform
+    # default 75/15/10 vs. an itemized budget) so the sheet can print it.
+    breakdown = capital.get("renovation_breakdown")
+    breakdown = breakdown if isinstance(breakdown, dict) else {}
+    _set(out, "renovation_hard_costs_usd", _num(breakdown.get("hard")))
+    _set(out, "renovation_soft_costs_usd", _num(breakdown.get("soft")))
+    _set(out, "renovation_professional_fees_usd", _num(breakdown.get("fees")))
+    split_note = breakdown.get("note")
+    if isinstance(split_note, str) and split_note:
+        out["renovation_split_note"] = split_note
+    # A run persisted before FON-71's fold-in has no base/total fields; with no
+    # contingency base == total == the Renovation use line (the same fallback
+    # the Investment tab applies), so the line stands in for both.
+    reno_base = _num(capital.get("renovation_base_usd"))
+    reno_total = _num(capital.get("renovation_total_usd"))
+    legacy_reno = "renovation_base_usd" not in capital and "renovation_total_usd" not in capital
+    # Review 2026-11-27 — with ``renovation_budget=0`` the engine's pydantic
+    # defaults still publish ``renovation_base_usd`` / ``_total_usd`` /
+    # ``_contingency_usd`` as 0.0 while emitting NO Renovation use line and
+    # NO breakdown. That is "no renovation on this deal", not a $0 budget:
+    # the fold-in fields are omitted too, so the sheet says why instead of
+    # printing $0 three times (and the split parts name the right reason).
+    no_renovation = renovation is None and not breakdown and not reno_base and not reno_total
+    if not no_renovation:
+        _set(out, "renovation_base_usd", reno_base if not legacy_reno else renovation)
+        _set(out, "renovation_total_usd", reno_total if not legacy_reno else renovation)
+        _set(out, "renovation_contingency_pct", _num(capital.get("renovation_contingency_pct")))
+        _set(out, "renovation_contingency_usd", _num(capital.get("renovation_contingency_usd")))
+
+    # Sam QA 2026-11-27 — the whole-dollar NOI figures the cover and the
+    # Assumptions sheet print and divide by the price: the proforma rows are in
+    # $000s, so a cover that read them back printed $1,646,000 for $1,646,245.
+    _set(out, "year1_noi_before_reserve_usd", noi_y1)
+    _set(out, "t12_noi_before_reserve_usd", t12_ebitda)
+
     # Derived display ratios (two real engine outputs each; not engine math):
     #   entry cap (Y1 UW) = Y1 underwritten NOI / purchase price
     #   Y1 yield on cost         = Y1 Cash NOI (after FF&E reserve) / all-in total capital
@@ -212,8 +271,9 @@ def _build_investment(
     # FON-82 (Sam, 2026-11-11): yield on cost rides on NOI AFTER the FF&E
     # reserve — the exit-NOI basis and how a lender reads it. The entry cap
     # keeps the before-reserve basis (FON-59 #1).
-    # FON-122 (Sam, 2026-11-23): every deal's entry cap is struck on Year 1's
-    # NOI before the FF&E reserve with no closure and no displacement
+    # FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's entry cap is struck
+    # on Year 1 at the T-12's own occupancy and ADR (no ramp), NOI before the
+    # FF&E reserve with no closure and no displacement
     # (``run_rate_noi``; a run before this rule published it only for a closed
     # hotel, so an open hotel's bare Year 1 stands in — a closed Year 1 never
     # does). A closed hotel keeps its two refusals:
@@ -222,16 +282,43 @@ def _build_investment(
     # cap (yield on cost is the measure). Beside it, the in-place cap: the
     # T-12's own NOI before reserve ÷ price — absent (never invented) without both.
     entry_noi = run_rate_noi if run_rate_noi is not None else (None if closed_at_entry else noi_y1)
+    # The entry NOI itself, in whole dollars — the numerator the workbook's
+    # entry-cap FORMULA divides by the purchase price cell, so the cap traces.
+    _set(out, "entry_noi_usd", entry_noi)
+    # Review 2026-11-27 — and WHICH figure it is: ``run_rate`` ONLY when the
+    # engine published the entry NOI AND stamped it with the held-index rule
+    # (fix 2026-11-28: a run from before the stamp carries the figure without
+    # it — ``earlier_run``, the 11-24 → 11-28 runs held a ramped Year 1 there);
+    # ``projected_year1`` when an open hotel's run predates the rule and the
+    # bare projected Year 1 stands in. The memo, the workbook and the web print
+    # the T-12-index basis only for ``run_rate`` — a cap never claims a basis it
+    # was not struck on, and presence of the field is not a basis.
+    if entry_noi is not None:
+        if run_rate_noi is None:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_PROJECTED_Y1
+        elif run_rate_basis == ENTRY_NOI_BASIS_STAMP:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_RUN_RATE
+        else:
+            out["entry_noi_basis"] = ENTRY_NOI_BASIS_EARLIER_RUN
+    # Rule (c), 2026-11-28 (``labels.ENTRY_BASIS_RULE``): ``not_yet_open`` is
+    # said ONLY when there is no entry NOI; a present entry NOI with no / zero
+    # purchase price gets its own reason, ``entry_cap_no_price``. The dated
+    # T-12 outranks both for a closed hotel.
+    has_price = bool(purchase and purchase > 0)
     if closed_at_entry:
         out_of_date = t12_out_of_date(t12_period_end, t12_months_before_close)
         if out_of_date is not None:
             out["entry_cap_t12_out_of_date"] = out_of_date
-        elif entry_noi is not None and purchase and purchase > 0:
+        elif entry_noi is None:
+            out["entry_cap_not_yet_open"] = True
+        elif has_price:
             out["entry_cap_rate_run_rate"] = entry_noi / purchase
         else:
-            out["entry_cap_not_yet_open"] = True
-    elif entry_noi is not None and purchase and purchase > 0:
+            out["entry_cap_no_price"] = True
+    elif entry_noi is not None and has_price:
         out["entry_cap_rate_year1_uw"] = entry_noi / purchase
+    elif entry_noi is not None:
+        out["entry_cap_no_price"] = True
     if t12_ebitda is not None and purchase and purchase > 0:
         out["entry_cap_rate_t12"] = t12_ebitda / purchase
     if cash_noi_y1 is not None and total_capital and total_capital > 0:
@@ -1833,8 +1920,9 @@ async def _assemble_live_payload(
     session: AsyncSession, deal_id: str, tenant_id: str
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The assembly itself — see :func:`load_live_payload`, which wraps it."""
+    from ..api.health import build_info
     from ..api.market import _extracted_property_meta
-    from ..services.engine_runner import get_run_scoped_outputs
+    from ..services.engine_runner import get_canonical_run_id, get_run_scoped_outputs
 
     row = await _deal_row(session, deal_id, tenant_id)
     deal_name = str((row or {}).get("name") or "")
@@ -1889,11 +1977,25 @@ async def _assemble_live_payload(
 
     proforma, cash_flow_engine, noi_y1 = _build_proforma_and_cf(revenue, expense, debt)
 
+    # Sam QA 2026-11-27 — the cover's "Model Version" is the worker build that
+    # produced the workbook (the same ``build_sha`` ``/health`` reports:
+    # RAILWAY_GIT_COMMIT_SHA, else FONDOK_BUILD_SHA, else null) plus the
+    # canonical run the figures came from. Absent (never ``null``) when no SHA
+    # is set — the cover then says "not available" rather than a placeholder.
     model: dict[str, Any] = {
         "deal_id": deal_id,
         "deal_name": deal_name,
-        "model_version": "fondok-engine-live",
     }
+    _set(model, "build_sha", build_info()["build_sha"])
+    try:
+        canonical_run_id = await get_canonical_run_id(
+            session, deal_id=deal_id, tenant_id=tenant_id
+        )
+    except Exception:  # the run id is a label; never block the export
+        logger.debug("live export: canonical run id read failed", exc_info=True)
+        canonical_run_id = None
+    if canonical_run_id:
+        model["run_id"] = str(canonical_run_id)
     if keys is not None:
         model["keys"] = keys
     if brand:
@@ -1917,6 +2019,7 @@ async def _assemble_live_payload(
         cash_noi_y1=_year_one_cash_noi(expense),
         stabilized_cash_noi=stabilization.get("stabilized_cash_noi_usd"),
         t12_ebitda=_num(expense.get("t12_ebitda")),
+        run_rate_basis=expense.get("run_rate_noi_basis") if isinstance(expense.get("run_rate_noi_basis"), str) else None,
     )
     if investment:
         model["investment_engine"] = investment
