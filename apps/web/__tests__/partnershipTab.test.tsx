@@ -1157,6 +1157,40 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     expect(distRow('Exit distributions').textContent).toContain('$27,736,676');
     expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
     expect(screen.queryByText('Year 5 / Exit')).toBeNull();
+    // Seventh pass: an inferred row is never called the modeled disposition,
+    // and the copy counts the rows the schedule renders.
+    expect(screen.getByText(/By hold year · last cash in year 3 · 5-year schedule/)).toBeInTheDocument();
+    expect(screen.getByText(/The last row carrying cash is year 3; the schedule runs 5 years\./)).toBeInTheDocument();
+    expect(screen.queryByText(/modeled disposition/)).toBeNull();
+  });
+
+  it('a null exit_year is an unpublished one: the inferred copy, not the modeled-disposition copy', () => {
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      exit_year: null,
+      gp_cash_flows: [100_000, 200_000, 3_583_668, 0, 0],
+      lp_cash_flows: [500_000, 600_000, 24_153_008, 0, 0],
+    });
+    renderWithSources();
+    openSchedule();
+    expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
+    expect(screen.getByText(/By hold year · last cash in year 3 · 5-year schedule/)).toBeInTheDocument();
+    expect(screen.queryByText(/modeled disposition lands in year/)).toBeNull();
+  });
+
+  it('a published exit year beyond the rows says the schedule predates it', () => {
+    activeOutputs = withPartnershipOutputs({
+      period: 'monthly',
+      exit_year: 7,
+      gp_cash_flows: [100_000, 200_000, 300_000, 400_000, 3_583_668],
+      lp_cash_flows: [500_000, 600_000, 700_000, 800_000, 24_153_008],
+    });
+    renderWithSources();
+    openSchedule();
+    expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+    expect(screen.getByText(/modeled disposition in year 7 · this 5-year schedule predates it/)).toBeInTheDocument();
+    expect(screen.getByText(/this 5-year schedule predates it — re-run the model\./)).toBeInTheDocument();
+    expect(screen.queryByText(/ends at the modeled disposition in year 5/)).toBeNull();
   });
 
   it('a clean hold-year exit still marks the last row', () => {

@@ -648,22 +648,42 @@ export default function PartnershipTab() {
     ? (wGpFlows![exitIndex] ?? 0) + (wLpFlows![exitIndex] ?? 0)
     : undefined;
   // The schedule's copy, computed ONCE for the card's header note and its
-  // footnote (review 2026-11-29, fifth pass). The two-fact wording is used
-  // only when the engine PUBLISHED the exit year and the sale lands before
-  // the schedule's last row — the schedule renders `gpFlows.length` rows,
-  // which is not always Returns' hold (a stale partnership run beside a
-  // re-run Returns), and an inferred exit index is never called "the
-  // modeled disposition".
+  // footnote (review 2026-11-29, sixth and seventh passes). The schedule
+  // renders `gpFlows.length` rows — not always Returns' hold (a stale
+  // partnership run beside a re-run Returns) — so every sentence counts
+  // rows, never the hold. Four shapes:
+  //   published exit year before the last row → "the modeled disposition
+  //     lands in year N; R rows, zeros after the sale";
+  //   published exit year beyond the rows (stale schedule) → say so;
+  //   no published year (older run) with zero rows after the last cash →
+  //     "last cash in year N" — an inferred row is never called the modeled
+  //     disposition;
+  //   otherwise (sale in the last row, published or inferred) → the plain
+  //     "ends at the modeled disposition in year N".
+  // `exitYearPublished` is the predicate `partnerExitIndex` honours, so the
+  // copy and the "/ Exit" row can never disagree.
   const scheduleRows = wGpFlows?.length ?? 0;
+  const exitYearPublished =
+    typeof wExitYear === 'number' && Number.isFinite(wExitYear) && wExitYear >= 1;
   const exitYearNum = exitIndex !== undefined ? exitIndex + 1 : undefined;
-  const offCycleExit = wExitYear !== undefined && exitIndex !== undefined && exitIndex < scheduleRows - 1;
   const exitYearLabel = exitYearNum !== undefined ? String(exitYearNum) : has(holdYears) ? String(holdYears) : '—';
-  const scheduleNote = offCycleExit
-    ? `By hold year · disposition in year ${exitYearNum} · ${scheduleRows}-year schedule`
-    : `By hold year · close through disposition in year ${exitYearLabel}`;
-  const scheduleEnding = offCycleExit
-    ? `The modeled disposition lands in year ${exitYearNum}; the schedule runs ${scheduleRows} years and the rows after the sale are zero.`
-    : `The schedule ends at the modeled disposition in year ${exitYearLabel}.`;
+  const beforeLastRow = exitIndex !== undefined && exitIndex < scheduleRows - 1;
+  const publishedBeyondRows = exitYearPublished && Math.round(wExitYear) > scheduleRows;
+  let scheduleNote: string;
+  let scheduleEnding: string;
+  if (publishedBeyondRows) {
+    scheduleNote = `By hold year · modeled disposition in year ${Math.round(wExitYear)} · this ${scheduleRows}-year schedule predates it`;
+    scheduleEnding = `The modeled disposition lands in year ${Math.round(wExitYear)}; this ${scheduleRows}-year schedule predates it — re-run the model.`;
+  } else if (exitYearPublished && beforeLastRow) {
+    scheduleNote = `By hold year · disposition in year ${exitYearNum} · ${scheduleRows}-year schedule`;
+    scheduleEnding = `The modeled disposition lands in year ${exitYearNum}; the schedule runs ${scheduleRows} years and the rows after the sale are zero.`;
+  } else if (beforeLastRow) {
+    scheduleNote = `By hold year · last cash in year ${exitYearNum} · ${scheduleRows}-year schedule`;
+    scheduleEnding = `The last row carrying cash is year ${exitYearNum}; the schedule runs ${scheduleRows} years. This run predates the published exit year — re-run the model to name the disposition year.`;
+  } else {
+    scheduleNote = `By hold year · close through disposition in year ${exitYearLabel}`;
+    scheduleEnding = `The schedule ends at the modeled disposition in year ${exitYearLabel}.`;
+  }
 
   return (
     <div className="flex gap-4">
@@ -1143,7 +1163,6 @@ export default function PartnershipTab() {
                   gpDist={gpDist}
                   lpDist={lpDist}
                   totalDist={totalDist}
-                  holdYears={holdYears}
                 />
               </SectionCard>
 
@@ -1957,7 +1976,7 @@ export function partnerExitIndex(
 }
 
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, scheduleEnding, gpDist, lpDist, totalDist, holdYears,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, scheduleEnding, gpDist, lpDist, totalDist,
 }: {
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
@@ -1979,7 +1998,6 @@ function PartnerCashFlows({
   gpDist: number | undefined;
   lpDist: number | undefined;
   totalDist: number | undefined;
-  holdYears: number | undefined;
 }) {
   const usable = Array.isArray(gpFlows) && Array.isArray(lpFlows)
     && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
