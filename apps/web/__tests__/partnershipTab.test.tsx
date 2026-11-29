@@ -1123,6 +1123,10 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
       lp_cash_flows: [500_000, 600_000, 24_153_008, 0, 0],
     });
     renderWithSources();
+    // The Allocation footnote (Summary tab) is about the hold and still says 5.
+    expect(screen.getByText(/Allocation of all projected distributions/)).toHaveTextContent(
+      'across the 5-year hold.',
+    );
     openSchedule();
     // Exit distributions = the Year 3 row, not the (zero) last row; operating
     // = total ($29,136,676) less the exit row.
@@ -1131,6 +1135,11 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     expect(screen.getByText('Year 3 / Exit')).toBeInTheDocument();
     expect(screen.getByText('Year 5')).toBeInTheDocument();
     expect(screen.queryByText('Year 5 / Exit')).toBeNull();
+    // Fourth pass: the card's header note and footnote name the exit year
+    // too, not the hold — the schedule would otherwise contradict itself.
+    expect(screen.getByText(/By hold year · close through disposition in year 3/)).toBeInTheDocument();
+    expect(screen.getByText(/The schedule ends at the modeled disposition in year 3\./)).toBeInTheDocument();
+    expect(screen.queryByText(/disposition in year 5/)).toBeNull();
   });
 
   it('a run predating exit_year falls back to the last row that carries cash', () => {

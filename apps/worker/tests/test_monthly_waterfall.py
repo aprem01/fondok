@@ -484,3 +484,24 @@ def test_rollup_row_count_falls_back_to_the_annual_series_without_hold_years():
     assert out.exit_year == 5
     total = [g + l for g, l in zip(out.gp_cash_flows, out.lp_cash_flows)]
     assert total == pytest.approx(_rollup_by_year(monthly, 9, 5), abs=0.01)
+
+
+def test_one_element_placeholder_series_does_not_collapse_the_rollup():
+    """Review (fourth pass): when Returns published no annual series the
+    runner hands the engine a one-element placeholder ``cash_flows`` and no
+    ``hold_years``. That is not a row count — the roll-up must keep the
+    run-to-last-month shape, not fold 60 months into one row."""
+    monthly = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
+    out = PartnershipEngine().run(
+        _mk(
+            total_equity=10_000_000.0,
+            period="monthly",
+            cash_flows=[1.0],
+            cash_flows_monthly=monthly,
+            acquisition_month_offset=9,
+        )
+    )
+    assert len(out.gp_cash_flows) == len(out.lp_cash_flows) == 6
+    total = [g + l for g, l in zip(out.gp_cash_flows, out.lp_cash_flows)]
+    assert total == pytest.approx(_rollup_by_year(monthly, 9), abs=0.01)
+    assert out.exit_year == 6

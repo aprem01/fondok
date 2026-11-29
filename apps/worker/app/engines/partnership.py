@@ -141,7 +141,9 @@ class PartnershipInputExt(BaseModel):
     # The hold in years — how many rows the Returns engine's annual series has.
     # Set by the runner; the deal-year roll-up of a monthly run then has
     # exactly this many rows (the sale folded into the last). None → the
-    # roll-up runs to the last month of the stream.
+    # count comes from the annual series the input carries (``cash_flows``,
+    # one row per year); only when that is not a real series either does the
+    # roll-up run to the last month of the stream.
     hold_years: Annotated[int, Field(ge=1)] | None = None
 
 
@@ -779,7 +781,8 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         accrued ``pref / 12`` a month and the partner IRRs solved on the same
         nominal ``t = m / 12`` month grid the Returns engine solves the deal
         IRR on (``monthly_cashflow.xirr``). The deal-year roll-up has one row
-        per hold year when the runner passed ``hold_years``."""
+        per hold year — ``hold_years`` from the runner, else the row count of
+        the annual series the input carries."""
         flows = [float(x) for x in payload.cash_flows_monthly]
         calls = list(payload.capital_calls_monthly)
         accrual = _monthly_pref_accrual(payload.pref_rate, len(flows))
@@ -801,8 +804,13 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         # else the annual series the input already carries (``cash_flows`` is
         # that series — one row per year), so no caller can fall back to the
         # run-to-last-month shape by forgetting an optional field (review
-        # 2026-11-29, third pass).
-        years = payload.hold_years or len(payload.cash_flows) or None
+        # 2026-11-29, third pass). A one-element ``cash_flows`` is the
+        # runner's synthesized placeholder when Returns published no annual
+        # series, not a row count: then the roll-up runs to the last month
+        # rather than collapsing the whole stream into one row (fourth pass).
+        years = payload.hold_years or (
+            len(payload.cash_flows) if len(payload.cash_flows) > 1 else None
+        )
         return self._assemble(
             payload,
             w,

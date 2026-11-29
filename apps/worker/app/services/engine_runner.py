@@ -9831,7 +9831,9 @@ def _build_input_for(
             # beside (one row per hold year, the sale folded into the last) —
             # the series itself, not a re-parse of ``base['hold_years']``
             # (review 2026-11-29, third pass). The synthesized one-row fallback
-            # above is not that series, so it does not set the count.
+            # above is not that series, so it does not set the count here, and
+            # the engine ignores a one-element ``cash_flows`` for the same
+            # reason (fourth pass) — then ``base['hold_years']`` or nothing.
             hold_years=(
                 len(returns_out.cash_flows[1:])
                 if returns_out.cash_flows and len(returns_out.cash_flows) > 1

@@ -628,9 +628,14 @@ class CashFlowStatementEngine(
                     note=(
                         "LP + GP distributions per period. A negative period is "
                         "a pro-rata capital call (a contribution, returned first "
-                        "through Return of Capital), so this row ties to Net "
-                        "Cash Flow to Equity; the Partnership tab's Total "
-                        "distributions is gross of those calls."
+                        "through Return of Capital), so this row ties to "
+                        + (
+                            "the levered series the waterfall ran on"
+                            if monthly_basis
+                            else "Net Cash Flow to Equity"
+                        )
+                        + "; the Partnership tab's Total distributions is gross "
+                        "of those calls."
                         + (" " + MONTHLY_DISTRIBUTIONS_BASIS_NOTE if monthly_basis else "")
                     ),
                 )
