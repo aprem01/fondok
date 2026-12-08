@@ -613,10 +613,17 @@ def resolve_trailing_12(
     # (down to one month). A row headed "Trailing-12" never prints a shorter
     # average: fewer than twelve monthly rows → None (the dash), and
     # ``trailing_12_month_count`` lets the Overview say how many there were.
+    # Review 9 (pre-existing B): the loader keeps a month when ANY of
+    # occupancy / ADR / RevPAR was extracted and fills the missing two with
+    # 0.0 (the forecast path wants the row). A mean "of twelve STR rows" must
+    # not average those zeros in: only rows with BOTH occupancy and ADR
+    # extracted count and are averaged; fewer than twelve → the short-history
+    # shape with the real count.
+    complete = complete_str_months(history)
     months = trailing_12_month_count(history)
     if months is None or months < TRAILING_12_MONTHS:
         return None, None, None
-    trailing = trailing_12_occ_adr(history)
+    trailing = trailing_12_occ_adr(complete)
     if trailing is None:
         return None, None, None
     return trailing[0], trailing[1], "monthly_average"
@@ -626,11 +633,26 @@ def resolve_trailing_12(
 TRAILING_12_MONTHS = 12
 
 
+def complete_str_months(history: list[Any] | None) -> list[Any]:
+    """The monthly rows whose occupancy AND ADR were extracted (both > 0).
+
+    ``str_forecast_loader`` fills a missing occupancy or ADR with 0.0 so the
+    forecast path keeps a RevPAR-only month; for the Overview's trailing-twelve
+    such a row is not a figure and is neither counted nor averaged.
+    """
+    return [
+        m for m in (history or [])
+        if (getattr(m, "occupancy", None) or 0) > 0 and (getattr(m, "adr", None) or 0) > 0
+    ]
+
+
 def trailing_12_month_count(history: list[Any] | None) -> int | None:
-    """Distinct monthly STR rows on file (by ``period``); None with no history."""
+    """Distinct monthly STR rows on file with both occupancy and ADR (by
+    ``period``); None with no history at all (0 when rows exist but none is
+    complete)."""
     if not history:
         return None
-    periods = {getattr(m, "period", None) for m in history}
+    periods = {getattr(m, "period", None) for m in complete_str_months(history)}
     periods.discard(None)
     return len(periods)
 
@@ -699,10 +721,11 @@ class MarketOverview(BaseModel):
     # mean of the monthly STR rows (only when no TTM line exists). None when
     # the row has no source.
     trailing_12_basis: Trailing12Basis | None = None
-    # Review 4 — distinct monthly STR rows on file. Fewer than twelve (and no
-    # stated TTM line) leave the pair None, and this count lets the Overview
-    # say so ("5 monthly STR rows on file") instead of a bare dash. None when
-    # the deal has no STR monthly history.
+    # Review 4 — distinct monthly STR rows on file (review 9: only rows with
+    # both occupancy and ADR extracted). Fewer than twelve (and no stated TTM
+    # line) leave the pair None, and this count lets the Overview say so ("5
+    # monthly STR rows on file") instead of a bare dash. None when the deal
+    # has no STR monthly history.
     trailing_12_months: int | None = None
     # Review 7/8 (important A/B) — True when the STR read RAISED. The web
     # claims "no STR report on the deal" only on an ANSWER (basis None, read

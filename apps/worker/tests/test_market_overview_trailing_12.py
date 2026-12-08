@@ -21,7 +21,7 @@ from dataclasses import replace
 
 from fondok_schemas.str_forecast import STRMonth
 
-from app.api.market import MarketOverview, MarketTtmBlendBlock, resolve_trailing_12, trailing_12_month_count
+from app.api.market import MarketOverview, MarketTtmBlendBlock, complete_str_months, resolve_trailing_12, trailing_12_month_count
 from app.services.market_comp_set import TtmBlend
 
 
@@ -222,3 +222,49 @@ def test_overview_model_carries_the_read_failed_flag_additively() -> None:
     assert m.trailing_12_read_failed is False
     assert "trailing_12_read_failed" in m.model_dump()
     assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_read_failed=True).trailing_12_read_failed is True
+
+
+# ── Review 9 (pre-existing B): RevPAR-only months are neither counted nor averaged ──
+
+
+def _revpar_only(period: str, revpar: float) -> STRMonth:
+    """What the loader materializes for a month with only RevPAR extracted: occupancy / ADR filled with 0.0."""
+    return STRMonth(
+        period=period, occupancy=0.0, adr=0.0, revpar=revpar,
+        comp_set_revpar=revpar / 1.1, revpar_index=1.1, is_historical=True,
+    )
+
+
+def test_b_twelve_rows_with_two_revpar_only_months_are_the_short_history_shape_with_the_real_count() -> None:
+    rows = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    assert len(rows) == 12
+    assert trailing_12_month_count(rows) == 10
+    assert resolve_trailing_12(None, rows) == (None, None, None)
+    assert resolve_trailing_12(_blend(subject_occupancy_pct=None, subject_adr_usd=None), rows) == (None, None, None)
+    # The zeros never reach a mean: the complete rows are the ten real ones.
+    assert [m.period for m in complete_str_months(rows)] == [m.period for m in KIMPTON_MONTHS[:10]]
+
+
+def test_b_twelve_complete_rows_still_give_the_mean() -> None:
+    occ, adr, basis = resolve_trailing_12(None, KIMPTON_MONTHS)
+    assert basis == "monthly_average"
+    assert round(occ, 3) == 0.830 and round(adr) == 229  # type: ignore[arg-type]
+
+
+def test_b_incomplete_rows_beside_twelve_complete_ones_are_left_out_of_the_mean() -> None:
+    """Fourteen rows, two of them RevPAR-only: the count is 12 and the mean is the mean of the twelve complete rows."""
+    rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0)] + KIMPTON_MONTHS
+    assert trailing_12_month_count(rows) == 12
+    occ, adr, basis = resolve_trailing_12(None, rows)
+    full_occ, full_adr, _ = resolve_trailing_12(None, KIMPTON_MONTHS)
+    assert basis == "monthly_average" and occ == full_occ and adr == full_adr
+    # A half-extracted month (occupancy without ADR) is incomplete too.
+    half = KIMPTON_MONTHS[0].model_copy(update={"adr": 0.0, "revpar": 0.0})
+    assert complete_str_months([half]) == []
+    assert trailing_12_month_count([half]) == 0
+
+
+def test_b_a_stated_ttm_line_is_unaffected_by_incomplete_months() -> None:
+    rows = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    occ, adr, basis = resolve_trailing_12(_blend(), rows)
+    assert basis == "str_ttm" and round(occ, 3) == 0.829 and adr == 233.45  # type: ignore[arg-type]

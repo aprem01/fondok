@@ -696,7 +696,11 @@ no stated TTM line falls back to the unweighted mean of the latest twelve monthl
 the row then says so (“mean of the latest 12 monthly STR rows”). That is a count of rows, not a
 checked calendar window: the gate counts twelve distinct monthly periods and the mean takes the
 latest twelve rows as filed, without verifying that they are consecutive months, so the label makes
-no window claim. Fewer than twelve monthly rows and no stated line give a dash that names
+no window claim. A monthly row counts only when both its occupancy and its ADR were extracted: the
+STR loader keeps a month that states only RevPAR (its two missing figures filled as 0) for the
+forecast path, but such a row is neither counted toward the twelve nor averaged into the mean, so
+the mean is a mean of twelve stated figures, never of zeros standing in for missing ones. Fewer
+than twelve complete monthly rows and no stated line give a dash that names
 the count (“5 monthly STR rows on file”) — a shorter average is never printed under a
 trailing-twelve heading. The two are never mixed: a half-stated line (occupancy without ADR, or the
 reverse) prints the stated metric and a dash for the missing one — exactly as Index Analysis prints
