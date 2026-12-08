@@ -142,7 +142,32 @@ vi.mock('@/components/project/WhatJustHappened', () => ({ default: () => null })
 vi.mock('@/components/help/IntroCard', () => ({ IntroCard: () => null }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
-import PartnershipTab, { ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS } from '@/components/project/PartnershipTab';
+/** Terms half-entered: the worker still reports `not_applicable`, with reason
+ *  `awaiting_analyst` and a sentence naming the missing tier. */
+const AWAITING_ANALYST = {
+  deal_id: 'deal-b67bfdee',
+  engines: {
+    partnership: row('partnership', {}, {
+      status: 'not_applicable',
+      inputs: null,
+      run_id: null,
+      not_applicable: {
+        engine: 'partnership',
+        reason: 'awaiting_analyst',
+        message: 'the preferred return is not entered',
+        missing: ['pref_rate'],
+        incomplete: ['tiers'],
+      },
+    }),
+    capital: CAPITAL,
+    returns: RETURNS,
+  },
+} as unknown as EngineOutputsResponse;
+
+import PartnershipTab, {
+  ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS,
+  TOTAL_INVESTED_EQUITY_AWAITING_TERMS,
+} from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
 
 const RERUN = /re-run the Partnership engine/i;
@@ -227,6 +252,68 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(within(reconRow(card, 'Total distributions')).getByText('—')).toBeInTheDocument();
     expect(within(reconRow(card, 'Net profit')).getByText('—')).toBeInTheDocument();
     expect(within(card).queryByText('$7,389,625')).not.toBeInTheDocument();
+  });
+});
+
+describe('PartnershipTab — one predicate gates every Skipped fallback; awaiting_analyst (half-entered terms) is INCLUDED (review-3 nit E)', () => {
+  it('awaiting_analyst: the amber terms notice shows, and the same three fallbacks apply — capital equity, Returns profit, awaiting-terms note', () => {
+    fx.outputs = AWAITING_ANALYST;
+    render(<PartnershipTab />);
+    expect(screen.getByTestId('partnership-terms-incomplete')).toHaveTextContent('the preferred return is not entered');
+    expect(screen.queryByTestId('partnership-not-applicable')).not.toBeInTheDocument();
+    expect(within(summaryRow('Initial Equity Required')).getByText('$20,622,900')).toBeInTheDocument();
+    expect(within(metricLine('Total profit')).getByText('$7,389,625')).toBeInTheDocument();
+    expect(screen.getAllByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).length).toBeGreaterThan(0);
+    expect(screen.queryByText(RERUN)).not.toBeInTheDocument();
+    openCashFlows();
+    const invested = reconCard('Invested equity');
+    expect(within(invested).getByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS)).toBeInTheDocument();
+    expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
+  });
+
+  it('a complete run takes none of the fallbacks, whatever it lacks (the predicate is the engine status, not the payload)', () => {
+    fx.outputs = WITH_TERMS_NO_EQUITY;
+    render(<PartnershipTab />);
+    expect(within(summaryRow('Initial Equity Required')).getByText('—')).toBeInTheDocument();
+    expect(within(metricLine('Total profit')).getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS)).not.toBeInTheDocument();
+    expect(screen.queryByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).not.toBeInTheDocument();
+  });
+});
+
+describe('PartnershipTab — Total invested equity under a known Initial equity on a Skipped engine (review-3 nit F)', () => {
+  it('the Summary row stays "—" and its note says the total is not yet struck and the dash is not a zero', () => {
+    render(<PartnershipTab />);
+    const total = summaryRow('Total Invested Equity');
+    expect(within(total).getByText('—')).toBeInTheDocument();
+    expect(screen.getAllByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS).length).toBeGreaterThan(0);
+    expect(TOTAL_INVESTED_EQUITY_AWAITING_TERMS).toMatch(/the dash is not a zero/);
+    // The initial equity itself still prints — the two rows no longer read as a contradiction.
+    expect(within(summaryRow('Initial Equity Required')).getByText('$20,622,900')).toBeInTheDocument();
+    expect(within(total).queryByText('$20,622,900')).not.toBeInTheDocument();
+  });
+
+  it('the Cash Flows "Invested equity" card: Initial equity required $20,622,900, Total invested equity "—" with the note on that row', () => {
+    render(<PartnershipTab />);
+    openCashFlows();
+    const invested = reconCard('Invested equity');
+    expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
+    const total = reconRow(invested, 'Total invested equity');
+    expect(within(total).getByText('—')).toBeInTheDocument();
+    expect(within(total).getByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).toBeInTheDocument();
+    // The deficit-period deal cash flow is real (year 1 is −$696,369), so the total is unknown, never the initial equity.
+    expect(within(total).queryByText('$20,622,900')).not.toBeInTheDocument();
+  });
+
+  it('a complete run that predates additional-contribution tracking keeps the legacy sentence and no "not yet struck" note', () => {
+    fx.outputs = WITH_TERMS_NO_TOTALS;
+    render(<PartnershipTab />);
+    expect(screen.queryByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).not.toBeInTheDocument();
+    openCashFlows();
+    const invested = reconCard('Invested equity');
+    expect(within(reconRow(invested, 'Total invested equity')).getByText('—')).toBeInTheDocument();
+    expect(within(invested).queryByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).not.toBeInTheDocument();
+    expect(within(invested).getByText(RERUN)).toBeInTheDocument();
   });
 });
 

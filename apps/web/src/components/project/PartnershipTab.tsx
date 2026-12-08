@@ -153,6 +153,13 @@ const pctv = (v: number | undefined, d = 1): string => (has(v) ? fmtPct(v, d) : 
  * sentence told the analyst to "re-run the Partnership engine"; there is
  * nothing to re-run until terms exist, so the note says what unlocks the row.
  */
+/** QA round 5 (review 3, nit F) — the Total invested equity dash beneath a
+ *  known Initial equity on a Skipped engine. The total is initial equity plus
+ *  the deficit-period calls, and those are the engine's to report: the dash is
+ *  "not yet struck", never a zero (the deal cash flow shows deficit periods). */
+export const TOTAL_INVESTED_EQUITY_AWAITING_TERMS =
+  'Initial equity is known; the later capital calls it adds to are reported once partnership terms are entered — the total is not yet struck (the dash is not a zero).';
+
 export const ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS =
   'Deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them) are reported once partnership terms are entered and the engine runs.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
@@ -580,6 +587,24 @@ export default function PartnershipTab() {
   // the Partnership engine reported no contributed equity.
   const capitalEquity = getEngineField<number>(outputs, 'capital', 'equity_amount');
 
+  // Wave 3 (B5) — the worker's verdict that the Partnership engine does not
+  // apply to this deal as configured: `not_applicable` (no terms at all) or
+  // `awaiting_analyst` (terms half-entered; `message` names each tier). Not a
+  // failure — the run is blocked on the analyst, so the tab says so neutrally.
+  //
+  // QA round 5 (review 3, nit E) — ONE predicate, `engineSkipped`, gates every
+  // fallback this tab makes when the engine published nothing: the capital
+  // engine's equity drawn at close stands in for Initial Equity Required, the
+  // Returns engine's levered profit for the Deal-level Total profit, and the
+  // additional-contribution notes say the calls are reported once terms are
+  // entered. `awaiting_analyst` (half-entered terms) is INCLUDED: each of
+  // those figures exists without a split and none of them reads the
+  // half-entered terms, so every fallback is as honest there as with no terms.
+  const partnershipRow = outputs?.engines?.partnership;
+  const engineSkipped = partnershipRow?.status === 'not_applicable';
+  const notApplicable = engineSkipped ? partnershipRow?.not_applicable ?? null : null;
+  const termsIncomplete = notApplicable?.reason === 'awaiting_analyst';
+
   // Derived totals — every value is grounded in an engine field or undefined.
   const totalEquity = (has(gpEquity) && has(lpEquity))
     ? gpEquity + lpEquity
@@ -609,12 +634,17 @@ export default function PartnershipTab() {
     ? totalContributionsFlat
     : (hasAdditional ? totalEquity : undefined);
   // QA round 5 (review C) — the capital-engine equity stands in ONLY when the
-  // partnership engine was Skipped (no terms); a run with terms that published
-  // no GP / LP equity prints "—", never another engine's figure.
-  const partnershipSkipped = outputs?.engines?.partnership?.status === 'not_applicable';
+  // partnership engine was Skipped; a run with terms that published no GP / LP
+  // equity prints "—", never another engine's figure.
   const initialEquity = hasAdditional
     ? ((has(totalContributions) && has(additionalTotal)) ? totalContributions - additionalTotal : undefined)
-    : (totalEquity ?? (partnershipSkipped ? capitalEquity : undefined));
+    : (totalEquity ?? (engineSkipped ? capitalEquity : undefined));
+  // QA round 5 (review 3, nit F) — on a Skipped engine the Initial equity line
+  // is known while Total invested equity is not: the deficit-period calls it
+  // adds to are the engine's to report (the deal cash flow already shows
+  // deficit periods, so they are not "none"). The total stays "—" with a note
+  // saying so, never the initial equity dressed up as the total.
+  const totalInvestedPending = engineSkipped && !hasAdditional && !has(totalContributions);
   const gpInitialEquity = (has(gpEquity) && has(gpAdditional)) ? gpEquity - gpAdditional : gpEquity;
   const lpInitialEquity = (has(lpEquity) && has(lpAdditional)) ? lpEquity - lpAdditional : lpEquity;
 
@@ -632,21 +662,12 @@ export default function PartnershipTab() {
   const prefOverride = Number.isFinite(prefOverrideRaw) ? prefOverrideRaw : undefined;
   const prefRate: number | undefined = prefOverride ?? (has(wLpPrefPct) ? wLpPrefPct : carriedPrefRate);
 
-  // Wave 3 (B5) — the worker's verdict that the Partnership engine does not
-  // apply to this deal as configured: `not_applicable` (no terms at all) or
-  // `awaiting_analyst` (terms half-entered; `message` names each tier). Not a
-  // failure — the run is blocked on the analyst, so the tab says so neutrally.
-  const partnershipRow = outputs?.engines?.partnership;
-  const notApplicable = partnershipRow?.status === 'not_applicable'
-    ? partnershipRow.not_applicable ?? null
-    : null;
-  const termsIncomplete = notApplicable?.reason === 'awaiting_analyst';
   // QA round 5 — the Deal-level card's Total profit (before any split). The
-  // partnership engine's own figure when it ran; on a Skipped engine (no
-  // terms) the Returns engine's levered profit stands in, since the deal-level
-  // return exists without a split. A partnership run that lacks its totals is
+  // partnership engine's own figure when it ran; on a Skipped engine the
+  // Returns engine's levered profit stands in, since the deal-level return
+  // exists without a split. A partnership run that lacks its totals is
   // neither: "—", never a Returns figure dressed as the waterfall's.
-  const dealLevelProfit: number | undefined = has(dealProfit) ? dealProfit : notApplicable ? returnsProfit : undefined;
+  const dealLevelProfit: number | undefined = has(dealProfit) ? dealProfit : engineSkipped ? returnsProfit : undefined;
 
   const hasWorkerPartnership = wGp != null || wLp != null
     || (tierAllocations != null && tierAllocations.length > 0)
@@ -864,8 +885,8 @@ export default function PartnershipTab() {
                     note={
                       hasAdditional
                         ? 'Deficit periods funded as dated pro-rata GP/LP capital calls — the preferred return accrues on them'
-                        : notApplicable
-                          // QA round 5 — Skipped (no terms): nothing to re-run until terms exist.
+                        : engineSkipped
+                          // QA round 5 — Skipped: nothing to re-run until terms exist.
                           ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
                           : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
                     }
@@ -876,7 +897,11 @@ export default function PartnershipTab() {
                     value={money(totalContributions)}
                     valueColor={prov.black}
                     bold
-                    note="Initial equity plus every later call — the basis the equity multiple is struck on"
+                    note={
+                      totalInvestedPending
+                        ? TOTAL_INVESTED_EQUITY_AWAITING_TERMS
+                        : 'Initial equity plus every later call — the basis the equity multiple is struck on'
+                    }
                   />
                   <KeyRow
                     label="GP / Sponsor Ownership"
@@ -1225,8 +1250,8 @@ export default function PartnershipTab() {
                   note={
                     hasAdditional
                       ? 'Initial equity is drawn at close. A deficit period is funded as a dated pro-rata GP/LP capital call (by ownership split) that adds to unreturned capital — the preferred return accrues on it.'
-                      : notApplicable
-                        // QA round 5 (review, important 1) — Skipped (no terms): the same sentence as the Summary row.
+                      : engineSkipped
+                        // QA round 5 (review, important 1) — Skipped: the same sentence as the Summary row.
                         ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
                         : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
                   }
@@ -1237,7 +1262,13 @@ export default function PartnershipTab() {
                     { label: 'Additional contributions — GP', value: money(gpAdditional), muted: has(gpAdditional) && gpAdditional === 0 },
                     { label: 'Additional contributions — LP', value: money(lpAdditional), muted: has(lpAdditional) && lpAdditional === 0 },
                     { label: 'Additional contributions', value: money(additionalTotal), muted: has(additionalTotal) && additionalTotal === 0 },
-                    { label: 'Total invested equity', value: money(totalContributions), total: true },
+                    {
+                      label: 'Total invested equity',
+                      value: money(totalContributions),
+                      total: true,
+                      // QA round 5 (review 3, nit F) — the dash under a known initial equity says why.
+                      note: totalInvestedPending ? TOTAL_INVESTED_EQUITY_AWAITING_TERMS : undefined,
+                    },
                     { label: 'GP share', value: money(gpEquity) },
                     { label: 'LP share', value: money(lpEquity) },
                   ]}
@@ -2131,13 +2162,13 @@ function ReconCard({
 }: {
   title: string;
   note: string;
-  rows: { label: string; value: ReactNode; total?: boolean; muted?: boolean }[];
+  rows: { label: string; value: ReactNode; total?: boolean; muted?: boolean; note?: string }[];
 }) {
   return (
     <SectionCard title={title}>
       {rows.map((r) => (
         <div key={r.label} style={{
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
+          display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '2px 12px',
           fontSize: 13, padding: '7px 0', borderBottom: `1px solid ${palette.hairlineRow}`,
         }}>
           <span style={{ color: r.total ? palette.ink : palette.textSecondary, fontWeight: r.total ? 700 : 400 }}>
@@ -2149,6 +2180,9 @@ function ReconCard({
           }}>
             {r.value}
           </span>
+          {r.note && (
+            <div style={{ flexBasis: '100%', fontSize: 11, color: palette.textMuted, lineHeight: 1.45 }}>{r.note}</div>
+          )}
         </div>
       ))}
       <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>{note}</div>
