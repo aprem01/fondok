@@ -146,3 +146,45 @@ def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(tmp_path: Pa
     assert "Trailing-12 ADR" in text and "$233" in text
     assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
     assert "76.2%" not in text and "$312" not in text and "RevPAR (TTM)" not in text
+
+
+# ── Review 12 (nit C): a half-stated TTM line refuses the missing metric with a reason ──
+
+
+async def test_deck_kpis_on_a_half_stated_line_refuse_the_missing_metric_with_its_reason(monkeypatch) -> None:
+    no_adr = market_api.MarketTtmBlendBlock.of(_blend(subject_adr_usd=None))
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=no_adr)
+    kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis["Trailing-12 Occupancy"] == "82.9%"
+    assert kpis["Trailing-12 ADR"] == f"not available: {live_payload.TRAILING_12_HALF_STATED['adr']}" == "not available: the TTM line states no ADR"
+    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_label
+    assert "$229" not in str(kpis)  # never the monthly mean for the missing half
+
+    no_occ = market_api.MarketTtmBlendBlock.of(_blend(subject_occupancy_pct=None))
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=no_occ)
+    kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis["Trailing-12 Occupancy"] == "not available: the TTM line states no occupancy"
+    assert kpis["Trailing-12 ADR"] == "$233"
+    assert list(kpis) == ["Submarket", "Trailing-12 Occupancy", "Trailing-12 ADR", "Trailing-12 basis"]
+
+    # A fully stated line and the monthly-average basis carry no refusal.
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=market_api.MarketTtmBlendBlock.of(_blend()))
+    assert "not available" not in str(await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach"))  # type: ignore[arg-type]
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None)
+    assert "not available" not in str(await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach"))  # type: ignore[arg-type]
+
+
+async def test_deck_slide_prints_the_half_stated_note(monkeypatch, tmp_path: Path) -> None:
+    from app.export import build_pptx
+    from tests.fixtures.kimpton_export_payload import kimpton_deal, kimpton_memo, kimpton_model
+
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=market_api.MarketTtmBlendBlock.of(_blend(subject_adr_usd=None)))
+    kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach / South Beach, FL")  # type: ignore[arg-type]
+    model = kimpton_model()
+    model["market"]["kpis"] = kpis
+    out = build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "presentation.pptx")
+    text = _kpi_slide_text(Path(out))
+    assert "82.9%" in text
+    assert "not available: the TTM line states no ADR" in text
+    assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
+    assert "$233" not in text and "$229" not in text

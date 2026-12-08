@@ -77,7 +77,7 @@ from .labels import (
     PRICING_NO_TARGET_NOTE,
     noi_before_reserve_label,
 )
-from .refusals import as_float, coerce_reason, collect_refusals, dedupe, refuse, sum_strict
+from .refusals import as_float, coerce_reason, collect_refusals, dedupe, refuse, sum_strict, unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -987,10 +987,23 @@ async def _market_kpis(
             blend=blend.blend, blend_failed=blend.read_failed, caller=_MARKET_KPI_CALLER,
         )
         if trailing.basis is not None and not trailing.read_failed:
+            # Review 12 (nit C): a half-stated STR TTM line prints the stated
+            # metric and a REASONED refusal for the other — as the Overview row
+            # does ("ADR not stated on the TTM line") — never a silent omission
+            # beside a basis label that claims the stated line.
+            half_stated = trailing.basis == "str_ttm" and (trailing.occupancy is None) != (trailing.adr is None)
             if trailing.occupancy is not None:
                 kpis["Trailing-12 Occupancy"] = f"{trailing.occupancy * 100:.1f}%"
+            elif half_stated:
+                kpis["Trailing-12 Occupancy"] = unavailable(
+                    ReasonCode.NO_SOURCE, TRAILING_12_HALF_STATED["occupancy"], "market.trailing_12_occupancy"
+                )
             if trailing.adr is not None:
                 kpis["Trailing-12 ADR"] = f"${trailing.adr:,.0f}"
+            elif half_stated:
+                kpis["Trailing-12 ADR"] = unavailable(
+                    ReasonCode.NO_SOURCE, TRAILING_12_HALF_STATED["adr"], "market.trailing_12_adr"
+                )
             if trailing.basis_label:
                 kpis["Trailing-12 basis"] = trailing.basis_label
     except Exception:  # noqa: BLE001 — KPI panel must never fail the export
@@ -1000,6 +1013,13 @@ async def _market_kpis(
 
 #: Review 11 (nit E) — the label the STR reads log under when the IC deck calls them.
 _MARKET_KPI_CALLER = "live export (Submarket KPIs)"
+
+#: Review 12 (nit C) — the refusal detail for the metric a half-stated STR TTM
+#: line lacks (the deck's mirror of the Overview's "… not stated on the TTM line").
+TRAILING_12_HALF_STATED: dict[str, str] = {
+    "occupancy": "the TTM line states no occupancy",
+    "adr": "the TTM line states no ADR",
+}
 
 
 # ─────────────────── Wave 2/3 conditional sheets (FON-54 follow-up) ───────────────────
