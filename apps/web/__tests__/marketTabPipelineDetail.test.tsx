@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -365,6 +365,22 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
       'existing submarket inventory not in the uploaded reports.',
     ]);
     expect(splitDetailSentences(PLANNED_DETAIL)).toEqual([PLANNED_DETAIL]);
+    // Review 8 (nit B): an explicit allow-list — "Co.", "Inc.", "Fla." are NOT abbreviations that swallow the next sentence.
+    expect(splitDetailSentences(`Rooms were stated by the Co. ${PLANNED_DETAIL}`)).toEqual(['Rooms were stated by the Co.', PLANNED_DETAIL]);
+    expect(splitDetailSentences('Listed by Hilton Inc. Planned projects are listed without key counts.')).toEqual([
+      'Listed by Hilton Inc.',
+      'Planned projects are listed without key counts.',
+    ]);
+    expect(splitDetailSentences('Rows for Miami, Fla. existing submarket inventory not in the uploaded reports.')).toEqual([
+      'Rows for Miami, Fla.',
+      'existing submarket inventory not in the uploaded reports.',
+    ]);
+    expect(splitDetailSentences('Dr. Phillips rows were not counted. Mt. Pleasant rows were. No. 5 is listed.')).toEqual([
+      'Dr. Phillips rows were not counted.',
+      'Mt. Pleasant rows were.',
+      'No. 5 is listed.',
+    ]);
+    expect(SENTENCE_ABBREVIATIONS).toEqual(['St', 'Ft', 'Mt', 'Dr', 'Jr', 'Sr', 'No']);
     expect(splitDetailSentences('')).toEqual([]);
     expect(splitDetailSentences(null)).toEqual([]);
     const note = 'no pipeline rows for St. Louis in St. Louis Pipeline Export.xlsx';

@@ -485,12 +485,17 @@ export function stripPipelineFilterNote(detail: string | null | undefined, note:
 
 /**
  * Review 7 (nit D) — the worker-authored detail as sentences. A boundary is a
- * period followed by whitespace, except after a short capitalized token
- * ("St. Louis", "Ft. Lauderdale", "Mt. Pleasant"), which is an abbreviation,
- * not a sentence end. " — " is never a boundary: the worker's own sentences
- * carry one mid-sentence ("… listed without key counts (…) — no room total
- * can be summed for them."). No regex lookbehind (review-7 important A).
+ * period followed by whitespace, except after one of the place / title
+ * abbreviations in `SENTENCE_ABBREVIATIONS` ("St. Louis", "Ft. Lauderdale",
+ * "Mt. Pleasant", "Dr.", "Jr.", "Sr.", "No. 5"). Review 8 (nit B): an explicit
+ * allow-list, not a length rule — "Co.", "Inc.", "Fla." end a sentence like
+ * any other word, so two worker sentences are never merged. " — " is never a
+ * boundary: the worker's own sentences carry one mid-sentence ("… listed
+ * without key counts (…) — no room total can be summed for them."). No regex
+ * lookbehind (review-7 important A).
  */
+export const SENTENCE_ABBREVIATIONS = ['St', 'Ft', 'Mt', 'Dr', 'Jr', 'Sr', 'No'] as const;
+const ABBREVIATION_BEFORE_PERIOD = new RegExp(`(^|[\\s(])(${SENTENCE_ABBREVIATIONS.join('|')})$`);
 export function splitDetailSentences(detail: string | null | undefined): string[] {
   const text = detail?.trim() ?? '';
   if (!text) return [];
@@ -500,7 +505,7 @@ export function splitDetailSentences(detail: string | null | undefined): string[
   let m: RegExpExecArray | null;
   while ((m = boundary.exec(text)) !== null) {
     const before = text.slice(start, m.index);
-    if (/(^|[\s(])[A-Z][a-z]{0,2}$/.test(before)) continue;
+    if (ABBREVIATION_BEFORE_PERIOD.test(before)) continue;
     out.push(text.slice(start, m.index + 1));
     start = m.index + m[0].length;
   }
