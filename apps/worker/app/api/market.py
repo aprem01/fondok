@@ -555,18 +555,31 @@ async def _market_blocks(
         out["ttm_blend_failed"] = True  # the blend could not be read either
         return out
     lanes = _partition_by_lane(records)
-    # Review 11 (important A): the comp set and the TTM blend each have their
-    # own try — a comp-set derivation failure no longer blanks the blend (and
-    # vice versa), so neither can silently change the other's answer.
+    # Review 11 (important A) / review 12 (nit D): the STR inputs are built
+    # ONCE, in their own try; the comp set and the TTM blend each derive from
+    # them in their own try — a failure in one never blanks the other, and one
+    # failure logs once.
+    str_inputs = None
+    str_inputs_failed = False
     try:
         str_rows = lanes["STR"]
         if str_rows:
-            out["comp_set"] = MarketCompSetBlock.of(derive_comp_set_from_inputs(build_str_inputs(str_rows)))
+            str_inputs = build_str_inputs(str_rows)
     except Exception:
-        logger.exception("market_overview: comp-set read failed")
-    blend_read = await read_ttm_blend(session, deal_id=deal_id, tenant_id=tenant_id, records=records)
-    out["ttm_blend"] = blend_read.blend
-    out["ttm_blend_failed"] = blend_read.read_failed
+        logger.exception("market_overview: STR inputs could not be built")
+        str_inputs_failed = True
+    if str_inputs is not None:
+        try:
+            out["comp_set"] = MarketCompSetBlock.of(derive_comp_set_from_inputs(str_inputs))
+        except Exception:
+            logger.exception("market_overview: comp-set read failed")
+    if str_inputs_failed:
+        out["ttm_blend_failed"] = True  # already logged above — no second line
+    elif str_inputs is not None:
+        blend_read = await read_ttm_blend(session, deal_id=deal_id, tenant_id=tenant_id, inputs=str_inputs)
+        out["ttm_blend"] = blend_read.blend
+        out["ttm_blend_failed"] = blend_read.read_failed
+    # (no STR lane: ttm_blend None, not failed — an answer)
     try:
         ms_rows = lanes["MARKET_STUDY"]
         # ``no_document`` only when NO extraction on the deal is in the lane
@@ -606,25 +619,30 @@ async def read_ttm_blend(
     deal_id: UUID | str,
     tenant_id: UUID | str,
     records: list[dict[str, Any]] | None = None,
+    inputs: Any | None = None,
     caller: str = "market_overview",
 ) -> TtmBlendRead:
     """The deal's STR-lane TTM blend, best-effort, in its own try.
 
     Reads only the STR lane (no comp-set, pipeline or demand derivation), so
     the IC deck can use it without running the whole Market tab (review 11,
-    nit E). ``records`` lets the overview pass the extraction rows it already
-    fetched; ``caller`` prefixes the log line so an export-path failure is not
-    filed under ``market_overview``.
+    nit E). ``inputs`` (review 12, nit D) lets the overview pass the STR
+    inputs it already built — nothing is partitioned or built again;
+    ``records`` lets a caller pass fetched extraction rows; with neither the
+    rows are read here. ``caller`` prefixes the log line so an export-path
+    failure is not filed under ``market_overview``.
     """
     try:
-        if records is None:
-            records = await _extraction_records(
-                session, deal_id=UUID(str(deal_id)), tenant_id=UUID(str(tenant_id)), doc_types=_MARKET_DOC_TYPES
-            )
-        str_rows = _partition_by_lane(records)["STR"]
-        if not str_rows:
-            return TtmBlendRead()
-        blend = derive_ttm_blend(build_str_inputs(str_rows))
+        if inputs is None:
+            if records is None:
+                records = await _extraction_records(
+                    session, deal_id=UUID(str(deal_id)), tenant_id=UUID(str(tenant_id)), doc_types=_MARKET_DOC_TYPES
+                )
+            str_rows = _partition_by_lane(records)["STR"]
+            if not str_rows:
+                return TtmBlendRead()
+            inputs = build_str_inputs(str_rows)
+        blend = derive_ttm_blend(inputs)
         return TtmBlendRead(blend=MarketTtmBlendBlock.of(blend) if blend else None)
     except Exception:  # noqa: BLE001 — never a 500 / never a failed export
         logger.exception("%s: TTM blend read failed", caller)
@@ -1053,7 +1071,8 @@ async def read_trailing_12(
     a "no stated TTM line" basis that Index Analysis would contradict.
     """
     if blend_failed:
-        logger.warning("%s: trailing-12 not resolved — the TTM blend could not be read", caller)
+        # Review 12 (nit D): the blend failure was logged where it happened —
+        # no second line for the same event.
         return Trailing12Read(read_failed=True)
     try:
         from ..services import str_forecast_loader

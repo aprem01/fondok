@@ -37,7 +37,7 @@ async def _never_awaited(*args, **kwargs):  # noqa: ARG001
 def _patch(monkeypatch, *, rows, blend, blend_failed: bool = False) -> None:
     """Review 11 (nit E): the deck reads ONLY the two STR helpers — the whole
     Market tab (``_market_blocks``) and the market-study reader are off limits."""
-    async def ttm_blend(session, *, deal_id, tenant_id, records=None, caller="market_overview"):  # noqa: ARG001
+    async def ttm_blend(session, *, deal_id, tenant_id, records=None, inputs=None, caller="market_overview"):  # noqa: ARG001
         return market_api.TtmBlendRead(blend=blend, read_failed=blend_failed)
 
     async def history(session, *, deal_id, tenant_id):  # noqa: ARG001

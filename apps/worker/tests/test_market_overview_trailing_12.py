@@ -457,3 +457,75 @@ def test_r11d_overview_model_carries_the_basis_label_additively() -> None:
         trailing_12_basis_label="STR TTM — the report's stated trailing-twelve-month subject line",
     )
     assert with_label.model_dump()["trailing_12_basis_label"].startswith("STR TTM")
+
+
+# ── Review 12 (nit D): build once, log once ──────────────────────────────────
+
+
+async def test_r12d_str_inputs_and_lanes_are_built_once_per_overview(monkeypatch) -> None:
+    from uuid import uuid4
+
+    from app.api import market as market_api
+
+    calls = {"partition": 0, "build": 0, "records": 0}
+
+    async def records(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+        calls["records"] += 1
+        return [{"id": "rec-1"}]
+
+    def partition(recs):  # noqa: ARG001
+        calls["partition"] += 1
+        return {"STR": [object()], "MARKET_STUDY": []}
+
+    def build(rows):  # noqa: ARG001
+        calls["build"] += 1
+        return object()
+
+    monkeypatch.setattr(market_api, "_extraction_records", records)
+    monkeypatch.setattr(market_api, "_partition_by_lane", partition)
+    monkeypatch.setattr(market_api, "build_str_inputs", build)
+    monkeypatch.setattr(market_api, "derive_comp_set_from_inputs", lambda inp: None)
+    monkeypatch.setattr(market_api, "derive_ttm_blend", lambda inp: _blend())
+    out = await market_api._market_blocks(None, deal_id=uuid4(), tenant_id=uuid4())  # type: ignore[arg-type]
+    assert out["ttm_blend"] is not None and out["ttm_blend_failed"] is False
+    assert calls == {"records": 1, "partition": 1, "build": 1}
+
+
+async def test_r12d_read_ttm_blend_with_inputs_neither_reads_nor_builds(monkeypatch) -> None:
+    from app.api import market as market_api
+
+    def never(*args, **kwargs):  # noqa: ARG001
+        raise AssertionError("inputs were passed in — nothing to read, partition or build")
+
+    async def never_async(*args, **kwargs):  # noqa: ARG001
+        raise AssertionError("inputs were passed in — no extraction read")
+
+    monkeypatch.setattr(market_api, "_extraction_records", never_async)
+    monkeypatch.setattr(market_api, "_partition_by_lane", never)
+    monkeypatch.setattr(market_api, "build_str_inputs", never)
+    monkeypatch.setattr(market_api, "derive_ttm_blend", lambda inp: _blend())
+    read = await market_api.read_ttm_blend(None, deal_id="d", tenant_id="t", inputs=object())  # type: ignore[arg-type]
+    assert read.read_failed is False and read.blend is not None
+
+
+async def test_r12d_one_str_inputs_failure_logs_exactly_once(monkeypatch, caplog) -> None:
+    """The build fails → one log line; the comp set is skipped silently, the blend
+    is marked failed without a second line, and `read_trailing_12` adds none."""
+    import logging
+    from uuid import uuid4
+
+    from app.api import market as market_api
+
+    def boom(rows):  # noqa: ARG001
+        raise ValueError("unparsable STR rows")
+
+    _str_lane(monkeypatch, market_api)
+    monkeypatch.setattr(market_api, "build_str_inputs", boom)
+    with caplog.at_level(logging.WARNING, logger="app.api.market"):
+        out = await market_api._market_blocks(None, deal_id=uuid4(), tenant_id=uuid4())  # type: ignore[arg-type]
+        read = await market_api.read_trailing_12(None, deal_id="d", tenant_id="t", blend=out["ttm_blend"], blend_failed=out["ttm_blend_failed"])  # type: ignore[arg-type]
+    assert out["comp_set"] is None and out["ttm_blend_failed"] is True
+    assert read.read_failed is True
+    failures = [r for r in caplog.records if r.levelno >= logging.WARNING and r.name == "app.api.market"]
+    assert len(failures) == 1, [r.getMessage() for r in failures]
+    assert "STR inputs could not be built" in failures[0].getMessage()
