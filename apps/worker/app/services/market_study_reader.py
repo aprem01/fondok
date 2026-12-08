@@ -85,7 +85,7 @@ Pure functions — no DB, no I/O.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
@@ -620,8 +620,27 @@ def _pick_existing_rooms(
        rooms (the generic extractor's home for the report header).
     3. Otherwise the latest actual year of the supply series.
     Pipeline, subject-hotel and comp-set room counts never qualify.
+
+    Review 10 (important B): a candidate of 0 is the extractor's blank, not a
+    count — it is treated like a bare "rooms" figure and the search goes on
+    through the later candidates (the header figure, the latest actual year of
+    the supply series). The 0 is returned only when NO qualifying candidate is
+    non-zero, so the caller's stated-0-is-blank rule applies to a report that
+    states 0 and nothing else, never to one that also states the inventory.
     """
     forbid = PIPELINE_TOKENS | NOT_SUBMARKET_TOKENS
+    zero: tuple[int, str | None, FieldRef] | None = None
+    for cand in _existing_rooms_candidates(rows, forbid=forbid, as_of_year=as_of_year):
+        if cand[0] != 0:
+            return cand
+        zero = zero or cand
+    return zero
+
+
+def _existing_rooms_candidates(
+    rows: Sequence[FieldRow], *, forbid: frozenset[str], as_of_year: int
+) -> Iterator[tuple[int, str | None, FieldRef]]:
+    """Every qualifying existing-inventory figure, best source first."""
     remaining = list(rows)
     while True:
         undated = _pick_rooms(
@@ -631,32 +650,33 @@ def _pick_existing_rooms(
         if undated is None:
             break
         if set(_path_tokens(undated[2].field_name)) & EXISTING_TOKENS:
-            return undated
-        # A bare undated "rooms" figure that doesn't say what it is — skip
-        # it and look for the next explicit one.
+            yield undated
+        # A bare undated "rooms" figure that doesn't say what it is (or a
+        # candidate already yielded) — drop it and look for the next one.
         remaining = [
             r for r in remaining
             if not (r.field_name == undated[2].field_name and r.doc_id == undated[2].doc_id)
         ]
-    header = _pick_rooms(
-        rows, prefixes=("property_overview.",), require_all=frozenset(), require_any=ROOMS_TOKENS,
-        forbid=forbid, year_mode="undated", as_of_year=as_of_year,
-    )
-    while header is not None and not (set(_path_tokens(header[2].field_name)) & frozenset({"inventory", "existing"})):
-        rows = [
-            r for r in rows
+    header_rows = list(rows)
+    while True:
+        header = _pick_rooms(
+            header_rows, prefixes=("property_overview.",), require_all=frozenset(), require_any=ROOMS_TOKENS,
+            forbid=forbid, year_mode="undated", as_of_year=as_of_year,
+        )
+        if header is None:
+            break
+        if set(_path_tokens(header[2].field_name)) & frozenset({"inventory", "existing"}):
+            yield header
+        header_rows = [
+            r for r in header_rows
             if not (r.field_name == header[2].field_name and r.doc_id == header[2].doc_id)
         ]
-        header = _pick_rooms(
-            rows, prefixes=("property_overview.",), require_any=ROOMS_TOKENS, forbid=forbid,
-            year_mode="undated", as_of_year=as_of_year,
-        )
-    if header is not None:
-        return header
-    return _pick_rooms(
+    dated = _pick_rooms(
         rows, prefixes=("market_study.",), require_any=ROOMS_TOKENS, forbid=forbid,
         year_mode="dated", as_of_year=as_of_year,
     )
+    if dated is not None:
+        yield dated
 
 
 def _pick_reported_share(

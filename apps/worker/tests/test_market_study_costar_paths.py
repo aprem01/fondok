@@ -928,3 +928,48 @@ def test_qa5_r9_a_real_inventory_is_untouched_by_the_zero_rule() -> None:
     assert s.existing_rooms == 23_100 and s.existing_reason is None
     assert s.under_construction_pct is not None and round(s.under_construction_pct, 1) == 5.7
     assert s.detail is None
+
+
+def test_qa5_r10_a_stated_zero_header_yields_to_the_supply_series_inventory() -> None:
+    """Review 10 (important B): a 0 header figure does not blank the row when the
+    report carries the real inventory under another qualifying field — the
+    latest actual year of the supply series wins, with its period label and a
+    computed share; no stated-0 sentence."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3),
+        _row("market_study.supply.rooms_2025", 23_100, page=6),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms == 23_100 and s.existing_period_label == "2025"
+    assert s.existing_reason is None
+    assert s.under_construction_pct is not None and round(s.under_construction_pct, 1) == 5.7
+    assert s.under_construction_pct_basis == "computed"
+    assert s.reason is None and s.detail is None
+    names = [r.field_name for r in s.inputs]
+    assert "market_study.supply.rooms_2025" in names
+    assert "property_overview.existing_inventory_rooms" not in names
+
+
+def test_qa5_r10_a_stated_zero_market_study_figure_yields_to_the_header_inventory() -> None:
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("market_study.supply.existing_rooms", 0, unit="rooms", page=6),
+        _row("property_overview.existing_inventory_rooms", 22_800, page=3),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms == 22_800 and s.existing_reason is None and s.detail is None
+
+
+def test_qa5_r10_only_zero_candidates_still_take_the_stated_zero_rule() -> None:
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("market_study.supply.existing_rooms", 0, unit="rooms", page=6),
+        _row("property_overview.existing_inventory_rooms", 0, page=3),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms is None and s.existing_reason == REASON_NO_SOURCE
+    assert s.detail is not None and "stated as 0" in s.detail
