@@ -433,3 +433,27 @@ def test_r11a_overview_model_carries_the_blend_failed_flag_additively() -> None:
     m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
     assert m.ttm_blend_failed is False
     assert "ttm_blend_failed" in m.model_dump()
+
+
+# ── Review 11 (nit D): the worker is the single source of the basis label ────
+
+
+def test_r11d_the_read_carries_the_basis_label_from_the_one_dict() -> None:
+    from app.api.market import TRAILING_12_BASIS_LABEL, Trailing12Read
+
+    assert Trailing12Read(basis="str_ttm").basis_label == TRAILING_12_BASIS_LABEL["str_ttm"]
+    assert Trailing12Read(basis="monthly_average").basis_label == TRAILING_12_BASIS_LABEL["monthly_average"]
+    assert Trailing12Read().basis_label is None
+    assert Trailing12Read(read_failed=True).basis_label is None
+    assert set(TRAILING_12_BASIS_LABEL) == {"str_ttm", "monthly_average"}
+
+
+def test_r11d_overview_model_carries_the_basis_label_additively() -> None:
+    m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
+    assert m.trailing_12_basis_label is None
+    with_label = MarketOverview(
+        deal_id="00000000-0000-0000-0000-000000000001",
+        trailing_12_basis="str_ttm",
+        trailing_12_basis_label="STR TTM — the report's stated trailing-twelve-month subject line",
+    )
+    assert with_label.model_dump()["trailing_12_basis_label"].startswith("STR TTM")

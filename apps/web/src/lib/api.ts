@@ -2478,6 +2478,9 @@ export interface MarketOverviewResult {
    *  mean of the monthly STR rows (`monthly_average`, only when no stated
    *  line exists). Absent on an older worker; null with no source. */
   trailing_12_basis?: 'str_ttm' | 'monthly_average' | null;
+  /** Review 11 — the basis worded for a reader, from the worker's one dict; the
+   *  web prints it and falls back to its own copy only on an older worker. */
+  trailing_12_basis_label?: string | null;
   /** Review 4 — distinct monthly STR rows on file. Fewer than 12 (and no
    *  stated TTM line) leave the pair null; the row then says how many rows
    *  there were instead of printing a shorter average under "Trailing-12". */

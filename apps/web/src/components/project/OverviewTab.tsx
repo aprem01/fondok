@@ -308,6 +308,8 @@ interface PropertyMeta {
   trailingAdr: number | null;
   /** QA round 5 — which trailing-twelve the pair is (see `TRAILING_12_BASIS_LABEL`); null on an older worker / no source. */
   trailingBasis: Trailing12Basis | null;
+  /** Review 11 — the worker's wording of the basis (null: older worker → `TRAILING_12_BASIS_LABEL`). */
+  trailingBasisLabel: string | null;
   /** Review 4 — distinct monthly STR rows with both occupancy and ADR (null: unknown / none). */
   trailingMonths: number | null;
   /** Review 10 — monthly STR rows on file, complete or not (null: older worker / none). */
@@ -322,7 +324,7 @@ interface PropertyMeta {
   trailingAnswered: boolean;
 }
 const EMPTY_META: PropertyMeta = {
-  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null, trailingMonths: null,
+  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null, trailingBasisLabel: null, trailingMonths: null,
   trailingRowsOnFile: null,
   trailingAnswered: false,
 };
@@ -335,6 +337,12 @@ type Trailing12Basis = NonNullable<MarketOverviewResult['trailing_12_basis']>;
  * Analysis printed the STR report's stated TTM line (82.9% / $233). The worker
  * now resolves one trailing-twelve (`resolve_trailing_12`) and names its basis;
  * the row prints that basis under its label so the two tabs read as one figure.
+ *
+ * Review 11 (nit D): the worker is the single source of this wording
+ * (`TRAILING_12_BASIS_LABEL` in `apps/worker/app/api/market.py`, sent as
+ * `trailing_12_basis_label`); this copy is printed only for an older worker
+ * that sends the basis without its label, and `trailing12BasisLabelMirror.test.ts`
+ * fails the suite if the two drift apart.
  */
 export const TRAILING_12_BASIS_LABEL: Record<Trailing12Basis, string> = {
   str_ttm: 'STR TTM — the report\'s stated trailing-twelve-month subject line',
@@ -504,6 +512,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           property_type: o.property_type?.trim() || null,
           trailingOcc: o.trailing_12_occupancy ?? null, trailingAdr: o.trailing_12_adr ?? null,
           trailingBasis: o.trailing_12_basis === 'str_ttm' || o.trailing_12_basis === 'monthly_average' ? o.trailing_12_basis : null,
+          trailingBasisLabel: typeof o.trailing_12_basis_label === 'string' && o.trailing_12_basis_label.trim() ? o.trailing_12_basis_label.trim() : null,
           // Review 8 (important A): a failed STR read is not an answer — no
           // reason, no short-history count; the row keeps its plain dash.
           trailingMonths:
@@ -1088,12 +1097,13 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         '→ Historical P&L', 'pl',
         meta.trailingBasis
           ? {
-              labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis],
+              // Review 11 (nit D): the worker's wording first; the local copy only for an older worker.
+              labelSub: meta.trailingBasisLabel ?? TRAILING_12_BASIS_LABEL[meta.trailingBasis],
               // Review 6 (nit C): a half-stated STR TTM line names the metric it lacks.
               sub:
                 meta.trailingBasis === 'str_ttm' && (meta.trailingOcc == null) !== (meta.trailingAdr == null)
                   ? trailing12HalfStatedNote(meta.trailingOcc == null ? 'occupancy' : 'adr')
-                  : TRAILING_12_BASIS_LABEL[meta.trailingBasis],
+                  : meta.trailingBasisLabel ?? TRAILING_12_BASIS_LABEL[meta.trailingBasis],
             }
           // Review 4: no figure because the STR history is shorter than twelve months — say how short.
           : meta.trailingOcc == null && meta.trailingAdr == null && meta.trailingMonths != null && meta.trailingMonths < 12

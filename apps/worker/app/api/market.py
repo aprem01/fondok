@@ -804,6 +804,10 @@ class MarketOverview(BaseModel):
     # monthly STR rows on file") instead of a bare dash. None when the deal
     # has no STR monthly history.
     trailing_12_months: int | None = None
+    # Review 11 (nit D) — the basis worded for a reader, from
+    # ``TRAILING_12_BASIS_LABEL``; the web prints THIS and keeps its own copy
+    # only as the fallback for an older worker. Additive.
+    trailing_12_basis_label: str | None = None
     # Review 10 (important C) — monthly STR rows on file, complete or not, so
     # the short-history line can say "N of M rows carry both occupancy and
     # ADR". None when the deal has no STR monthly history. Additive.
@@ -1021,6 +1025,12 @@ class Trailing12Read:
     rows_on_file: int | None = None
     read_failed: bool = False
 
+    @property
+    def basis_label(self) -> str | None:
+        """Review 11 (nit D): the basis worded for a reader — the ONE source the
+        Overview row and the IC deck print (``TRAILING_12_BASIS_LABEL``)."""
+        return TRAILING_12_BASIS_LABEL[self.basis] if self.basis else None
+
 
 async def read_trailing_12(
     session: AsyncSession,
@@ -1152,6 +1162,7 @@ async def market_overview(
         trailing_12_occupancy=trailing.occupancy,
         trailing_12_adr=trailing.adr,
         trailing_12_basis=trailing.basis,
+        trailing_12_basis_label=trailing.basis_label,
         trailing_12_months=trailing.months,
         trailing_12_rows_on_file=trailing.rows_on_file,
         trailing_12_read_failed=trailing.read_failed,

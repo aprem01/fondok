@@ -2363,6 +2363,20 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     expect(TRAILING_12_BASIS_LABEL.str_ttm).toBe('STR TTM — the report\'s stated trailing-twelve-month subject line');
   });
 
+  it('prints the worker\'s own basis wording when it sends one, and its local copy only for an older worker (review-11 nit D)', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm', trailing_12_basis_label: 'STR TTM — worded by the worker' };
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / $233'));
+    expect(trailingSub()).toBe('STR TTM — worded by the worker');
+    expect(trailingPopover()).toContain('STR TTM — worded by the worker');
+    expect(trailingPopover()).not.toContain(TRAILING_12_BASIS_LABEL.str_ttm);
+    unmount();
+    // Blank / missing label → the local copy (an older worker).
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm', trailing_12_basis_label: '   ' };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm));
+  });
+
   it('falls back to the monthly mean only when the worker says so, and names that basis', async () => {
     overviewRef.value = { trailing_12_occupancy: 0.83, trailing_12_adr: 229, trailing_12_basis: 'monthly_average' };
     render(<OverviewTab projectId="deal-uuid-1" />);
