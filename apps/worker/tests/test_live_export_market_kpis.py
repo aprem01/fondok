@@ -118,7 +118,10 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
 
     # The detail helper: plain count when an older read carries no on-file count.
     assert live_payload.trailing_12_short_history_detail(5, None) == "5 monthly STR rows on file"
-    assert live_payload.trailing_12_short_history_detail(1, 1) == "1 of 1 monthly STR rows carry both occupancy and ADR"
+    assert live_payload.trailing_12_short_history_detail(1, None) == "1 monthly STR row on file"
+    # Review 14 (nit F): singular when ONE row is on file, as the web helper reads.
+    assert live_payload.trailing_12_short_history_detail(1, 1) == "1 of 1 monthly STR row carries both occupancy and ADR"
+    assert live_payload.trailing_12_short_history_detail(1, 5) == "1 of 5 monthly STR rows carry both occupancy and ADR"
 
 
 async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> None:

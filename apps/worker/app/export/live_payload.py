@@ -1053,7 +1053,10 @@ def trailing_12_short_history_detail(months: int, rows_on_file: int | None) -> s
     "N of M monthly STR rows carry both occupancy and ADR" (plain count when an
     older read carries no on-file count)."""
     if rows_on_file is not None and rows_on_file >= months:
-        return f"{months} of {rows_on_file} monthly STR rows carry both occupancy and ADR"
+        # Review 14 (nit F): the verb agrees with the on-file count, as the
+        # web's trailing12ShortHistoryLabel does ("1 of 1 … row carries").
+        verb = "row carries" if rows_on_file == 1 else "rows carry"
+        return f"{months} of {rows_on_file} monthly STR {verb} both occupancy and ADR"
     return f"{months} monthly STR {'row' if months == 1 else 'rows'} on file"
 
 
