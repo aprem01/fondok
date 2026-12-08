@@ -655,10 +655,40 @@ def test_qa5_reported_nonzero_share_still_wins_beside_summed_rooms() -> None:
     assert s.under_construction_pct == 3.1 and s.under_construction_pct_basis == "reported"
 
 
+def test_qa5_reported_zero_share_yields_whenever_the_rooms_were_summed() -> None:
+    """Review 2 (important A): with NO stated total row the rooms are summed
+    from the list, yet a stated 0% share still printed beside them — "673
+    rooms · 0.0% of supply". A 0% share is the blank whenever the stage's
+    rooms basis is summed, stated total or not; the share is computed."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+        _row("property_overview.final_planning_pct_of_inventory", 0.0, page=3),
+        *_report_hotel(1, name="Project A", keys=147, status="under_construction"),
+        *_report_hotel(2, name="Project B", keys=289, status="under_construction"),
+        *_report_hotel(3, name="Project C", keys=147, status="under_construction"),
+        *_report_hotel(4, name="Project D", keys=90, status="under_construction"),
+        *_report_hotel(5, name="Project E", keys=231, status="final_planning"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 673 and s.under_construction_rooms_basis == "summed"
+    assert s.under_construction_pct is not None and round(s.under_construction_pct, 1) == 2.9  # 673 ÷ 23,100
+    assert s.under_construction_pct_basis == "computed"
+    assert s.final_planning_rooms == 231 and s.final_planning_rooms_basis == "summed"
+    assert s.final_planning_pct == 1.0 and s.final_planning_pct_basis == "computed"  # 231 ÷ 23,100
+    names = [r.field_name for r in s.inputs]
+    assert "property_overview.under_construction_pct_of_inventory" not in names
+    assert "property_overview.final_planning_pct_of_inventory" not in names
+    assert s.reason is None
+
+
 def test_qa5_listed_hotels_without_keys_render_a_dash_not_the_reported_zero() -> None:
-    """Review (nit 4): five Planned hotels listed with no key counts cannot be
-    summed, so the reported 0 would have printed "Planned 0 rooms" again. Listed
-    but unsummable → None (the UI's dash), never 0."""
+    """Review (nit 4 / review-2 nit D): five Planned hotels listed with no key
+    counts cannot be summed, so the reported 0 would have printed "Planned 0
+    rooms" again. Listed but unsummable → None (the UI's dash), never 0; the
+    stated 0 stays among the inputs so the caption can say what the report
+    stated, and the detail says the projects are listed without key counts."""
     rows = [
         _row("property_overview.submarket", "Miami Beach", page=1),
         _row("property_overview.planned_rooms", 0, page=3),
@@ -670,7 +700,30 @@ def test_qa5_listed_hotels_without_keys_render_a_dash_not_the_reported_zero() ->
     assert len([h for h in s.pipeline_hotels or [] if h.bucket == "planned"]) == 5
     assert all(h.keys is None for h in s.pipeline_hotels or [])
     assert s.planned_rooms is None and s.planned_rooms_basis is None
-    assert "property_overview.planned_rooms" not in [r.field_name for r in s.inputs]
+    assert "property_overview.planned_rooms" in [r.field_name for r in s.inputs]
+    assert s.detail is not None
+    assert "Planned projects are listed without key counts (the report states 0 rooms for the stage)" in s.detail
+
+
+def test_qa5_unsummable_under_construction_is_not_called_missing_from_the_reports() -> None:
+    """Review-2 nit D: the stage's reason/detail used to read "under-construction
+    rooms not in the uploaded reports" — false when the report listed the
+    projects and stated 0. Keep no_source (nothing to show) but say why."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+    ]
+    for n, name in enumerate(["A", "B"], start=1):
+        p = f"property_overview.pipeline_hotel_{n}"
+        rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "under_construction", page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms is None and s.under_construction_pct is None
+    assert s.reason == REASON_NO_SOURCE
+    assert s.detail is not None
+    assert "Under-construction projects are listed without key counts (the report states 0 rooms for the stage)" in s.detail
+    assert "not in the uploaded reports" not in s.detail
+    assert "property_overview.rooms_under_construction_count" in [r.field_name for r in s.inputs]
 
 
 def test_qa5_reported_zero_with_an_empty_bucket_is_still_the_reports_zero() -> None:

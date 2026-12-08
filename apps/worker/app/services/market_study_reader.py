@@ -900,6 +900,9 @@ class _StageRooms:
     #: The report stated 0 for this stage while projects in it were listed — the
     #: stated figure was treated as a blank (so a stated 0% share is one too).
     reported_zero_overridden: bool = False
+    #: Projects in this stage are listed but none carries a key count, so there
+    #: was nothing to sum: the stage is unknown, not "not in the reports".
+    listed_unsummable: bool = False
 
 
 def _stage_rooms(
@@ -927,6 +930,13 @@ def _stage_rooms(
     if summed is not None and summed[0] > 0:
         inputs.extend(summed[1])
         return _StageRooms(summed[0], "summed", overridden)
+    if listed > 0:
+        # Listed, but no project carries a key count. The stated 0 (when there
+        # is one) stays among the inputs so the caption can say what the report
+        # stated; the figure itself is unknown, never 0.
+        if reported is not None:
+            inputs.append(reported[2])
+        return _StageRooms(None, None, overridden, listed_unsummable=True)
     return _StageRooms(None, None, overridden)
 
 
@@ -1048,12 +1058,14 @@ def read_supply_growth(
             return None
         return round(n / existing_rooms * 100.0, 4)
 
-    # A stated share is the report's own figure — except a 0% beside a stated
-    # 0 count the list overrode (review, QA round 5): that 0% is the same
-    # blank, and "673 rooms · 0.0% of supply" would mix the two. The share is
-    # then computed from the summed rooms over existing inventory.
+    # A stated share is the report's own figure — except a 0% beside rooms
+    # that came from summing the listed projects (review, QA round 5): whether
+    # the report stated 0 for the stage or stated no total at all, a 0% share
+    # beside a non-empty list is the same blank, and "673 rooms · 0.0% of
+    # supply" would mix the two. The share is then computed from the summed
+    # rooms over existing inventory.
     uc_share = _pick_reported_share(rows, frozenset({"under", "construction"}))
-    if uc_share is not None and not (uc_stage.reported_zero_overridden and uc_share[0] == 0):
+    if uc_share is not None and not (uc_stage.basis == "summed" and uc_share[0] == 0):
         uc_pct: float | None = uc_share[0]
         uc_basis: ShareBasis | None = "reported"
         inputs.append(uc_share[1])
@@ -1062,7 +1074,7 @@ def read_supply_growth(
         uc_basis = "computed" if uc_pct is not None else None
 
     fp_share = _pick_reported_share(rows, frozenset({"final", "planning"}))
-    if fp_share is not None and not (fp_stage.reported_zero_overridden and fp_share[0] == 0):
+    if fp_share is not None and not (fp_stage.basis == "summed" and fp_share[0] == 0):
         fp_pct: float | None = fp_share[0]
         fp_basis: ShareBasis | None = "reported"
         inputs.append(fp_share[1])
@@ -1078,14 +1090,31 @@ def read_supply_growth(
 
     reason: str | None = None
     details: list[str] = []
+    # Review (QA round 5, nit D): a stage whose projects are listed without key
+    # counts is not "not in the uploaded reports" — the report listed them (and
+    # may have stated 0). Say that instead, naming what the report stated.
+    unsummable = [
+        (label, stage)
+        for label, stage in (
+            ("Under-construction", uc_stage), ("Final-planning", fp_stage), ("Planned", planned_stage),
+        )
+        if stage.listed_unsummable
+    ]
+    for label, stage in unsummable:
+        details.append(
+            f"{label} projects are listed without key counts"
+            + (" (the report states 0 rooms for the stage)" if stage.reported_zero_overridden else "")
+            + " — no room total can be summed for them."
+        )
     if uc_pct is None:
         reason = REASON_NO_SOURCE
         missing = []
-        if uc_rooms is None:
+        if uc_rooms is None and not uc_stage.listed_unsummable:
             missing.append("under-construction rooms")
         if not existing_rooms:
             missing.append("existing submarket inventory")
-        details.append(f"{' and '.join(missing) or 'Supply pipeline'} not in the uploaded reports.")
+        if missing or not uc_stage.listed_unsummable:
+            details.append(f"{' and '.join(missing) or 'Supply pipeline'} not in the uploaded reports.")
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
 
