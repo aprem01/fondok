@@ -926,9 +926,34 @@ describe('SupplyPipeline — the stated-0 → summed sentence reaches the valued
     render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, detail: null }} />);
     expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
     cleanup();
-    render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, detail: UC_ZERO }} />);
+    // Review 14 (nit G): a SUMMED Under construction row (673 from the four listed
+    // projects, the report stated 0) carries its keyed sentence; Planned does not.
+    const ucSummed: MarketSupplyGrowthBlock = {
+      ...A9FF,
+      under_construction_rooms: 673,
+      under_construction_rooms_basis: 'summed',
+      under_construction_pct: 2.9,
+      under_construction_pct_basis: 'computed',
+      detail: UC_ZERO,
+    };
+    render(<SupplyPipeline compKeyCount={344} supply={ucSummed} />);
     expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
-    // Under construction is reported (valued) here; its keyed sentence rides on its value.
-    expect(screen.getByTestId('pipeline-row-note-under_construction')).toHaveTextContent('1,326 rooms');
+    expect(screen.getByTestId('pipeline-row-note-under_construction')).toHaveTextContent('673 rooms');
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(UC_ZERO);
+  });
+
+  it('a REPORTED row never carries the "listed projects were summed" sentence, even when the worker sends one keyed to it (review-14 nit G)', () => {
+    // A9FF's Under construction is the report's stated 1,326 (`reported`): the
+    // summed-override sentence cannot be true of it, so the note is withheld —
+    // the footer still prints what the worker sent.
+    render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, detail: UC_ZERO }} />);
+    expect(screen.queryByTestId('pipeline-row-note-under_construction')).toBeNull();
+    expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
+    expect(screen.getByText('1,326 rooms (5.7%)')).toBeInTheDocument();
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(UC_ZERO);
+    // The Planned row (summed 1,137) keeps its note only with its own keyed sentence.
+    cleanup();
+    render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, planned_rooms_basis: 'reported', detail: PLANNED_ZERO }} />);
+    expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
   });
 });

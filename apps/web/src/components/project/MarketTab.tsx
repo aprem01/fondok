@@ -1439,7 +1439,12 @@ export function SupplyPipeline({
   // projects were summed instead.") shows that sentence on hover of the value.
   const keyedNote = (key: SupplyRowKey): string | undefined =>
     pickKeyedSupplyDetail(supply?.detail, supply?.pipeline_filter?.note, key);
-  const valued = (text: string, key: SupplyRowKey): ReactNode => {
+  // Review 14 (nit G): the sentence says the LIST was summed, so it rides only
+  // on a row whose rooms are the summed list — never on a reported total
+  // (a stated 1,326 beside "the listed projects were summed instead" would
+  // contradict itself).
+  const valued = (text: string, key: SupplyRowKey, basis?: 'reported' | 'summed' | null): ReactNode => {
+    if (basis !== 'summed') return text;
     const note = keyedNote(key);
     if (!note) return text;
     return (
@@ -1455,9 +1460,16 @@ export function SupplyPipeline({
       </Tooltip>
     );
   };
-  const row = (label: string, text: string | null, color: string = GREEN, own?: string | null, key: SupplyRowKey = 'under_construction') => ({
+  const row = (
+    label: string,
+    text: string | null,
+    color: string = GREEN,
+    own?: string | null,
+    key: SupplyRowKey = 'under_construction',
+    basis?: 'reported' | 'summed' | null,
+  ) => ({
     label,
-    value: text ? valued(text, key) : dash(own, key),
+    value: text ? valued(text, key, basis) : dash(own, key),
     color: text ? color : MUTED,
     weight: 400,
     awaiting: !text,
@@ -1502,6 +1514,7 @@ export function SupplyPipeline({
       shareColor(supply?.under_construction_pct_basis),
       supply?.under_construction_reason,
       'under_construction',
+      supply?.under_construction_rooms_basis,
     ),
     row(
       PIPELINE_BUCKET_LABEL.final_planning,
@@ -1509,8 +1522,9 @@ export function SupplyPipeline({
       shareColor(supply?.final_planning_pct_basis),
       supply?.final_planning_reason,
       'final_planning',
+      supply?.final_planning_rooms_basis,
     ),
-    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms), GREEN, supply?.planned_reason, 'planned'),
+    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms), GREEN, supply?.planned_reason, 'planned', supply?.planned_rooms_basis),
     { label: 'Expected deliveries', value: '—', color: MUTED, weight: 400, awaiting: true },
     row('Submarket supply growth', reported, GREEN, supply?.supply_change_reason, 'supply_change'),
   ];
