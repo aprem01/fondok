@@ -147,9 +147,18 @@ interface DealMetrics {
   t12Ebitda: number | null;
   /** The dated flag when the T-12 is out of date for a going-in cap (closed-at-purchase rule); null otherwise. */
   t12OutOfDate: string | null;
+  /** Projected Year 1 (`revenue.years[0]`) — displaced where the plan displaces; never "in-place". */
   revpar: number | null;
   adr: number | null;
   occupancy: number | null;
+  /**
+   * QA round 5 (Sam, 2026-12-07) — the subject's own T-12 occupancy and ADR
+   * as the run published them (`revenue.topline_by_year[0].t12_*`, the STR
+   * TTM line the topline references); null on a run that carries none. The
+   * run publishes no T-12 RevPAR, so none is derived here.
+   */
+  t12Occupancy: number | null;
+  t12Adr: number | null;
   leveredIrr: number | null;
   unleveredIrr: number | null;
   equityMultiple: number | null;
@@ -225,6 +234,10 @@ function extractMetrics(
   const equityMultiple = returnsHead.equityMultiple;
   const revpar = y1rev ? num(y1rev.revpar) : null;
   const totalRevenue = y1rev ? num(y1rev.total_revenue) : null;
+  // The subject's T-12 reference, when the run published it (topline v2+).
+  const toplineY1 = ((g<Record<string, unknown>[]>('revenue', 'topline_by_year') ?? []) as Record<string, unknown>[])[0] ?? null;
+  const t12Occupancy = toplineY1 ? num(toplineY1.t12_occupancy) : null;
+  const t12Adr = toplineY1 ? num(toplineY1.t12_adr) : null;
 
   const brand = deal?.brand ?? null;
   const service = deal?.service ?? null;
@@ -250,6 +263,8 @@ function extractMetrics(
     revpar,
     adr: y1rev && y1rev.occupancy !== 0 ? num(y1rev.adr) : null,
     occupancy: y1rev ? num(y1rev.occupancy) : null,
+    t12Occupancy,
+    t12Adr,
     leveredIrr,
     unleveredIrr: returnsHead.unleveredIrr,
     equityMultiple,
@@ -385,10 +400,17 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
       `Year-1 DSCR of ${m.dscr.toFixed(2)}x provides ${m.dscr >= 1.5 ? 'ample' : m.dscr >= DSCR_STRONG ? 'solid' : 'thin'} debt-service coverage.`,
     );
   }
+  // QA round 5 (Sam, 2026-12-07) — these are the PROJECTED Year-1 figures
+  // (displaced where the plan displaces), so the sentence says "Year 1";
+  // the hotel's own trading is the separate T-12 sentence, printed only when
+  // the run published it. Nothing here is derived.
   if (m.revpar != null) {
     highlights.push(
-      `In-place RevPAR of ${fmtCurrency(m.revpar)}${m.occupancy != null ? ` at ${fmtPct(m.occupancy, 0)} occupancy` : ''}${m.adr != null ? ` (${fmtCurrency(m.adr)} ADR)` : ''}.`,
+      `Year 1 RevPAR of ${fmtCurrency(m.revpar)}${m.occupancy != null ? ` at ${fmtPct(m.occupancy, 0)} occupancy` : ''}${m.adr != null ? ` (${fmtCurrency(m.adr)} ADR)` : ''}.`,
     );
+  }
+  if (m.t12Occupancy != null && m.t12Adr != null) {
+    highlights.push(`In-place (T-12) occupancy of ${fmtPct(m.t12Occupancy, 0)} at ${fmtCurrency(m.t12Adr)} ADR.`);
   }
   if (m.debtYield != null && highlights.length < 5) {
     highlights.push(`Year-1 debt yield of ${fmtPct(m.debtYield, 1)}${m.debtYield >= 0.1 ? ' clears typical lender floors' : ''}.`);
@@ -407,7 +429,7 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
     );
   }
   if (m.occupancy != null && m.occupancy >= 0.8) {
-    risks.push(`In-place occupancy of ${fmtPct(m.occupancy, 0)} leaves limited occupancy upside; RevPAR growth must come from ADR.`);
+    risks.push(`Year 1 occupancy of ${fmtPct(m.occupancy, 0)} leaves limited occupancy upside; RevPAR growth must come from ADR.`);
   }
   if (m.revenueCagr != null && m.revenueCagr > 0) {
     risks.push(`Pro forma assumes ${withArticle(fmtPct(m.revenueCagr, 1))} revenue CAGR — a softer demand environment compresses returns.`);
