@@ -212,6 +212,56 @@ export function periodEndYear(iso: string | null | undefined): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** The last four-digit year written in a header label ("Oct 2029–Sep 2030" → 2030), or null. */
+function lastYearInLabel(label: string): number | null {
+  const years = label.match(/(?:19|20)\d{2}/g);
+  return years?.length ? Number(years[years.length - 1]) : null;
+}
+
+/** The year a column's span STARTS in: its calendar year, else its deal year's
+ *  first day, else its TTM period end, else the first year written in its label. */
+function columnStartYear(c: IaColumn): number | null {
+  if (c.calendarYear != null) return c.calendarYear;
+  const fromSpan = periodEndYear(c.dealYear?.start);
+  if (fromSpan != null) return fromSpan;
+  const fromTtm = periodEndYear(c.ttmPeriodEnd);
+  if (fromTtm != null) return fromTtm;
+  const m = /(?:19|20)\d{2}/.exec(c.label);
+  return m ? Number(m[0]) : null;
+}
+
+/** The year a column's span ENDS in: its deal year's last day, else its
+ *  calendar year, else its TTM period end, else the last year written in its label. */
+function columnEndYear(c: IaColumn): number | null {
+  const fromSpan = periodEndYear(c.dealYear?.end);
+  if (fromSpan != null) return fromSpan;
+  if (c.calendarYear != null) return c.calendarYear;
+  const fromTtm = periodEndYear(c.ttmPeriodEnd);
+  if (fromTtm != null) return fromTtm;
+  return lastYearInLabel(c.label);
+}
+
+/**
+ * The subtitle's year span — "2019–2030": the START year of the first column
+ * to the END year of the last. QA round 5 (Sam, 2026-12-07, deal b67bfdee):
+ * joining the two header LABELS printed "2019–Oct 2029–Sep 2030", because a
+ * deal-year column's label is itself a span (FON-121). The years are read off
+ * the column metadata (calendar year, deal-year start / end, TTM period end)
+ * and only a column with none of it falls back to its label ("Year 5" when the
+ * deal has no close date). One column prints alone; none prints nothing.
+ */
+export function seriesSpanLabel(columns: readonly IaColumn[]): string {
+  if (columns.length === 0) return '';
+  const first = columns[0];
+  const last = columns[columns.length - 1];
+  const start = columnStartYear(first);
+  const end = columnEndYear(last);
+  const startText = start != null ? String(start) : first.label;
+  const endText = end != null ? String(end) : last.label;
+  if (columns.length === 1) return startText;
+  return `${startText}–${endText}`;
+}
+
 /** "TTM May 2025" — the header of the dedicated STR TTM column, from the
  *  document's stated period end; null when there is none to state. */
 export function ttmColumnLabel(iso: string | null | undefined): string | null {

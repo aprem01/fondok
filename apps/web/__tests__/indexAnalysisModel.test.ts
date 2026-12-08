@@ -31,6 +31,8 @@ import {
   type IaColumns,
   type StrTrendAPI,
 } from '@/components/project/pl/indexAnalysisModel';
+import { seriesSpanLabel, type IaColumn } from '@/components/project/pl/indexAnalysisModel';
+import type { DealYearSpan } from '@/lib/dealYears';
 import { calDealYears } from './fixtures/dealYears';
 
 const labels = (c: IaColumns) => c.columns.map((x) => x.label);
@@ -682,5 +684,44 @@ describe('comp-set forecast band (FON-60, Sam 2026-11-11)', () => {
     expect(compGrownLabel('actual', 1)).toBe('STR TTM (Y1)');
     expect(compGrownLabel('forecast', 1)).toBe('Grown (forecast)');
     expect(compGrownLabel('assumption', 2)).toBe('Grown (assumption)');
+  });
+});
+
+// QA round 5 (Sam, 2026-12-07, deal b67bfdee): the subtitle joined the first
+// and last column LABELS — "2019–Oct 2029–Sep 2030" — because the last column
+// is a deal-year span. The span is now the start year of the first column to
+// the end year of the last, read off the column metadata (calendar year / deal
+// year), with the label as the fallback.
+describe('seriesSpanLabel — the subtitle year span', () => {
+  const hist = (year: number): IaColumn => ({ key: `h${year}`, kind: 'historical', calendarYear: year, ordinal: null, label: String(year) });
+  const fc = (ordinal: number, span: DealYearSpan | null, label: string, calendarYear: number | null = null): IaColumn => ({
+    key: `f${ordinal}`, kind: 'forecast', calendarYear, dealYear: span, ordinal, label,
+  });
+  const octSpan = (ordinal: number, firstOct: number): DealYearSpan => ({
+    year: ordinal, start: `${firstOct}-10-01`, end: `${firstOct + 1}-09-30`, label: `Oct ${firstOct}–Sep ${firstOct + 1}`, days: 365,
+  });
+
+  it('Kimpton: "2019", …, "Oct 2029–Sep 2030" → "2019–2030" (deal-year end, not the label)', () => {
+    const columns = [hist(2019), hist(2020), hist(2021), hist(2022), hist(2023), hist(2024), fc(1, octSpan(1, 2025), 'Oct 2025–Sep 2026'), fc(5, octSpan(5, 2029), 'Oct 2029–Sep 2030')];
+    expect(seriesSpanLabel(columns)).toBe('2019–2030');
+  });
+
+  it('calendar-year deal years read their own year; a Jan–Dec span ends in its single year', () => {
+    const columns = [hist(2020), fc(1, { year: 1, start: '2026-01-01', end: '2026-12-31', label: 'Jan–Dec 2026', days: 365 }, '2026', 2026)];
+    expect(seriesSpanLabel(columns)).toBe('2020–2026');
+  });
+
+  it('falls back to the label when a column carries no year metadata', () => {
+    // No close date: the forecast columns are "Year n" with no calendar — the label stands.
+    expect(seriesSpanLabel([hist(2019), fc(5, null, 'Year 5')])).toBe('2019–Year 5');
+    // A label-only span (older column shape) still yields its end year.
+    expect(seriesSpanLabel([{ key: 'h', kind: 'historical', calendarYear: null, ordinal: null, label: '2019' }, fc(5, null, 'Oct 2029–Sep 2030')])).toBe('2019–2030');
+    // The TTM anchor column as the first column: its period end's year.
+    expect(seriesSpanLabel([{ key: 't', kind: 'historical', calendarYear: null, ordinal: null, label: 'TTM May 2025', ttmPeriodEnd: '2025-05' }, fc(1, octSpan(1, 2025), 'Oct 2025–Sep 2026')])).toBe('2025–2026');
+  });
+
+  it('one column, or none, prints that column alone / nothing', () => {
+    expect(seriesSpanLabel([hist(2019)])).toBe('2019');
+    expect(seriesSpanLabel([])).toBe('');
   });
 });

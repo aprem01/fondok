@@ -73,6 +73,7 @@ import {
   NO_CLOSE_DATE_NOTE,
   occFraction,
   posOrNull,
+  seriesSpanLabel,
   strPeriodLabel,
   strTtmPeriodEnd,
   subjectDocumentYears,
@@ -849,8 +850,9 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
     );
   }
 
-  const first = cols.columns[0]?.label ?? '';
-  const last = cols.columns[cols.columns.length - 1]?.label ?? '';
+  // QA round 5 — the span's years from the column metadata ("2019–2030"), never
+  // the two header labels joined ("2019–Oct 2029–Sep 2030").
+  const seriesSpan = seriesSpanLabel(cols.columns);
   const marketTitle = market.segment
     ? `Market — ${market.segment.replace(/_/g, ' ')} segment`
     : 'Market';
@@ -903,7 +905,7 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
         <div>
           <h3 className="text-[14px] font-semibold text-ink-900">Subject vs Competitive Set vs Market Index</h3>
           <p className="text-[11.5px] text-ink-500 mt-0.5">
-            Historical and forecast index series, {first}–{last}
+            Historical and forecast index series, {seriesSpan}
           </p>
         </div>
         <Badge tone="blue" uppercase>
