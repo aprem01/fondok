@@ -576,15 +576,15 @@ def resolve_trailing_12(
     unweighted mean of the twelve STR monthly rows (83.0% / $229) while
     Market → Index Analysis printed the report's stated TTM line (82.9% /
     $233.45). One hotel, two "trailing twelve" figures. The stated line is the
-    report's own figure (room-night weighted, its own window), so it wins
-    whenever the STR report carries BOTH subject TTM occupancy and ADR —
-    the same ``derive_ttm_blend`` source ``index_methodology.read_subject_ttm``
-    reads. Only a deal with monthly rows and no stated line falls back to the
-    monthly mean (``str_forecast.trailing_12_occ_adr``), and the basis says
-    which. A half-stated line (one metric) prints the stated metric and None
-    for the other — exactly as Index Analysis (``read_subject_ttm``) prints
-    each stated metric on its own — and is never mixed with the mean: that
-    would be a third figure nobody reported. Nothing → (None, None, None).
+    report's own figure (room-night weighted, its own window), so each metric
+    it states wins — the same ``derive_ttm_blend`` source
+    ``index_methodology.read_subject_ttm`` reads, metric by metric. A
+    half-stated line (one metric) prints the stated metric and None for the
+    other — exactly as Index Analysis prints each stated metric on its own —
+    and is never mixed with the mean: that would be a third figure nobody
+    reported. Only a deal with monthly rows and NO stated metric at all falls
+    back to the monthly mean (``str_forecast.trailing_12_occ_adr``), and the
+    basis says which. Nothing → (None, None, None).
     """
     occ_pct = getattr(blend, "subject_occupancy_pct", None) if blend is not None else None
     adr_usd = getattr(blend, "subject_adr_usd", None) if blend is not None else None
@@ -650,13 +650,14 @@ class MarketOverview(BaseModel):
     # is deliberately NO ``floors`` field: the extraction catalog has no
     # floors / stories concept, so the row stays a reasoned dash on the web.
     property_type: str | None = None
-    # Trailing-12 subject occupancy (0-1 fraction) and ADR (USD): the STR
-    # report's stated TTM subject line when it carries both (the figure Index
-    # Analysis reads), else the mean of the monthly STR_TREND rows — the STR
-    # forward-forecast baseline (``resolve_trailing_12``). Canonical Overview
-    # v3 renders a single combined "Trailing-12 Occupancy / ADR" row sourced
-    # from Financials → Historicals. Both None when the deal has no STR source
-    # on file, so the UI shows "—".
+    # Trailing-12 subject occupancy (0-1 fraction) and ADR (USD): each metric
+    # the STR report's stated TTM subject line carries (the figures Index
+    # Analysis reads; a half-stated line leaves the other metric None), else —
+    # only when neither is stated — the mean of the monthly STR_TREND rows, the
+    # STR forward-forecast baseline (``resolve_trailing_12``). Canonical
+    # Overview v3 renders a single combined "Trailing-12 Occupancy / ADR" row
+    # sourced from Financials → Historicals. Both None when the deal has no STR
+    # source on file, so the UI shows "—".
     trailing_12_occupancy: float | None = None
     trailing_12_adr: float | None = None
     # QA round 5 (Sam, 2026-12-07) — which trailing-twelve the row is:
@@ -896,12 +897,13 @@ async def market_overview(
     blocks = await _market_blocks(
         session, deal_id=deal_id, tenant_id=tenant_id, city=m.get("city")
     )
-    # Trailing-12 subject occupancy / ADR: the STR report's stated TTM line
-    # (``blocks["ttm_blend"]`` — the figure Index Analysis reads) when it
-    # carries both metrics, else the monthly STR_TREND history's mean (the
-    # STR forward-forecast baseline). Best-effort: a deal with no STR source
-    # (or any read failure) leaves all three None so the Overview row renders
-    # "—" rather than the endpoint 500-ing.
+    # Trailing-12 subject occupancy / ADR: each metric the STR report's stated
+    # TTM line carries (``blocks["ttm_blend"]`` — the figures Index Analysis
+    # reads; a half-stated line prints its one metric and a dash), else — only
+    # when neither is stated — the monthly STR_TREND history's mean (the STR
+    # forward-forecast baseline). Best-effort: a deal with no STR source (or
+    # any read failure) leaves all three None so the Overview row renders "—"
+    # rather than the endpoint 500-ing.
     trailing_12_occupancy: float | None = None
     trailing_12_adr: float | None = None
     trailing_12_basis: Trailing12Basis | None = None

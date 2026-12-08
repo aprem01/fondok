@@ -110,6 +110,23 @@ def test_no_source_at_all_renders_nothing() -> None:
     assert (round(occ, 4), adr, basis) == (0.829, None, "str_ttm")
 
 
+def test_the_source_describes_the_per_metric_rule_not_a_both_metrics_one() -> None:
+    """Review-3 nit D: the docstring, the model's field comment and the
+    endpoint's inline comment said the stated line wins "when it carries BOTH"
+    metrics — the rule the code no longer has. Pin the wording to the code."""
+    import inspect
+
+    from app.api import market
+
+    doc = resolve_trailing_12.__doc__ or ""
+    assert "BOTH" not in doc and "half-stated" in doc
+    # The two trailing-12 comments (model field, endpoint); the comps-table
+    # comment's "carries both a BUYER and a SELLER column" is about something else.
+    src = inspect.getsource(market)
+    assert "when it carries both" not in src and "carries both metrics" not in src
+    assert src.count("half-stated line") >= 2
+
+
 def test_overview_model_carries_the_basis_additively() -> None:
     m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
     assert m.trailing_12_basis is None
