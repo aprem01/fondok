@@ -951,6 +951,23 @@ class _StageRooms:
     listed_unsummable: bool = False
 
 
+#: Review 13 (nit E): the row keys the Market tab routes detail sentences by
+#: (``ROW_KEY`` in MarketTab.tsx) — a sentence that LEADS with one belongs to
+#: that row alone, whatever words follow.
+STAGE_ROW_KEY: dict[str, str] = {
+    "under_construction": "Under construction",
+    "final_planning": "Final planning",
+    "planned": "Planned",
+}
+
+
+def stated_zero_summed_sentence(stage_key: str) -> str:
+    """Review 13 (nit E): the keyed detail sentence for a stage whose stated 0
+    was overridden by the listed projects' sum — so the row that prints the sum
+    (and the card's footer) says the report stated 0."""
+    return f"{STAGE_ROW_KEY[stage_key]}: the report states 0 rooms; the listed projects were summed instead."
+
+
 def _stage_rooms(
     reported: tuple[int, str | None, FieldRef] | None,
     summed: tuple[int, list[FieldRef]] | None,
@@ -974,6 +991,10 @@ def _stage_rooms(
         return _StageRooms(reported[0], "reported")
     overridden = reported is not None
     if summed is not None and summed[0] > 0:
+        # Review 13 (nit E): the overridden 0 stays among the inputs — the
+        # reading is traceable to what the report stated, not only to the list.
+        if overridden:
+            inputs.append(reported[2])
         inputs.extend(summed[1])
         return _StageRooms(summed[0], "summed", overridden)
     if listed > 0:
@@ -1176,6 +1197,15 @@ def read_supply_growth(
             + (" (the report states 0 rooms for the stage)" if stage.reported_zero_overridden else "")
             + " — no room total can be summed for them."
         )
+    # Review 13 (nit E): a stated 0 that the listed projects' sum overrode is
+    # said out loud, keyed to its row ("Planned: the report states 0 rooms; the
+    # listed projects were summed instead.") — the Market tab routes it to that
+    # row's value and prints it in the card's footer.
+    for key, stage in (
+        ("under_construction", uc_stage), ("final_planning", fp_stage), ("planned", planned_stage),
+    ):
+        if stage.basis == "summed" and stage.reported_zero_overridden:
+            details.append(stated_zero_summed_sentence(key))
     if inventory_stated_zero and existing is not None:
         # Review 10 (nit F): the sentence leads with the row's stable key
         # ("Submarket inventory:") so the web routes it to that row by the key,

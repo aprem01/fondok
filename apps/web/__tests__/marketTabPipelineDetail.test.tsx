@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -866,5 +866,69 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(
       'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).',
     );
+  });
+});
+
+
+// ── Review 13 (nit E): a stated 0 overridden by the summed list is said on its row ──
+
+describe('SupplyPipeline — the stated-0 → summed sentence reaches the valued row and the footer (review-13 nit E)', () => {
+  const PLANNED_ZERO = 'Planned: the report states 0 rooms; the listed projects were summed instead.';
+  const UC_ZERO = 'Under construction: the report states 0 rooms; the listed projects were summed instead.';
+  const keys = [193, 140, 103, 308, 393];
+  /** The live a9ff1b5d shape after the reader fix: Planned 0 stated, five listed = 1,137 summed. */
+  const A9FF: MarketSupplyGrowthBlock = {
+    ...LIVE,
+    planned_rooms: 1137,
+    planned_rooms_basis: 'summed',
+    pipeline_hotels: [hotel(1, 147, 'under_construction'), ...keys.map((k, i) => hotel(5 + i, k, 'planned'))],
+    detail: PLANNED_ZERO,
+  };
+
+  it('routes by the row key — hyphenated or not — and a valued row takes only KEYED sentences', () => {
+    expect(supplySentenceKey(PLANNED_ZERO)).toBe('planned');
+    expect(supplySentenceKey(UC_ZERO)).toBe('under_construction');
+    expect(supplySentenceKey('Under-construction: anything')).toBe('under_construction');
+    expect(supplySentenceKey('Final-planning: anything')).toBe('final_planning');
+    expect(supplySentenceKey('Final planning: anything')).toBe('final_planning');
+    // The sentence's semicolon is not a boundary; it stays whole.
+    expect(splitDetailSentences(PLANNED_ZERO)).toEqual([PLANNED_ZERO]);
+    const detail = `${PLANNED_DETAIL} ${PLANNED_ZERO} ${UC_ZERO}`;
+    expect(pickKeyedSupplyDetail(detail, null, 'planned')).toBe(PLANNED_ZERO);
+    expect(pickKeyedSupplyDetail(detail, null, 'under_construction')).toBe(UC_ZERO);
+    expect(pickKeyedSupplyDetail(detail, null, 'final_planning')).toBeUndefined();
+    // By words, PLANNED_DETAIL would have joined the Planned row — a valued row never borrows by words.
+    expect(pickKeyedSupplyDetail(PLANNED_DETAIL, null, 'planned')).toBeUndefined();
+    // The dash picker still keys it: an Under construction dash never shows the Planned sentence.
+    expect(pickSupplyDetail(PLANNED_ZERO, null, ['under_construction'], 'no_source')).toBeUndefined();
+    expect(pickSupplyDetail(PLANNED_ZERO, null, ['planned'], 'no_source')).toBe(PLANNED_ZERO);
+  });
+
+  it('live a9ff1b5d: the Planned row prints 1,137 rooms with the sentence on hover, and the footer carries it', () => {
+    vi.useFakeTimers();
+    render(<SupplyPipeline compKeyCount={344} supply={A9FF} />);
+    const trigger = screen.getByTestId('pipeline-row-note-planned');
+    expect(trigger).toHaveTextContent('1,137 rooms');
+    expect(trigger).toHaveAttribute('aria-label', PLANNED_ZERO);
+    hover(trigger);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(PLANNED_ZERO);
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(PLANNED_ZERO);
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(`Source: ${DOC}.`);
+    // The reported rows (1,326 / 1,300) carry no note; nothing is refused.
+    expect(screen.queryByTestId('pipeline-row-note-under_construction')).toBeNull();
+    expect(screen.queryByTestId('pipeline-row-note-final_planning')).toBeNull();
+    expect(document.querySelector('[data-refused]')).toBeNull();
+    // The listed caption still says Planned is the sum of the list.
+    expect(screen.getByTestId('pipeline-listed')).toHaveTextContent('planned is the sum of the listed projects by status');
+  });
+
+  it('a summed row with no stated 0 — and a row whose sentence is about another row — carries no note', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, detail: null }} />);
+    expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
+    cleanup();
+    render(<SupplyPipeline compKeyCount={344} supply={{ ...A9FF, detail: UC_ZERO }} />);
+    expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
+    // Under construction is reported (valued) here; its keyed sentence rides on its value.
+    expect(screen.getByTestId('pipeline-row-note-under_construction')).toHaveTextContent('1,326 rooms');
   });
 });

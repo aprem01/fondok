@@ -31,6 +31,8 @@ from typing import Any
 
 from app.services.market_fields import FieldRow
 from app.services.market_study_reader import (
+    STAGE_ROW_KEY,
+    stated_zero_summed_sentence,
     REASON_LISTED_WITHOUT_COUNTS,
     REASON_NO_DOCUMENT,
     REASON_NO_SOURCE,
@@ -612,7 +614,14 @@ def test_qa5_reported_zero_does_not_beat_a_listed_bucket() -> None:
     assert s.planned_rooms == 193 + 140 + 103 + 308 + 393 == 1137
     assert s.planned_rooms_basis == "summed"
     names = [r.field_name for r in s.inputs]
-    assert "property_overview.planned_rooms" not in names
+    # Review 13 (nit E): the overridden stated 0 stays among the inputs (traceable),
+    # and a sentence keyed to the Planned row says the report stated 0.
+    assert "property_overview.planned_rooms" in names
+    assert names.count("property_overview.planned_rooms") == 1
+    assert s.detail is not None
+    assert stated_zero_summed_sentence("planned") in s.detail
+    assert s.detail.startswith("Planned: the report states 0 rooms; the listed projects were summed instead.")
+    assert s.detail.count("states 0 rooms") == 1  # the two other stages are reported, not summed
     assert "property_overview.pipeline_hotel_5_keys" in names and "property_overview.pipeline_hotel_9_keys" in names
     assert "ttm_performance.subject.rooms_under_construction" in names
     assert "property_overview.pipeline_hotel_1_keys" not in names  # under construction stayed reported
@@ -639,7 +648,10 @@ def test_qa5_reported_zero_share_yields_with_the_reported_zero_rooms() -> None:
     assert s.under_construction_pct_basis == "computed"
     names = [r.field_name for r in s.inputs]
     assert "property_overview.under_construction_pct_of_inventory" not in names
-    assert "property_overview.rooms_under_construction_count" not in names
+    # Review 13 (nit E): the overridden stated 0 STAYS among the inputs (traceable);
+    # the keyed sentence says the report stated 0 and the list was summed.
+    assert "property_overview.rooms_under_construction_count" in names
+    assert stated_zero_summed_sentence("under_construction") in (s.detail or "")
     assert s.reason is None
 
 
@@ -1027,3 +1039,42 @@ def test_qa5_r12_a_a_straight_quote_inside_the_document_name_is_written_as_u201d
     assert s.detail.count('"') == 2
     # The under-construction sentence follows on its own.
     assert "under-construction rooms not in the uploaded reports." in s.detail
+
+
+# ── Review 13 (nit E): the stated-0 → summed override is said, keyed to its row ──
+
+
+def test_r13e_summed_without_a_stated_zero_carries_no_stated_zero_sentence() -> None:
+    """The same a9ff1b5d shape with no stated Planned total: the five listed
+    projects are summed as before, no stated 0 enters the inputs and no
+    "states 0 rooms" sentence is written."""
+    rows = [r for r in A9FF_ROWS if r.field_name != "property_overview.planned_rooms"]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.planned_rooms == 1137 and s.planned_rooms_basis == "summed"
+    assert "property_overview.planned_rooms" not in [r.field_name for r in s.inputs]
+    assert "states 0 rooms" not in (s.detail or "")
+
+
+def test_r13e_each_stage_sentence_leads_with_the_web_row_key() -> None:
+    """The sentence's key is the Market tab's ROW_KEY wording, so the web routes
+    it by the key (never by the words after it)."""
+    assert STAGE_ROW_KEY == {
+        "under_construction": "Under construction", "final_planning": "Final planning", "planned": "Planned",
+    }
+    for key, label in STAGE_ROW_KEY.items():
+        assert stated_zero_summed_sentence(key) == (
+            f"{label}: the report states 0 rooms; the listed projects were summed instead."
+        )
+    # Under construction stated 0 over four listed projects (673 summed): keyed to that row.
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        *_report_hotel(1, name="Project A", keys=147, status="under_construction"),
+        *_report_hotel(2, name="Project B", keys=526, status="under_construction"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 673 and s.under_construction_rooms_basis == "summed"
+    assert stated_zero_summed_sentence("under_construction") in (s.detail or "")
+    assert "Planned:" not in (s.detail or "")
+    assert "property_overview.rooms_under_construction_count" in [r.field_name for r in s.inputs]

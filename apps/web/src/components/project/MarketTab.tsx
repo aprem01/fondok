@@ -41,6 +41,7 @@ import { useSource } from '@/lib/hooks/useDealProvenance';
 import { useToplineStatus } from '@/lib/hooks/useToplineStatus';
 import { isGrowthOnly } from '@/lib/topline';
 import { Refused, asReasonCode, type ReasonCode } from '@/components/help/Refused';
+import { Tooltip } from '@/components/help/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import {
   palette,
@@ -578,12 +579,17 @@ const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
 // that row alone — the words after the key (a document name such as "CoStar
 // Planned & Under Construction Pipeline.xlsx") never route it to another row.
 // The worker writes the inventory sentence this way ("Submarket inventory:
-// stated as 0 in <document> — treated as not stated."); the stage sentences
-// still route by their words (ROW_SENTENCE) until they carry a key too.
+// stated as 0 in <document> — treated as not stated.").
+// Review 13 (nit E): the stage keys match the worker's `STAGE_ROW_KEY`
+// ("Under construction:", "Final planning:", "Planned:") — the stated-0 →
+// summed sentence ("Planned: the report states 0 rooms; the listed projects
+// were summed instead.") is keyed this way and lands on the VALUED row's
+// tooltip (`pickKeyedSupplyDetail`). The hyphenated spellings are accepted
+// too. The unsummable stage sentences still route by their words.
 const ROW_KEY: Record<SupplyRowKey, RegExp | null> = {
   existing: /^submarket inventory:/i,
-  under_construction: /^under construction:/i,
-  final_planning: /^final planning:/i,
+  under_construction: /^under[\s-]construction:/i,
+  final_planning: /^final[\s-]planning:/i,
   planned: /^planned:/i,
   supply_change: null,
 };
@@ -653,6 +659,22 @@ export function pickSupplyDetail(
     if (keyed) return rows.includes(keyed); // keyed sentence: the key decides, the words do not
     return regexes.some((re) => re.test(s));
   });
+  return picked.length ? picked.join(' ') : undefined;
+}
+
+/**
+ * Review 13 (nit E): the worker's KEYED sentences about one row — and only
+ * those (a valued row never borrows a sentence by its words). The Supply
+ * Pipeline shows them on the row's value as a tooltip; the footer prints the
+ * whole detail as before.
+ */
+export function pickKeyedSupplyDetail(
+  detail: string | null | undefined,
+  note: string | null | undefined,
+  key: SupplyRowKey,
+): string | undefined {
+  const sentences = mergeKeyedFragments(splitDetailSentences(stripPipelineFilterNote(detail, note)));
+  const picked = sentences.filter((s) => supplySentenceKey(s) === key);
   return picked.length ? picked.join(' ') : undefined;
 }
 
@@ -1412,9 +1434,30 @@ export function SupplyPipeline({
     if (pct != null) return `— rooms · ${sharePct1(pct)} of inventory${basis === 'reported' ? ', as reported' : ''}`;
     return null;
   };
+  // Review 13 (nit E): a VALUED row whose worker sentence is keyed to it (the
+  // stated-0 → summed override: "Planned: the report states 0 rooms; the listed
+  // projects were summed instead.") shows that sentence on hover of the value.
+  const keyedNote = (key: SupplyRowKey): string | undefined =>
+    pickKeyedSupplyDetail(supply?.detail, supply?.pipeline_filter?.note, key);
+  const valued = (text: string, key: SupplyRowKey): ReactNode => {
+    const note = keyedNote(key);
+    if (!note) return text;
+    return (
+      <Tooltip content={note}>
+        <span
+          data-testid={`pipeline-row-note-${key}`}
+          data-row-note={key}
+          aria-label={note}
+          style={{ cursor: 'help', borderBottom: '1px dotted currentColor' }}
+        >
+          {text}
+        </span>
+      </Tooltip>
+    );
+  };
   const row = (label: string, text: string | null, color: string = GREEN, own?: string | null, key: SupplyRowKey = 'under_construction') => ({
     label,
-    value: text ?? dash(own, key),
+    value: text ? valued(text, key) : dash(own, key),
     color: text ? color : MUTED,
     weight: 400,
     awaiting: !text,

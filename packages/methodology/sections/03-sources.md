@@ -747,7 +747,10 @@ so the caption can say whether the listed projects feed the totals or not. A sta
 beside listed projects in that status does not win: a 0 over a non-empty list is the extractor's
 blank, not a count, so the listed projects are summed and the basis is `summed` (live: the report
 stated Planned 0 beside five listed Planned projects — 193 + 140 + 103 + 308 + 393 = 1,137 keys,
-shown as 1,137 `summed`). One rule governs a stated 0% share: it is the report's blank, never a
+shown as 1,137 `summed`). The overridden 0 stays among the figure's inputs so the reading is traceable
+to what the report stated, and the detail says so in a sentence keyed to the row (“Planned: the
+report states 0 rooms; the listed projects were summed instead.”), which the Market tab shows on that
+row's value (hover) and in the Supply Pipeline card's footer. One rule governs a stated 0% share: it is the report's blank, never a
 figure, wherever the stage holds rooms — beside a non-zero stated total (Under construction 1,326
 stated with a stated 0% → 1,326 ÷ 23,100 = 5.7%, `computed`), beside rooms summed from the list
 (673 ÷ 23,100 = 2.9%, `computed`), or beside projects listed without key counts (the share is a
