@@ -40,7 +40,7 @@ import { useEngineOutputs, getEngineField } from '@/lib/hooks/useEngineOutputs';
 import { useSource } from '@/lib/hooks/useDealProvenance';
 import { useToplineStatus } from '@/lib/hooks/useToplineStatus';
 import { isGrowthOnly } from '@/lib/topline';
-import { Refused, asReasonCode } from '@/components/help/Refused';
+import { Refused, asReasonCode, type ReasonCode } from '@/components/help/Refused';
 import { useToast } from '@/components/ui/Toast';
 import {
   palette,
@@ -345,12 +345,16 @@ type GrowthTile = { value: ReactNode; sub: string; color: string; awaiting: bool
 /** The dash + reason for a growth tile the worker could not populate. */
 function refusedTile(reason: string | null | undefined, detail: string | null | undefined): GrowthTile {
   const code = asReasonCode(reason);
+  // Review 5 (important B): `listed_without_counts` means the report IS on
+  // the deal and lists the projects — the sub-line must not say "awaiting".
   const sub =
     code === 'no_source'
       ? `not in the uploaded reports (${code})`
-      : code
-        ? `awaiting CoStar submarket report (${code})`
-        : 'awaiting CoStar submarket report';
+      : code === 'listed_without_counts'
+        ? `listed in the report without key counts (${code})`
+        : code
+          ? `awaiting CoStar submarket report (${code})`
+          : 'awaiting CoStar submarket report';
   return {
     value: code ? <Refused reason={code} detail={detail ?? undefined}>—</Refused> : '—',
     sub,
@@ -1166,9 +1170,21 @@ export function SupplyPipeline({
   compKeyCount: number | null;
   supply: MarketSupplyGrowthBlock | null;
 }) {
-  const reason = asReasonCode(supply?.reason);
-  const dash = (): ReactNode =>
-    reason ? <Refused reason={reason} detail={supply?.detail ?? undefined}>—</Refused> : '—';
+  const tileReason = asReasonCode(supply?.reason);
+  // Review 5 (important C): each dashed row carries its OWN reason from the
+  // worker (`*_reason`). The tile's `reason` is about the under-construction
+  // share; `listed_without_counts` there is a statement about one stage, so
+  // it is never read onto the other rows. An older worker sends no per-row
+  // codes (undefined) and never that code, so its rows keep the tile's.
+  const legacyRowReason = tileReason === 'listed_without_counts' ? null : tileReason;
+  const rowReason = (own: string | null | undefined): ReasonCode | null =>
+    own === undefined ? legacyRowReason : asReasonCode(own);
+  const dash = (own?: string | null): ReactNode => {
+    const code = rowReason(own);
+    if (!code) return '—';
+    // The worker's detail tells the tile's story; a row with a different code gets the ontology text alone.
+    return <Refused reason={code} detail={code === tileReason ? supply?.detail ?? undefined : undefined}>—</Refused>;
+  };
   const rooms = (
     n: number | null | undefined,
     pct?: number | null,
@@ -1183,9 +1199,9 @@ export function SupplyPipeline({
     if (pct != null) return `— rooms · ${sharePct1(pct)} of inventory${basis === 'reported' ? ', as reported' : ''}`;
     return null;
   };
-  const row = (label: string, text: string | null, color: string = GREEN) => ({
+  const row = (label: string, text: string | null, color: string = GREEN, own?: string | null) => ({
     label,
-    value: text ?? dash(),
+    value: text ?? dash(own),
     color: text ? color : MUTED,
     weight: 400,
     awaiting: !text,
@@ -1212,6 +1228,8 @@ export function SupplyPipeline({
     row(
       'Submarket inventory',
       rooms(supply?.existing_rooms, null, supply?.existing_period_label ? ` · ${supply.existing_period_label}` : ''),
+      GREEN,
+      supply?.existing_reason,
     ),
     // FON-126 (Sam QA 2026-11-27) — the summary rows and the project list
     // use the same three stage names (`PIPELINE_BUCKET_LABEL`), so a project
@@ -1220,15 +1238,17 @@ export function SupplyPipeline({
       PIPELINE_BUCKET_LABEL.under_construction,
       rooms(supply?.under_construction_rooms, supply?.under_construction_pct, '', supply?.under_construction_pct_basis),
       shareColor(supply?.under_construction_pct_basis),
+      supply?.under_construction_reason,
     ),
     row(
       PIPELINE_BUCKET_LABEL.final_planning,
       rooms(supply?.final_planning_rooms, supply?.final_planning_pct, '', supply?.final_planning_pct_basis),
       shareColor(supply?.final_planning_pct_basis),
+      supply?.final_planning_reason,
     ),
-    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms)),
+    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms), GREEN, supply?.planned_reason),
     { label: 'Expected deliveries', value: '—', color: MUTED, weight: 400, awaiting: true },
-    row('Submarket supply growth', reported),
+    row('Submarket supply growth', reported, GREEN, supply?.supply_change_reason),
   ];
   const sourceDoc = supply?.inputs.find((i) => i.doc_name)?.doc_name ?? null;
   const anyReported =

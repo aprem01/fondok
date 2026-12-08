@@ -2692,6 +2692,16 @@ export interface MarketSupplyGrowthBlock {
   under_construction_rooms_basis?: 'reported' | 'summed' | null;
   final_planning_rooms_basis?: 'reported' | 'summed' | null;
   planned_rooms_basis?: 'reported' | 'summed' | null;
+  /** QA round 5 (review 5, important C) — each dashed row's OWN reason code
+   *  (`no_document` / `no_source` / `listed_without_counts`), null where the
+   *  figure is present. The top-level `reason` is the tile's; a stage-specific
+   *  code there (listed_without_counts, set for under construction) must not
+   *  be read onto the other rows. Absent on an older worker. */
+  existing_reason?: string | null;
+  under_construction_reason?: string | null;
+  final_planning_reason?: string | null;
+  planned_reason?: string | null;
+  supply_change_reason?: string | null;
 }
 
 // ─────────────── FON-41 E-011 / E-013 / E-017 — P&L comments + round-trip ───────────────

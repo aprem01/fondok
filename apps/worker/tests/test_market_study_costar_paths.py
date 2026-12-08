@@ -32,6 +32,7 @@ from typing import Any
 from app.services.market_fields import FieldRow
 from app.services.market_study_reader import (
     REASON_LISTED_WITHOUT_COUNTS,
+    REASON_NO_DOCUMENT,
     REASON_NO_SOURCE,
     market_terms_from_rows,
     multi_market_export_docs,
@@ -782,6 +783,42 @@ def test_qa5_r4_unsummable_stage_without_inventory_still_names_the_missing_inven
     assert s.detail is not None
     assert "Under-construction projects are listed without key counts" in s.detail
     assert "existing submarket inventory not in the uploaded reports." in s.detail
+
+
+def test_qa5_r5_each_dashed_row_carries_its_own_reason_not_the_tiles() -> None:
+    """Review 5 (important C): only Under construction is listed without key
+    counts. The tile's reason is `listed_without_counts`; Final planning is
+    stated (no reason); Planned and the supply change are simply not in the
+    report (`no_source`); the inventory is present (no reason)."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.final_planning_rooms", 1300, page=3),
+    ]
+    for n, name in enumerate(["A", "B"], start=1):
+        p = f"property_overview.pipeline_hotel_{n}"
+        rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "under_construction", page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.reason == REASON_LISTED_WITHOUT_COUNTS
+    assert s.under_construction_rooms is None and s.under_construction_reason == REASON_LISTED_WITHOUT_COUNTS
+    assert s.final_planning_rooms == 1300 and s.final_planning_reason is None
+    assert s.planned_rooms is None and s.planned_reason == REASON_NO_SOURCE
+    assert s.existing_rooms == 23_100 and s.existing_reason is None
+    assert s.reported_supply_change_pct is None and s.supply_change_reason == REASON_NO_SOURCE
+
+
+def test_qa5_r5_row_reasons_follow_the_figures_on_a_full_report_and_a_missing_one() -> None:
+    s = read_supply_growth(A9FF_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (s.under_construction_reason, s.final_planning_reason, s.planned_reason) == (None, None, None)
+    assert s.existing_reason == REASON_NO_SOURCE  # A9FF states no inventory row
+    assert s.supply_change_reason == REASON_NO_SOURCE
+    none = read_supply_growth([], has_documents=False, as_of_year=AS_OF)
+    assert none.reason == REASON_NO_DOCUMENT
+    assert {
+        none.existing_reason, none.under_construction_reason, none.final_planning_reason,
+        none.planned_reason, none.supply_change_reason,
+    } == {REASON_NO_DOCUMENT}
 
 
 def test_qa5_r3_stated_zero_share_beside_a_reported_count_is_computed() -> None:

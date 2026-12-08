@@ -413,6 +413,14 @@ class MarketSupplyGrowthBlock(BaseModel):
     under_construction_rooms_basis: Literal["reported", "summed"] | None = None
     final_planning_rooms_basis: Literal["reported", "summed"] | None = None
     planned_rooms_basis: Literal["reported", "summed"] | None = None
+    # QA round 5 (review 5, important C) — each dashed row's own reason code
+    # (no_document / no_source / listed_without_counts); None where the figure
+    # is present. ``reason`` above stays the tile's.
+    existing_reason: str | None = None
+    under_construction_reason: str | None = None
+    final_planning_reason: str | None = None
+    planned_reason: str | None = None
+    supply_change_reason: str | None = None
 
     @classmethod
     def of(cls, s: SupplyReading) -> MarketSupplyGrowthBlock:
@@ -435,6 +443,11 @@ class MarketSupplyGrowthBlock(BaseModel):
             under_construction_rooms_basis=s.under_construction_rooms_basis,
             final_planning_rooms_basis=s.final_planning_rooms_basis,
             planned_rooms_basis=s.planned_rooms_basis,
+            existing_reason=s.existing_reason,
+            under_construction_reason=s.under_construction_reason,
+            final_planning_reason=s.final_planning_reason,
+            planned_reason=s.planned_reason,
+            supply_change_reason=s.supply_change_reason,
         )
 
 

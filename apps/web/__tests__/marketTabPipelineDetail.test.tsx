@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -114,6 +114,7 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
           planned_rooms_basis: 'summed',
           pipeline_hotels: [hotel(1, null, 'under_construction'), hotel(2, null, 'under_construction')],
           reason: 'listed_without_counts',
+          under_construction_reason: 'listed_without_counts',
           detail,
         }}
       />,
@@ -129,6 +130,74 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(tip).toHaveTextContent(detail);
     expect(tip).not.toHaveTextContent('none of their extracted fields');
     expect(tip).not.toHaveTextContent('No matching field');
+  });
+
+  it('the Supply Growth tile sub-line for listed_without_counts never says "awaiting" (review-5 important B)', () => {
+    const detail =
+      'Under-construction projects are listed without key counts (the report states 0 rooms for the stage) — no room total can be summed for them.';
+    const tile = supplyGrowthTile({ ...LIVE, under_construction_pct: null, under_construction_rooms: null, reason: 'listed_without_counts', detail });
+    expect(tile.sub).toBe('listed in the report without key counts (listed_without_counts)');
+    expect(tile.sub).not.toMatch(/awaiting/i);
+    // The other codes keep their sub-lines.
+    expect(supplyGrowthTile({ ...LIVE, under_construction_pct: null, reason: 'no_source', detail: null }).sub).toBe('not in the uploaded reports (no_source)');
+    expect(supplyGrowthTile({ ...LIVE, under_construction_pct: null, reason: 'no_document', detail: null }).sub).toBe('awaiting CoStar submarket report (no_document)');
+  });
+
+  it('each dashed row carries its OWN reason — only Under construction says listed_without_counts (review-5 important C)', () => {
+    const detail =
+      'Under-construction projects are listed without key counts (the report states 0 rooms for the stage) — no room total can be summed for them.';
+    const { container } = render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          under_construction_rooms: null,
+          under_construction_pct: null,
+          under_construction_pct_basis: null,
+          under_construction_rooms_basis: null,
+          planned_rooms: null,
+          planned_rooms_basis: null,
+          pipeline_hotels: [hotel(1, null, 'under_construction'), hotel(2, null, 'under_construction')],
+          reason: 'listed_without_counts',
+          detail,
+          existing_reason: null,
+          under_construction_reason: 'listed_without_counts',
+          final_planning_reason: null,
+          planned_reason: 'no_source',
+          supply_change_reason: 'no_source',
+        }}
+      />,
+    );
+    // The summary rows sit above the hotel table, whose status cells repeat the stage names.
+    const rowOf = (label: string) =>
+      within(container)
+        .getAllByText(label)
+        .map((e) => e.parentElement as HTMLElement)
+        .find((p) => !p.closest('[data-testid="pipeline-hotels"]')) as HTMLElement;
+    expect(rowOf('Under construction').querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('listed_without_counts');
+    expect(rowOf('Planned').querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
+    expect(rowOf('Submarket supply growth').querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
+    expect(rowOf('Submarket inventory')).toHaveTextContent('23,100 rooms');
+    expect(rowOf('Final planning')).toHaveTextContent('1,300 rooms (5.6%)');
+    expect(container.querySelectorAll('[data-refused="listed_without_counts"]')).toHaveLength(1);
+  });
+
+  it('an older worker (no per-row codes) keeps the tile reason on every dashed row — unless it is the stage-specific one', () => {
+    const base = {
+      ...LIVE,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      planned_rooms: null,
+      planned_rooms_basis: null,
+      detail: 'under-construction rooms not in the uploaded reports.',
+    };
+    const { container, unmount } = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, reason: 'no_source' }} />);
+    expect(container.querySelectorAll('[data-refused="no_source"]').length).toBeGreaterThanOrEqual(3);
+    unmount();
+    const second = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, reason: 'listed_without_counts' }} />);
+    expect(second.container.querySelectorAll('[data-refused]')).toHaveLength(0);
   });
 
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {

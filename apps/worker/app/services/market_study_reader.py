@@ -342,6 +342,17 @@ class SupplyReading:
     under_construction_rooms_basis: RoomsBasis | None = None
     final_planning_rooms_basis: RoomsBasis | None = None
     planned_rooms_basis: RoomsBasis | None = None
+    #: QA round 5 (review 5, important C) — each dashed row's OWN reason code,
+    #: None where the figure is present: ``no_document`` with no market study
+    #: on the deal, ``listed_without_counts`` for a stage the report lists
+    #: without key counts, else ``no_source``. The top-level ``reason`` is the
+    #: tile's (the under-construction share); a stage-specific code there must
+    #: not be read onto the other rows.
+    existing_reason: str | None = None
+    under_construction_reason: str | None = None
+    final_planning_reason: str | None = None
+    planned_reason: str | None = None
+    supply_change_reason: str | None = None
 
 
 # ───────────────────────────── growth candidates ─────────────────────────────
@@ -1020,6 +1031,11 @@ def read_supply_growth(
             empty,
             reason=REASON_NO_DOCUMENT,
             detail="No market study / CoStar submarket report is on the deal.",
+            existing_reason=REASON_NO_DOCUMENT,
+            under_construction_reason=REASON_NO_DOCUMENT,
+            final_planning_reason=REASON_NO_DOCUMENT,
+            planned_reason=REASON_NO_DOCUMENT,
+            supply_change_reason=REASON_NO_DOCUMENT,
         )
     inputs: list[FieldRef] = []
 
@@ -1138,7 +1154,23 @@ def read_supply_growth(
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
 
+    # Review 5 (important C): a reason per dashed row. ``listed_without_counts``
+    # is a statement about ONE stage (its projects are listed without key
+    # counts), so each row carries its own code and the web never reads the
+    # tile's onto the others.
+    def row_reason(value: object, stage: _StageRooms | None = None) -> str | None:
+        if value is not None:
+            return None
+        if stage is not None and stage.listed_unsummable:
+            return REASON_LISTED_WITHOUT_COUNTS
+        return REASON_NO_SOURCE
+
     return SupplyReading(
+        existing_reason=row_reason(existing_rooms),
+        under_construction_reason=row_reason(uc_rooms, uc_stage),
+        final_planning_reason=row_reason(fp_rooms, fp_stage),
+        planned_reason=row_reason(planned_rooms, planned_stage),
+        supply_change_reason=row_reason(actual),
         existing_rooms=existing_rooms,
         existing_period_label=existing_label,
         under_construction_rooms=uc_rooms,
