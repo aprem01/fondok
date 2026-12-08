@@ -590,7 +590,11 @@ export default function PartnershipTab() {
   const dealMoic = has(dealMoicEngine)
     ? dealMoicEngine
     : (has(totalDist) && has(totalEquity) && totalEquity > 0 ? totalDist / totalEquity : undefined);
-  const dealProfit = (has(totalDist) && has(totalEquity)) ? totalDist - totalEquity : returnsProfit;
+  // The reconciliation's Net profit IS total distributions less total
+  // contributions — the Returns figure never stands in for it (review,
+  // important 2: it would sit beneath two "—" rows, or disagree with a
+  // partnership run that lacks total_distributable).
+  const dealProfit = (has(totalDist) && has(totalEquity)) ? totalDist - totalEquity : undefined;
   const gpProfit = (has(gpDist) && has(gpEquity)) ? gpDist - gpEquity : undefined;
   const lpProfit = (has(lpDist) && has(lpEquity)) ? lpDist - lpEquity : undefined;
 
@@ -633,6 +637,12 @@ export default function PartnershipTab() {
     ? partnershipRow.not_applicable ?? null
     : null;
   const termsIncomplete = notApplicable?.reason === 'awaiting_analyst';
+  // QA round 5 — the Deal-level card's Total profit (before any split). The
+  // partnership engine's own figure when it ran; on a Skipped engine (no
+  // terms) the Returns engine's levered profit stands in, since the deal-level
+  // return exists without a split. A partnership run that lacks its totals is
+  // neither: "—", never a Returns figure dressed as the waterfall's.
+  const dealLevelProfit: number | undefined = has(dealProfit) ? dealProfit : notApplicable ? returnsProfit : undefined;
 
   const hasWorkerPartnership = wGp != null || wLp != null
     || (tierAllocations != null && tierAllocations.length > 0)
@@ -1025,7 +1035,7 @@ export default function PartnershipTab() {
                     metrics={[
                       { label: 'IRR', value: pctv(dealIrr), size: 18 },
                       { label: 'MOIC', value: multv(dealMoic), size: 18 },
-                      { label: 'Total profit', value: money(dealProfit), size: 14 },
+                      { label: 'Total profit', value: money(dealLevelProfit), size: 14 },
                     ]}
                   />
                   <MetricCard
@@ -1211,7 +1221,10 @@ export default function PartnershipTab() {
                   note={
                     hasAdditional
                       ? 'Initial equity is drawn at close. A deficit period is funded as a dated pro-rata GP/LP capital call (by ownership split) that adds to unreturned capital — the preferred return accrues on it.'
-                      : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
+                      : notApplicable
+                        // QA round 5 (review, important 1) — Skipped (no terms): the same sentence as the Summary row.
+                        ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
+                        : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
                   }
                   rows={[
                     { label: 'Initial equity required', value: money(initialEquity) },

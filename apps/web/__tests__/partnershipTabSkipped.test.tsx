@@ -4,19 +4,24 @@
  * worker reports `status: 'not_applicable'`).
  *
  * Four things read wrong on that tab:
- *   1. the Additional Contributions note told the analyst to "re-run the
- *      Partnership engine" — there is nothing to re-run until terms exist;
+ *   1. the Additional Contributions note (Summary row AND the Cash Flows
+ *      "Invested equity" card) told the analyst to "re-run the Partnership
+ *      engine" — there is nothing to re-run until terms exist;
  *   2. the waterfall sentence printed "then the — preferred return";
  *   3. Initial Equity Required was "—" although the row's own note says it IS
  *      the CAPEX Sources & Uses equity line (capital.equity_amount, $20,622,900);
  *   4. the Deal-level Total profit was "—" although Returns publishes the
  *      levered cash flows it is struck from (Σ cash_flows[1:] − (−cash_flows[0])
- *      = $7,389,626 — the SAME selector ReturnsTab uses).
+ *      — the SAME selector ReturnsTab uses).
  *
- * LP / GP figures stay "—": the split does not exist without terms.
+ * LP / GP figures stay "—": the split does not exist without terms. The
+ * Returns profit stands in ONLY on the Deal-level card of a Skipped engine:
+ * the Cash Flows reconciliation's Net profit stays "total distributions less
+ * total contributions" (or "—"), and a partnership run WITH terms that lacks
+ * its totals prints "—", never a Returns figure dressed as the waterfall's.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, within, fireEvent } from '@testing-library/react';
 import type { EngineOutputsResponse } from '@/lib/api';
 
 const nav = vi.hoisted(() => ({
@@ -39,7 +44,16 @@ const row = (engine: string, outputs: Record<string, unknown>, extra: Record<str
 
 /** The live run's envelope: Partnership skipped, Capital and Returns complete. */
 const CASH_FLOWS = [-20_622_900, -696_369, 865_178, 1_264_101, 1_334_763, 25_244_852];
-const SKIPPED: EngineOutputsResponse = {
+const CAPITAL = row('capital', {
+  equity_amount: 20_622_900,
+  sources: [
+    { label: 'Senior Loan', amount: 27_000_000 },
+    { label: 'Equity', amount: 20_622_900 },
+    { label: 'Total Sources', amount: 47_622_900, is_total: true },
+  ],
+});
+const RETURNS = row('returns', { levered_irr: 0.066, equity_multiple: 1.36, hold_years: 5, cash_flows: CASH_FLOWS });
+const SKIPPED = {
   deal_id: 'deal-b67bfdee',
   engines: {
     partnership: row('partnership', {}, {
@@ -54,23 +68,32 @@ const SKIPPED: EngineOutputsResponse = {
         incomplete: [],
       },
     }),
-    capital: row('capital', {
-      equity_amount: 20_622_900,
-      sources: [
-        { label: 'Senior Loan', amount: 27_000_000 },
-        { label: 'Equity', amount: 20_622_900 },
-        { label: 'Total Sources', amount: 47_622_900, is_total: true },
-      ],
+    capital: CAPITAL,
+    returns: RETURNS,
+  },
+} as unknown as EngineOutputsResponse;
+/** A run WITH terms whose partnership envelope published no totals (older /
+ *  errored run): contributed equity and IRRs only — no distributions, no
+ *  total_distributable. */
+const WITH_TERMS_NO_TOTALS = {
+  deal_id: 'deal-b67bfdee',
+  engines: {
+    partnership: row('partnership', {
+      gp: { partner: 'GP', contributed_equity: 2_062_290, irr: 0.09 },
+      lp: { partner: 'LP', contributed_equity: 18_560_610, irr: 0.06 },
+      lp_pref_pct: 0.08,
     }),
-    returns: row('returns', { levered_irr: 0.066, equity_multiple: 1.36, hold_years: 5, cash_flows: CASH_FLOWS }),
+    capital: CAPITAL,
+    returns: RETURNS,
   },
 } as unknown as EngineOutputsResponse;
 
+const fx = vi.hoisted(() => ({ outputs: null as unknown }));
 vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>('@/lib/hooks/useEngineOutputs');
   return {
     ...actual,
-    useEngineOutputs: () => ({ outputs: SKIPPED, previous: null, loading: false, lastRunAt: null, refresh: vi.fn(async () => {}) }),
+    useEngineOutputs: () => ({ outputs: fx.outputs, previous: null, loading: false, lastRunAt: null, refresh: vi.fn(async () => {}) }),
   };
 });
 
@@ -110,13 +133,19 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 import PartnershipTab, { ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS } from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
 
+const RERUN = /re-run the Partnership engine/i;
 const summaryRow = (label: string) => screen.getByText(label).parentElement!.parentElement as HTMLElement;
 /** A MetricCard line: label span → line div. */
 const metricLine = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+/** A ReconCard (Cash Flows sub-tab) by its title (title span → header div → card); a row inside it by label. */
+const reconCard = (title: string) => screen.getByText(title).parentElement!.parentElement as HTMLElement;
+const reconRow = (card: HTMLElement, label: string) => within(card).getByText(label).parentElement as HTMLElement;
+const openCashFlows = () => fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
 
 beforeEach(() => {
   cleanup();
   resetRouter(nav);
+  fx.outputs = SKIPPED;
 });
 
 describe('PartnershipTab — engine Skipped (not_applicable): what the Summary still knows', () => {
@@ -130,11 +159,20 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     render(<PartnershipTab />);
     const additional = summaryRow('Additional Contributions');
     expect(within(additional).getByText('—')).toBeInTheDocument();
-    expect(screen.queryByText(/re-run the Partnership engine/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(RERUN)).not.toBeInTheDocument();
     expect(screen.getAllByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).length).toBeGreaterThan(0);
     expect(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).toBe(
       'Deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them) are reported once partnership terms are entered and the engine runs.',
     );
+  });
+
+  it('the Cash Flows "Invested equity" card carries the same sentence — no "re-run" anywhere on the tab (review, important 1)', () => {
+    render(<PartnershipTab />);
+    openCashFlows();
+    expect(screen.queryByText(RERUN)).not.toBeInTheDocument();
+    const invested = reconCard('Invested equity');
+    expect(within(invested).getByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS)).toBeInTheDocument();
+    expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
   });
 
   it('the waterfall sentence drops the unknown rate: "then the preferred return", never "then the — preferred return"', () => {
@@ -161,5 +199,35 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(within(metricLine('LP profit')).getByText('—')).toBeInTheDocument();
     expect(within(metricLine('Total GP profit')).getByText('—')).toBeInTheDocument();
     expect(within(metricLine('Promote / carry earned')).getByText('—')).toBeInTheDocument();
+  });
+
+  it('the Cash Flows reconciliation keeps Net profit "—" beneath "—" contributions and distributions (review, important 2a)', () => {
+    render(<PartnershipTab />);
+    openCashFlows();
+    const card = reconCard('Contributions, distributions and profit');
+    expect(within(reconRow(card, 'Total contributions')).getByText('—')).toBeInTheDocument();
+    expect(within(reconRow(card, 'Total distributions')).getByText('—')).toBeInTheDocument();
+    expect(within(reconRow(card, 'Net profit')).getByText('—')).toBeInTheDocument();
+    expect(within(card).queryByText('$7,389,625')).not.toBeInTheDocument();
+  });
+});
+
+describe('PartnershipTab — a run WITH terms that lacks its totals never borrows the Returns profit (review, important 2b)', () => {
+  it('Deal-level Total profit and the reconciliation Net profit are "—"; Initial Equity is the engine\'s own contributed equity', () => {
+    fx.outputs = WITH_TERMS_NO_TOTALS;
+    render(<PartnershipTab />);
+    expect(screen.queryByTestId('partnership-not-applicable')).not.toBeInTheDocument();
+    expect(within(metricLine('Total profit')).getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText('$7,389,625')).not.toBeInTheDocument();
+    // 2,062,290 + 18,560,610 — the partnership engine's figure, not Capital's.
+    expect(within(summaryRow('Initial Equity Required')).getByText('$20,622,900')).toBeInTheDocument();
+    // This run is complete, not Skipped: the legacy tracking sentence is the honest one here.
+    expect(screen.getAllByText(RERUN).length).toBeGreaterThan(0);
+
+    openCashFlows();
+    const card = reconCard('Contributions, distributions and profit');
+    expect(within(reconRow(card, 'Total contributions')).getByText('$20,622,900')).toBeInTheDocument();
+    expect(within(reconRow(card, 'Total distributions')).getByText('—')).toBeInTheDocument();
+    expect(within(reconRow(card, 'Net profit')).getByText('—')).toBeInTheDocument();
   });
 });
