@@ -1248,7 +1248,11 @@ export function SupplyPipeline({
   const dash = (own: string | null | undefined, key: SupplyRowKey): ReactNode => {
     const code = rowReason(own);
     if (!code) return '—';
-    return <Refused reason={code} detail={detailFor(key)}>—</Refused>;
+    // Review 7 (nit F): with no market study at all the worker's one sentence
+    // ("No market study / CoStar submarket report is on the deal.") is about
+    // every row — it passes through unchanged rather than being matched to one.
+    const detail = code === 'no_document' ? supply?.detail?.trim() || undefined : detailFor(key);
+    return <Refused reason={code} detail={detail}>—</Refused>;
   };
   const rooms = (
     n: number | null | undefined,

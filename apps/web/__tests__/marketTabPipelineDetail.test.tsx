@@ -374,6 +374,52 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(stripPipelineFilterNote(null, note)).toBe('');
   });
 
+  it('with no market study the worker\'s one sentence is about every row — each no_document dash carries it unchanged (review-7 nit F)', () => {
+    const detail = 'No market study / CoStar submarket report is on the deal.';
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      under_construction_rooms: null,
+      final_planning_rooms: null,
+      planned_rooms: null,
+      under_construction_pct: null,
+      final_planning_pct: null,
+      under_construction_pct_basis: null,
+      final_planning_pct_basis: null,
+      under_construction_rooms_basis: null,
+      final_planning_rooms_basis: null,
+      planned_rooms_basis: null,
+      inputs: [],
+      pipeline_hotels: [],
+      pipeline_filter: null,
+      reason: 'no_document',
+      detail,
+      existing_reason: 'no_document',
+      under_construction_reason: 'no_document',
+      final_planning_reason: 'no_document',
+      planned_reason: 'no_document',
+      supply_change_reason: 'no_document',
+    };
+    // The sentence names no row, so the per-row matcher alone would attach it nowhere.
+    expect(splitDetailSentences(detail)).toEqual([detail]);
+    const tooltipFor = (label: string): string => {
+      vi.useFakeTimers();
+      const { container, unmount } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+      const rowEl = within(container).getByText(label).parentElement as HTMLElement;
+      hover(rowEl.querySelector('[data-refused="no_document"]') as HTMLElement);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      unmount();
+      cleanup();
+      vi.useRealTimers();
+      return text;
+    };
+    for (const label of ['Submarket inventory', 'Under construction', 'Final planning', 'Planned', 'Submarket supply growth']) {
+      const text = tooltipFor(label);
+      expect(text, label).toContain(REASONS.no_document.label);
+      expect(text, label).toContain(detail);
+    }
+  });
+
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
     render(
       <SupplyPipeline
