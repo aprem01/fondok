@@ -1047,6 +1047,15 @@ def read_supply_growth(
     existing_label = existing[1] if existing else None
     if existing:
         inputs.append(existing[2])
+    # Review 9 (pre-existing C): the stated-0-is-blank rule applies to the
+    # inventory too. A submarket's existing inventory is never 0 — a stated 0
+    # is the extractor's blank — so the row is a dash (``no_source``), no share
+    # is computed against it, and the detail says so; the stated-0 FieldRef
+    # stays among the inputs so the reading is traceable.
+    inventory_stated_zero = existing is not None and existing[0] == 0
+    if inventory_stated_zero:
+        existing_rooms = None
+        existing_label = None
 
     uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
     uc = (
@@ -1137,20 +1146,30 @@ def read_supply_growth(
             + (" (the report states 0 rooms for the stage)" if stage.reported_zero_overridden else "")
             + " — no room total can be summed for them."
         )
+    if inventory_stated_zero and existing is not None:
+        details.append(
+            f"existing submarket inventory is stated as 0 in {existing[2].doc_name or 'the market study'}"
+            " — treated as not stated."
+        )
     if uc_pct is None:
         missing = []
         if uc_rooms is None and not uc_stage.listed_unsummable:
             missing.append("under-construction rooms")
-        if not existing_rooms:
+        if not existing_rooms and not inventory_stated_zero:
             missing.append("existing submarket inventory")
-        if missing or not uc_stage.listed_unsummable:
+        if missing:
             reason = REASON_NO_SOURCE
-            details.append(f"{' and '.join(missing) or 'Supply pipeline'} not in the uploaded reports.")
-        else:
+            details.append(f"{' and '.join(missing)} not in the uploaded reports.")
+        elif uc_stage.listed_unsummable:
             # Review 4 (important C): the under-construction projects ARE in the
             # report (listed, stated 0) — only their key counts are not. The
             # code's ontology text must fit that, not "no matching field".
             reason = REASON_LISTED_WITHOUT_COUNTS
+        else:
+            reason = REASON_NO_SOURCE
+            # Review 9 (pre-existing C): a stated-0 inventory already has its sentence.
+            if not inventory_stated_zero:
+                details.append("Supply pipeline not in the uploaded reports.")
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
 

@@ -573,6 +573,44 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(screen.getAllByTestId('pipeline-hotel')).toHaveLength(3);
   });
 
+  it('a stated inventory of 0 is a dash whose tooltip and the footer say it is treated as not stated — never "0 rooms" (review-9 pre-existing C)', () => {
+    const sentence = `existing submarket inventory is stated as 0 in ${DOC} — treated as not stated.`;
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      existing_period_label: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      inputs: [...LIVE.inputs, { field_name: 'property_overview.existing_inventory_rooms', value: 0, doc_name: DOC, doc_id: 'doc-a', page: 3 }],
+      reason: 'no_source',
+      detail: sentence,
+      existing_reason: 'no_source',
+      under_construction_reason: null,
+      final_planning_reason: null,
+      planned_reason: 'listed_without_counts',
+      supply_change_reason: 'no_source',
+    };
+    vi.useFakeTimers();
+    const { container } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+    // \b: "1,300 rooms" / "23,100 rooms" are fine; a bare "0 rooms" is not.
+    expect(container.textContent).not.toMatch(/\b0 rooms/);
+    const rowEl = within(container).getByText('Submarket inventory').parentElement as HTMLElement;
+    const trigger = rowEl.querySelector('[data-refused]') as HTMLElement | null;
+    expect(trigger?.getAttribute('data-refused')).toBe('no_source');
+    hover(trigger!);
+    expect(screen.getByRole('tooltip').textContent).toContain(sentence);
+    // Row and footer agree: the footer carries the same sentence, and the tile's sub-line matches.
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(sentence);
+    expect(supplyGrowthTile(shape).sub).toBe('not in the uploaded reports (no_source)');
+    cleanup();
+    vi.useRealTimers();
+    // An older worker that still sends 0 with no reason is read the same way — a reasoned dash, never "0 rooms".
+    const legacy = render(<SupplyPipeline compKeyCount={344} supply={{ ...LIVE, existing_rooms: 0, existing_reason: null, reason: null, detail: null }} />);
+    expect(legacy.container.textContent).not.toMatch(/\b0 rooms/);
+    const legacyRow = within(legacy.container).getByText('Submarket inventory').parentElement as HTMLElement;
+    expect(legacyRow.querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
+  });
+
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
     render(
       <SupplyPipeline

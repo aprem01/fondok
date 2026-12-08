@@ -1325,11 +1325,16 @@ export function SupplyPipeline({
       weight: 400,
       awaiting: compKeyCount == null,
     },
+    // Review 9 (pre-existing C): a submarket inventory is never 0 — the worker
+    // now sends null + `no_source` + a detail for a stated 0; an older worker's
+    // 0 is read the same way here, never printed as "0 rooms".
     row(
       'Submarket inventory',
-      rooms(supply?.existing_rooms, null, supply?.existing_period_label ? ` · ${supply.existing_period_label}` : ''),
+      supply?.existing_rooms === 0
+        ? null
+        : rooms(supply?.existing_rooms, null, supply?.existing_period_label ? ` · ${supply.existing_period_label}` : ''),
       GREEN,
-      supply?.existing_reason,
+      supply?.existing_rooms === 0 ? (supply.existing_reason ?? 'no_source') : supply?.existing_reason,
       'existing',
     ),
     // FON-126 (Sam QA 2026-11-27) — the summary rows and the project list

@@ -878,3 +878,53 @@ def test_fon126_snake_case_statuses_map_like_the_printed_ones() -> None:
     assert _bucket_for("Planned", default=None) == "planned"
     assert _bucket_for("final_planning", default=None) == "final_planning"
     assert _bucket_for("Final Planning", default=None) == "final_planning"
+
+
+def test_qa5_r9_a_stated_inventory_of_zero_is_a_blank_not_zero_rooms() -> None:
+    """Review 9 (pre-existing C): the stated-0-is-blank rule applies to the
+    submarket inventory — a dash (``no_source``) with a detail that names the
+    document, never "0 rooms"; the stated 0 stays among the inputs; no share is
+    computed against it."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms is None and s.existing_period_label is None
+    assert s.existing_reason == REASON_NO_SOURCE
+    assert s.under_construction_rooms == 1326 and s.under_construction_reason is None
+    assert s.under_construction_pct is None and s.under_construction_pct_basis is None
+    assert s.reason == REASON_NO_SOURCE
+    assert s.detail == f"existing submarket inventory is stated as 0 in {DOC_A} — treated as not stated."
+    assert any(r.field_name == "property_overview.existing_inventory_rooms" and r.value == 0 for r in s.inputs)
+
+
+def test_qa5_r9_a_stated_inventory_of_zero_beside_an_unsummable_stage_keeps_both_sentences() -> None:
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.pipeline_hotel_1_name", "Project A", page=15),
+        _row("property_overview.pipeline_hotel_1_status", "under_construction", page=15),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms is None and s.existing_reason == REASON_NO_SOURCE
+    assert s.under_construction_rooms is None and s.under_construction_reason == REASON_LISTED_WITHOUT_COUNTS
+    assert s.reason == REASON_LISTED_WITHOUT_COUNTS
+    assert s.detail is not None
+    assert "existing submarket inventory is stated as 0" in s.detail
+    assert "Under-construction projects are listed without key counts" in s.detail
+    assert "not in the uploaded reports" not in s.detail
+
+
+def test_qa5_r9_a_real_inventory_is_untouched_by_the_zero_rule() -> None:
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms == 23_100 and s.existing_reason is None
+    assert s.under_construction_pct is not None and round(s.under_construction_pct, 1) == 5.7
+    assert s.detail is None
