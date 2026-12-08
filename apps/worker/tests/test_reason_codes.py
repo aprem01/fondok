@@ -26,8 +26,10 @@ def test_reason_vocabulary_is_closed_and_described() -> None:
     # 16 Phase-0 codes + the 3 engine-run failure codes (2026-10-30):
     # missing_identity_inputs / load_error / engine_error, + the 3
     # returns-by-exit-year row refusals (FON-118): under_construction /
-    # capital_deploying / no_sale_value.
-    assert len(ReasonCode) == 29
+    # capital_deploying / no_sale_value, + the 7 topline v2 / FON-116-117
+    # codes, + `listed_without_counts` (QA round 5 review 4: a Supply
+    # Pipeline stage the report lists without key counts) = 30.
+    assert len(ReasonCode) == 30
     assert set(REASON_META) == set(ReasonCode)
     assert all(m["ui"] == "—" for m in REASON_META.values())
 
