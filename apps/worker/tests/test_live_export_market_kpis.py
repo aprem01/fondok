@@ -140,6 +140,31 @@ async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> 
     assert not any(m.startswith("market_overview") for m in messages)
 
 
+async def test_deck_kpis_log_a_programming_error_at_warning_not_debug(monkeypatch, caplog) -> None:
+    """Review 14 (pre-existing D): the broad except around the trailing-12 block
+    logged at DEBUG, so a programming error silently dropped the pair. An injected
+    AttributeError now produces ONE WARNING record with the traceback, filed under
+    the export caller; the pair is still omitted (never a refusal — nothing was read)."""
+    import logging
+
+    from app.export.refusals import collect_refusals
+
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None)
+
+    async def broken(session, *, deal_id, tenant_id, blend=None, blend_failed=False, caller="market_overview"):  # noqa: ARG001
+        raise AttributeError("type object 'ReasonCode' has no attribute 'SHORT_HISTORY'")
+
+    monkeypatch.setattr(market_api, "read_trailing_12", broken)
+    with caplog.at_level(logging.DEBUG), collect_refusals() as log:
+        kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis == {"Submarket": "Miami Beach"} and log == []
+    recs = [r for r in caplog.records if r.name.endswith("live_payload") and "trailing-12" in r.getMessage()]
+    assert len(recs) == 1
+    assert recs[0].levelno == logging.WARNING
+    assert recs[0].getMessage().startswith(live_payload._MARKET_KPI_CALLER)
+    assert recs[0].exc_info is not None and recs[0].exc_info[0] is AttributeError
+
+
 async def test_deck_kpis_omit_the_pair_when_the_blend_could_not_be_read(monkeypatch) -> None:
     """Review 11 (important A, seen from the deck): a failed blend read is never the mean —
     and (review 13, nit A) never a `no_source` / `short_history` refusal either."""

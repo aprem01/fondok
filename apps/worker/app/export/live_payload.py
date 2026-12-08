@@ -1029,8 +1029,13 @@ async def _market_kpis(
             kpis[TRAILING_12_PAIR_KEY] = unavailable(
                 ReasonCode.NO_SOURCE, TRAILING_12_NO_SOURCE_DETAIL, "market.trailing_12"
             )
-    except Exception:  # noqa: BLE001 — KPI panel must never fail the export
-        logger.debug("%s: trailing-12 STR read failed", _MARKET_KPI_CALLER, exc_info=True)
+    except Exception:  # the KPI panel must never fail the export
+        # Review 14 (pre-existing D): the two read helpers log their own read
+        # failures and return a failed read, so anything that reaches here is a
+        # programming error in this block (a missing enum member, a renamed
+        # field). A WARNING with the traceback — never a DEBUG line that
+        # silently drops the pair.
+        logger.warning("%s: trailing-12 KPI block failed", _MARKET_KPI_CALLER, exc_info=True)
     return kpis
 
 
