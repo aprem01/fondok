@@ -986,7 +986,10 @@ async def _market_kpis(
             session, deal_id=deal_id, tenant_id=tenant_id,
             blend=blend.blend, blend_failed=blend.read_failed, caller=_MARKET_KPI_CALLER,
         )
-        if trailing.basis is not None and not trailing.read_failed:
+        if trailing.read_failed:
+            # A failed read is not an answer (reviews 8 / 11): plain omission, no refusal.
+            pass
+        elif trailing.basis is not None:
             # Review 12 (nit C): a half-stated STR TTM line prints the stated
             # metric and a REASONED refusal for the other — as the Overview row
             # does ("ADR not stated on the TTM line") — never a silent omission
@@ -1006,9 +1009,36 @@ async def _market_kpis(
                 )
             if trailing.basis_label:
                 kpis["Trailing-12 basis"] = trailing.basis_label
+        elif trailing.months is not None and trailing.months < 12:
+            # Review 13 (nit A): a short history is a REASONED refusal — on the
+            # slide and in the Refusals sheet — not a silent omission.
+            kpis[TRAILING_12_PAIR_KEY] = unavailable(
+                ReasonCode.SHORT_HISTORY,
+                trailing_12_short_history_detail(trailing.months, trailing.rows_on_file),
+                "market.trailing_12",
+            )
+        else:
+            # Answered with no basis and no monthly rows: no STR source on the deal.
+            kpis[TRAILING_12_PAIR_KEY] = unavailable(
+                ReasonCode.NO_SOURCE, TRAILING_12_NO_SOURCE_DETAIL, "market.trailing_12"
+            )
     except Exception:  # noqa: BLE001 — KPI panel must never fail the export
         logger.debug("%s: trailing-12 STR read failed", _MARKET_KPI_CALLER, exc_info=True)
     return kpis
+
+
+#: Review 13 (nit A) — the one KPI row a refused trailing-twelve pair occupies.
+TRAILING_12_PAIR_KEY = "Trailing-12 Occupancy / ADR"
+TRAILING_12_NO_SOURCE_DETAIL = "no STR report on the deal — no stated TTM line and no monthly STR rows"
+
+
+def trailing_12_short_history_detail(months: int, rows_on_file: int | None) -> str:
+    """Review 13 (nit A): the deck's mirror of the Overview's short-history line —
+    "N of M monthly STR rows carry both occupancy and ADR" (plain count when an
+    older read carries no on-file count)."""
+    if rows_on_file is not None and rows_on_file >= months:
+        return f"{months} of {rows_on_file} monthly STR rows carry both occupancy and ADR"
+    return f"{months} monthly STR {'row' if months == 1 else 'rows'} on file"
 
 
 #: Review 11 (nit E) — the label the STR reads log under when the IC deck calls them.

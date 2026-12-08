@@ -79,15 +79,38 @@ async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monk
     assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_LABEL["monthly_average"]
 
 
-async def test_deck_kpis_omit_the_pair_when_the_basis_is_none(monkeypatch) -> None:
+async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(monkeypatch) -> None:
+    """Review 13 (nit A): short history → `short_history`; no STR source → `no_source`;
+    both land in the Refusals sheet. Only a FAILED read is a plain omission."""
+    from fondok_schemas.reasons import ReasonCode
+
+    from app.export.refusals import collect_refusals
+
     # Short history (ten complete months, two RevPAR-only) and no stated line.
     _patch(monkeypatch, rows=KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)], blend=None)
-    kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
-    assert kpis == {"Submarket": "Miami Beach"}
+    with collect_refusals() as log:
+        kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis == {
+        "Submarket": "Miami Beach",
+        live_payload.TRAILING_12_PAIR_KEY: "not available: 10 of 12 monthly STR rows carry both occupancy and ADR",
+    }
+    assert [(r.code, r.concept) for r in log] == [(ReasonCode.SHORT_HISTORY, "market.trailing_12")]
+    assert log[0].detail == "10 of 12 monthly STR rows carry both occupancy and ADR"
 
-    # No history at all.
+    # No history at all: answered, no basis → no STR source.
     _patch(monkeypatch, rows=[], blend=None)
-    assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+    with collect_refusals() as log:
+        kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis == {
+        "Submarket": "Miami Beach",
+        live_payload.TRAILING_12_PAIR_KEY: f"not available: {live_payload.TRAILING_12_NO_SOURCE_DETAIL}",
+    }
+    assert [(r.code, r.concept) for r in log] == [(ReasonCode.NO_SOURCE, "market.trailing_12")]
+    assert "Trailing-12 basis" not in kpis
+
+    # The detail helper: plain count when an older read carries no on-file count.
+    assert live_payload.trailing_12_short_history_detail(5, None) == "5 monthly STR rows on file"
+    assert live_payload.trailing_12_short_history_detail(1, 1) == "1 of 1 monthly STR rows carry both occupancy and ADR"
 
 
 async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> None:
@@ -96,10 +119,13 @@ async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> 
     async def boom(session, *, deal_id, tenant_id):  # noqa: ARG001
         raise RuntimeError("STR table unreachable")
 
+    from app.export.refusals import collect_refusals
+
     _patch(monkeypatch, rows=[], blend=None)
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", boom)
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG), collect_refusals() as log:
         assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+    assert log == []  # review 13 (nit A): a FAILED read is the one plain omission — no refusal recorded
     # Review 11 (nit E): the failure is filed under the export caller, not "market_overview".
     messages = [r.getMessage() for r in caplog.records if "trailing-12" in r.getMessage()]
     assert messages and all(m.startswith(live_payload._MARKET_KPI_CALLER) for m in messages)
@@ -107,9 +133,14 @@ async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> 
 
 
 async def test_deck_kpis_omit_the_pair_when_the_blend_could_not_be_read(monkeypatch) -> None:
-    """Review 11 (important A, seen from the deck): a failed blend read is never the mean."""
+    """Review 11 (important A, seen from the deck): a failed blend read is never the mean —
+    and (review 13, nit A) never a `no_source` / `short_history` refusal either."""
+    from app.export.refusals import collect_refusals
+
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None, blend_failed=True)
-    assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+    with collect_refusals() as log:
+        assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+    assert log == []
 
 
 async def test_deck_kpis_run_only_the_two_str_reads_not_the_market_tab(monkeypatch) -> None:
