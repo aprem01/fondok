@@ -1175,7 +1175,8 @@ export function SupplyPipeline({
     suffix = '',
     basis?: 'reported' | 'computed' | null,
   ): string | null => {
-    if (n != null) return `${n.toLocaleString('en-US')} rooms${pct != null ? ` (${signedPct1(pct)})` : ''}${suffix}`;
+    // Review 5 (pre-existing E): a share of inventory is never signed — "(5.7%)", not "(+5.7%)".
+    if (n != null) return `${n.toLocaleString('en-US')} rooms${pct != null ? ` (${sharePct1(pct)})` : ''}${suffix}`;
     // QA round 5 (review 4, pre-existing D) — a stated share with no room
     // count: the tile prints "X% of inventory as reported", so the row prints
     // the share alone rather than a bare dash the tile contradicts.

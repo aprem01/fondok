@@ -281,8 +281,8 @@ describe('SupplyPipeline — submarket rows from the supply block', () => {
   it('lists inventory, under construction and final planning as rooms + share', () => {
     render(<SupplyPipeline compKeyCount={344} supply={SUPPLY} />);
     expect(screen.getByText('12,000 rooms')).toBeInTheDocument();
-    expect(screen.getByText('600 rooms (+5.0%)')).toBeInTheDocument();
-    expect(screen.getByText('300 rooms (+2.5%)')).toBeInTheDocument();
+    expect(screen.getByText('600 rooms (5.0%)')).toBeInTheDocument();
+    expect(screen.getByText('300 rooms (2.5%)')).toBeInTheDocument();
     expect(screen.getByText('1,200 rooms')).toBeInTheDocument();
     expect(screen.getByText('+1.2% · TTM')).toBeInTheDocument();
     expect(screen.getByText(`Pipeline shares = rooms ÷ existing submarket inventory. Source: ${MS_DOC}.`)).toBeInTheDocument();
@@ -377,7 +377,7 @@ describe('SupplyPipeline — live CoStar shape: reported share, forecast, filter
 
   it('renders the reported share, the forecast apart, and only the matched hotels', () => {
     render(<SupplyPipeline compKeyCount={344} supply={LIVE_SUPPLY} />);
-    expect(screen.getByText('1,300 rooms (+5.7%)')).toBeInTheDocument();
+    expect(screen.getByText('1,300 rooms (5.7%)')).toBeInTheDocument();
     expect(screen.getByText('+15.0% · 2022 · 2026 forecast +5.0%')).toBeInTheDocument();
     expect(screen.getByText(/Shares are the report’s own "% of inventory" figures/)).toBeInTheDocument();
     const list = screen.getByTestId('pipeline-hotels');
@@ -572,7 +572,7 @@ describe('FON-126 — Supply Pipeline stage labels (Sam 2026-11-27)', () => {
 
   it('the summary rows use the table’s own terms and the report’s totals: Under construction 1,326 · Final planning 1,300 · Planned 1,035', () => {
     render(<SupplyPipeline compKeyCount={344} supply={B67_SUPPLY} />);
-    expect(summaryRow('Under construction')).toHaveTextContent('1,326 rooms (+5.7%)');
+    expect(summaryRow('Under construction')).toHaveTextContent('1,326 rooms (5.7%)');
     expect(summaryRow('Final planning')).toHaveTextContent('1,300 rooms');
     expect(summaryRow('Planned')).toHaveTextContent('1,035 rooms');
     expect(screen.queryByText('Planned / unentitled')).toBeNull();
