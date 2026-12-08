@@ -69,11 +69,36 @@ describe('SupplyPipeline — the hotel table fits its card at every width', () =
       expect(el.children).toHaveLength(4);
       for (const cell of Array.from(el.children) as HTMLElement[]) expect(cell.style.minWidth).toMatch(/^0(px)?$/);
     }
-    expect(PIPELINE_TABLE_COLUMNS).not.toMatch(/\d+px/);
-    expect(PIPELINE_TABLE_COLUMNS.trim().split(/\s+/)).toHaveLength(4);
+    // The only pixels the template reserves are the name column's 80px floor
+    // (review nit 7: with no floor the name collapsed to 0px at ~364px beside
+    // wide Keys / Opens text); 80 + gaps fits the narrowest card.
+    const tracks = PIPELINE_TABLE_COLUMNS.trim().split(/\s+/);
+    expect(tracks).toHaveLength(4);
+    expect(tracks[0]).toBe('minmax(80px,2fr)');
+    expect(tracks.slice(1).join(' ')).not.toMatch(/\d+px/);
+    expect(tracks[1]).toBe('auto');
+    expect(tracks[3]).toBe('auto');
 
     // The Opens column renders its content (it was the clipped one).
     expect(within(rows[0]).getByText('Q3 2027')).toBeInTheDocument();
     expect(within(rows[2]).getByText('2028')).toBeInTheDocument();
+  });
+
+  it('a long Opens value wraps inside its cell instead of widening the table past the card', () => {
+    const long = 'Q4 2027 (estimated, per developer)';
+    render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{ ...SUPPLY, pipeline_hotels: [{ ...SUPPLY.pipeline_hotels![0], expected_open: long }] }}
+      />,
+    );
+    const row = screen.getByTestId('pipeline-hotel');
+    const opens = within(row).getByText(long);
+    expect(opens.style.whiteSpace).not.toBe('nowrap');
+    expect(opens.style.overflowWrap).toBe('anywhere');
+    // The name cell keeps its ellipsis and its floor-bearing track.
+    const name = row.children[0] as HTMLElement;
+    expect(name.style.textOverflow).toBe('ellipsis');
+    expect(row.style.gridTemplateColumns.split(/\s+/)[0]).toBe('minmax(80px,2fr)');
   });
 });

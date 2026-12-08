@@ -492,11 +492,13 @@ export const HOTEL_NAME_SEP = ' · ';
  * (Pipeline hotel · Keys · Status · Opens). The old template reserved 434px of
  * fixed minimum (`minmax(160px,2fr) 60px minmax(110px,1fr) minmax(80px,1fr)` +
  * gaps) inside a card that can be ~364px wide in the `auto-fit, minmax(400px)`
- * section grid, so the Opens column was clipped. The fr columns may now shrink
- * to zero (the name ellipsizes, the status wraps) and the two content-sized
- * columns take only their text, so the table fits its card at every width.
+ * section grid, so the Opens column was clipped. The name column keeps an 80px
+ * floor (it ellipsizes; it may not collapse to nothing when the content-sized
+ * Keys / Opens columns are wide), the status column may shrink to zero and
+ * wraps, and Keys / Opens take only their text (Opens wraps too), so the table
+ * fits its card at every width with every column still readable.
  */
-export const PIPELINE_TABLE_COLUMNS = 'minmax(0,2fr) auto minmax(0,1fr) auto';
+export const PIPELINE_TABLE_COLUMNS = 'minmax(80px,2fr) auto minmax(0,1fr) auto';
 
 export const PIPELINE_BUCKET_LABEL: Record<NonNullable<MarketPipelineHotel['bucket']>, string> = {
   under_construction: 'Under construction',
@@ -1332,7 +1334,7 @@ export function SupplyPipeline({
               >
                 {pipelineBucketLabel(h.bucket, h.status)}
               </span>
-              <span style={{ minWidth: 0, color: h.expected_open ? '#3a3f47' : palette.textFaint, whiteSpace: 'nowrap' }}>{h.expected_open ?? '—'}</span>
+              <span style={{ minWidth: 0, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>
           ))}
           {filter && (
