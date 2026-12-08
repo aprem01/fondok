@@ -28,8 +28,10 @@ def test_reason_vocabulary_is_closed_and_described() -> None:
     # returns-by-exit-year row refusals (FON-118): under_construction /
     # capital_deploying / no_sale_value, + the 7 topline v2 / FON-116-117
     # codes, + `listed_without_counts` (QA round 5 review 4: a Supply
-    # Pipeline stage the report lists without key counts) = 30.
-    assert len(ReasonCode) == 30
+    # Pipeline stage the report lists without key counts) = 30,
+    # + `short_history` (review 5: a trailing-twelve with fewer than twelve
+    # monthly rows on file) = 31.
+    assert len(ReasonCode) == 31
     assert set(REASON_META) == set(ReasonCode)
     assert all(m["ui"] == "—" for m in REASON_META.values())
 

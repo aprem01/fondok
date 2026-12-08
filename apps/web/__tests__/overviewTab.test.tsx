@@ -2383,6 +2383,10 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
     await waitFor(() => expect(trailingSub()).toBe(trailing12ShortHistoryLabel(5)));
     expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    // Review-5 nit D: the dash is a Refused glyph carrying `short_history`, so hovering it explains (like the Floors row).
+    const trigger = rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]') as HTMLElement | null;
+    expect(trigger?.getAttribute('data-refused')).toBe('short_history');
+    expect(trigger?.getAttribute('aria-label')).toBe('Short history');
     expect(trailing12ShortHistoryLabel(5)).toBe('5 monthly STR rows on file — no twelve-month window to average, and no stated TTM line');
     expect(trailing12ShortHistoryLabel(1)).toBe('1 monthly STR row on file — no twelve-month window to average, and no stated TTM line');
     unmount();

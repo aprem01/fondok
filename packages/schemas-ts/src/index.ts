@@ -339,6 +339,7 @@ export const ReasonCode = z.enum([
   "reextract_needed",
   "calendar_unknown",
   "listed_without_counts",   // QA round 5 (review 4) — pipeline stage listed without key counts
+  "short_history",           // QA round 5 (review 5) — fewer than twelve monthly rows; no shorter-window average
 ]);
 export type ReasonCode = z.infer<typeof ReasonCode>;
 
@@ -535,6 +536,12 @@ export const REASON_META: Record<ReasonCode, ReasonMeta> = {
     ui: REFUSAL_GLYPH,
     explanation:
       "The report lists the items this figure would total but states no count for any of them, so there is nothing to sum — the figure is unknown, not zero.",
+  },
+  short_history: {
+    label: "Short history",
+    ui: REFUSAL_GLYPH,
+    explanation:
+      "Fewer than twelve monthly rows are on file, and the figure is not averaged over a shorter window.",
   },
 };
 

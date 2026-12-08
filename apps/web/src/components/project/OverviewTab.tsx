@@ -1049,7 +1049,14 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] }
           // Review 4: no figure because the STR history is shorter than twelve months — say how short.
           : meta.trailingOcc == null && meta.trailingAdr == null && meta.trailingMonths != null && meta.trailingMonths < 12
-            ? { labelSub: trailing12ShortHistoryLabel(meta.trailingMonths), sub: trailing12ShortHistoryLabel(meta.trailingMonths) }
+            // Review 5 (nit D): the dash carries a reason too, so the row's Refused
+            // tooltip prints like the Floors row — `short_history` + the count sentence.
+            ? {
+                labelSub: trailing12ShortHistoryLabel(meta.trailingMonths),
+                sub: trailing12ShortHistoryLabel(meta.trailingMonths),
+                reason: 'short_history',
+                reasonDetail: trailing12ShortHistoryLabel(meta.trailingMonths),
+              }
             : undefined),
       ...brandRows(),
       lnk('positioning', 'Positioning', positioningTiers.find((p) => p.id === positioningId)?.label ?? '—', '→ Investment Profile', ''),

@@ -35,6 +35,7 @@ const EXPECTED_REASONS = [
   'reextract_needed',
   'calendar_unknown',
   'listed_without_counts',
+  'short_history',
 ];
 
 describe('ontology — generated concept registry', () => {

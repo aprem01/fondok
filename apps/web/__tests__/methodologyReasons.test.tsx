@@ -46,10 +46,11 @@ describe('Methodology — Section 7 "What a dash means"', () => {
     }
   });
 
-  it('keeps the vocabulary at 30 codes with one glyph today', () => {
-    // 30 since QA round 5 review 4: `listed_without_counts` (Supply Pipeline stage listed without key counts).
-    expect(REASON_CODES).toHaveLength(30);
-    expect(Object.keys(REASONS)).toHaveLength(30);
+  it('keeps the vocabulary at 31 codes with one glyph today', () => {
+    // 30 since QA round 5 review 4: `listed_without_counts` (Supply Pipeline stage listed without key counts);
+    // 31 since review 5: `short_history` (a trailing-twelve with fewer than twelve monthly rows on file).
+    expect(REASON_CODES).toHaveLength(31);
+    expect(Object.keys(REASONS)).toHaveLength(31);
     expect(new Set(Object.keys(REASONS))).toEqual(new Set(REASON_CODES));
     for (const code of REASON_CODES) expect(REASONS[code].ui).toBe(REFUSAL_GLYPH);
   });

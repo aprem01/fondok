@@ -68,6 +68,9 @@ class ReasonCode(str, Enum):
     # QA round 5 (review 4) — a Supply Pipeline stage the report lists (and
     # states 0 for) without any key counts: nothing to sum, not "no matching field".
     LISTED_WITHOUT_COUNTS = "listed_without_counts"
+    # QA round 5 (review 5) — a trailing-twelve figure with fewer than twelve
+    # monthly rows on file: not averaged over a shorter window.
+    SHORT_HISTORY = "short_history"
 
 
 class Refusal(BaseModel):
@@ -344,6 +347,13 @@ REASON_META: dict[ReasonCode, ReasonMeta] = {
         "ui": REFUSAL_GLYPH,
         "explanation": (
             "The report lists the items this figure would total but states no count for any of them, so there is nothing to sum — the figure is unknown, not zero."
+        ),
+    },
+    ReasonCode.SHORT_HISTORY: {
+        "label": "Short history",
+        "ui": REFUSAL_GLYPH,
+        "explanation": (
+            "Fewer than twelve monthly rows are on file, and the figure is not averaged over a shorter window."
         ),
     },
 }
