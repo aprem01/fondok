@@ -1004,3 +1004,26 @@ def test_qa5_r11_b_the_document_name_is_quoted_so_a_period_inside_it_cannot_spli
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.detail == f'Submarket inventory: stated as 0 in "{doc}" — treated as not stated.'
     assert s.detail.count('"') == 2
+
+
+def test_qa5_r12_a_a_straight_quote_inside_the_document_name_is_written_as_u201d() -> None:
+    """Review 12 (important A): 'CoStar 12" Submarket Report.xlsx' must not unbalance
+    the quoted name — the inner quote becomes ” and the sentence carries exactly
+    two straight quotes, so the UC sentence after it still splits off."""
+    from app.services.market_study_reader import quoted_doc_name
+
+    doc = 'CoStar 12" Submarket Report.xlsx'
+    assert quoted_doc_name(doc) == "CoStar 12\u201d Submarket Report.xlsx"
+    assert quoted_doc_name(None) == "the market study"
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3, doc=doc),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail is not None
+    assert 'Submarket inventory: stated as 0 in "CoStar 12\u201d Submarket Report.xlsx" — treated as not stated.' in s.detail
+    # Exactly the two quotes around the name (the pipeline-filter note, which the web
+    # strips before splitting, would otherwise carry the raw name — none here).
+    assert s.detail.count('"') == 2
+    # The under-construction sentence follows on its own.
+    assert "under-construction rooms not in the uploaded reports." in s.detail

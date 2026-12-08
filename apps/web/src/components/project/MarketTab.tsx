@@ -506,10 +506,26 @@ export function stripPipelineFilterNote(detail: string | null | undefined, note:
  */
 export const SENTENCE_ABBREVIATIONS = ['St', 'Ft', 'Mt', 'Dr', 'Jr', 'Sr', 'No'] as const;
 const ABBREVIATION_BEFORE_PERIOD = new RegExp(`(^|[\\s(])(${SENTENCE_ABBREVIATIONS.join('|')})$`);
-function insideQuotes(text: string, index: number): boolean {
-  let quotes = 0;
-  for (let i = 0; i < index; i += 1) if (text.charCodeAt(i) === 34) quotes += 1; // "
-  return quotes % 2 === 1;
+/**
+ * Review 12 (important A): `index` is inside a quoted span only when an
+ * opening `"` before it is CLOSED by a `"` after it. Quotes pair up left to
+ * right (open, close, open, close …) and the parity resets at every close, so
+ * a stray quote inside a name ('CoStar 12" Submarket Report.xlsx', an older
+ * worker) or an unclosed one can never swallow every later sentence.
+ */
+export function insideQuotes(text: string, index: number): boolean {
+  let open = -1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) !== 34) continue; // "
+    if (open < 0) {
+      if (i > index) return false; // every quote before `index` is closed
+      open = i;
+    } else {
+      if (open < index && index < i) return true;
+      open = -1;
+    }
+  }
+  return false; // an unclosed quote quotes nothing
 }
 export function splitDetailSentences(detail: string | null | undefined): string[] {
   const text = detail?.trim() ?? '';

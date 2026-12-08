@@ -609,6 +609,16 @@ def _pick_rooms(
     return None
 
 
+def quoted_doc_name(name: str | None) -> str:
+    """A document name safe to interpolate between straight double quotes.
+
+    Review 12 (important A): any straight ``"`` inside the name becomes U+201D
+    (”) so the web's quote-aware sentence splitter sees exactly one opening
+    and one closing quote around the name.
+    """
+    return (name or "the market study").replace('"', "\u201d")
+
+
 def _pick_existing_rooms(
     rows: Sequence[FieldRow], *, as_of_year: int
 ) -> tuple[int, str | None, FieldRef] | None:
@@ -1176,8 +1186,11 @@ def read_supply_growth(
         # double quotes) — the web's sentence splitter never breaks inside
         # quotes, so a name with ". " in it ("CoStar Pipeline Rev. 2 …") cannot
         # split the keyed sentence and leak its tail onto another row.
+        # Review 12 (important A): a straight double quote INSIDE the name
+        # ('CoStar 12" Submarket Report.xlsx') would unbalance the quoting, so
+        # it is written as U+201D before the name is interpolated.
         details.append(
-            f'Submarket inventory: stated as 0 in "{existing[2].doc_name or "the market study"}"'
+            f'Submarket inventory: stated as 0 in "{quoted_doc_name(existing[2].doc_name)}"'
             " — treated as not stated."
         )
     if uc_pct is None:

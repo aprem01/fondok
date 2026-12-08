@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -758,6 +758,71 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
       expect(tip).not.toContain('UC.xlsx');
       expect(tip).not.toContain('treated as not stated');
     }
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('a straight quote inside the document name never swallows the sentences after it — the UC sentence still reaches the UC row (review-12 important A)', () => {
+    const uc = 'under-construction rooms not in the uploaded reports.';
+    // Current worker: the inner quote is written as ” — balanced quoting.
+    const sanitised = 'Submarket inventory: stated as 0 in "CoStar 12\u201d Submarket Report.xlsx" — treated as not stated.';
+    // Older worker (fix11-B): the raw name, three straight quotes — the third is unpaired.
+    const stray = 'Submarket inventory: stated as 0 in "CoStar 12" Submarket Report.xlsx" — treated as not stated.';
+    // An unclosed quote quotes nothing.
+    const unclosed = 'Submarket inventory: stated as 0 in "CoStar 12 Submarket Report.xlsx — treated as not stated.';
+    for (const inv of [sanitised, stray, unclosed]) {
+      const detail = `${inv} ${uc}`;
+      expect(splitDetailSentences(detail)).toEqual([inv, uc]);
+      expect(pickSupplyDetail(detail, null, ['under_construction'], 'no_source')).toBe(uc);
+      expect(pickSupplyDetail(detail, null, ['existing'], 'no_source')).toBe(inv);
+    }
+    // insideQuotes itself: inside a closed span only; parity resets at each close.
+    const t = 'a "b. c" d. e "f. g" h. "i. j';
+    expect(insideQuotes(t, t.indexOf('b.') + 1)).toBe(true);
+    expect(insideQuotes(t, t.indexOf('d.') + 1)).toBe(false);
+    expect(insideQuotes(t, t.indexOf('f.') + 1)).toBe(true);
+    expect(insideQuotes(t, t.indexOf('h.') + 1)).toBe(false);
+    expect(insideQuotes(t, t.indexOf('i.') + 1)).toBe(false); // unclosed
+    expect(splitDetailSentences(t)).toEqual(['a "b. c" d.', 'e "f. g" h.', '"i.', 'j']);
+    // A quoted span with ". " inside still holds (review-11 B unchanged).
+    expect(splitDetailSentences('Submarket inventory: stated as 0 in "Rev. 2 Report.xlsx" — treated as not stated. ' + uc)).toHaveLength(2);
+
+    // Rendered with the older worker's stray-quote sentence: the UC dash carries the UC sentence.
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      existing_period_label: null,
+      under_construction_rooms: null,
+      under_construction_rooms_basis: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      inputs: [{ field_name: 'property_overview.existing_inventory_rooms', value: 0, doc_name: 'CoStar 12" Submarket Report.xlsx', doc_id: 'doc-q', page: 3 }],
+      pipeline_hotels: [],
+      reason: 'no_source',
+      detail: `${stray} ${uc}`,
+      existing_reason: 'no_source',
+      under_construction_reason: 'no_source',
+      final_planning_reason: null,
+      planned_reason: null,
+      supply_change_reason: 'no_source',
+    };
+    vi.useFakeTimers();
+    const { container } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+    const tooltipFor = (label: string) => {
+      const rowEl = within(container).getByText(label).parentElement as HTMLElement;
+      const trigger = rowEl.querySelector('[data-refused]') as HTMLElement;
+      hover(trigger);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      fireEvent.mouseLeave(trigger);
+      act(() => { vi.advanceTimersByTime(400); });
+      return text;
+    };
+    const ucTip = tooltipFor('Under construction');
+    expect(ucTip).toContain(uc);
+    expect(ucTip).not.toContain('stated as 0');
+    const invTip = tooltipFor('Submarket inventory');
+    expect(invTip).toContain(stray);
+    expect(invTip).not.toContain(uc);
     cleanup();
     vi.useRealTimers();
   });
