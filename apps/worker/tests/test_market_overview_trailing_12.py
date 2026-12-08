@@ -19,7 +19,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
 from fondok_schemas.str_forecast import STRMonth
 
 from app.api.market import MarketOverview, MarketTtmBlendBlock, resolve_trailing_12
@@ -87,24 +86,28 @@ def test_monthly_rows_only_fall_back_to_the_mean_and_say_so() -> None:
     assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
 
 
-@pytest.mark.parametrize(
-    "blend",
-    [
-        _blend(subject_occupancy_pct=None),
-        _blend(subject_adr_usd=None),
-        _blend(subject_occupancy_pct=None, subject_adr_usd=None),
-    ],
-)
-def test_a_half_stated_ttm_line_is_not_mixed_with_the_mean(blend: TtmBlend) -> None:
-    """Occupancy from one basis and ADR from another would be a third figure
-    nobody reported — fall back to the mean for BOTH, and name that basis."""
-    occ, adr, basis = resolve_trailing_12(blend, KIMPTON_MONTHS)
+def test_a_half_stated_ttm_line_prints_the_stated_metric_and_dashes_the_other() -> None:
+    """Review-2 nit E: Index Analysis (``read_subject_ttm``) prints each stated
+    metric on its own; the Overview must agree. Occupancy from the stated line
+    and ADR from the monthly mean would be a third figure nobody reported, so
+    the missing half is None (the dash), never the mean."""
+    occ, adr, basis = resolve_trailing_12(_blend(subject_adr_usd=None), KIMPTON_MONTHS)
+    assert (round(occ, 4), adr, basis) == (0.829, None, "str_ttm")
+    occ, adr, basis = resolve_trailing_12(_blend(subject_occupancy_pct=None), KIMPTON_MONTHS)
+    assert (occ, round(adr, 2), basis) == (None, 233.45, "str_ttm")
+
+
+def test_a_blend_with_neither_metric_stated_falls_back_to_the_mean() -> None:
+    occ, adr, basis = resolve_trailing_12(_blend(subject_occupancy_pct=None, subject_adr_usd=None), KIMPTON_MONTHS)
     assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
 
 
 def test_no_source_at_all_renders_nothing() -> None:
     assert resolve_trailing_12(None, []) == (None, None, None)
-    assert resolve_trailing_12(_blend(subject_occupancy_pct=None), []) == (None, None, None)
+    assert resolve_trailing_12(_blend(subject_occupancy_pct=None, subject_adr_usd=None), []) == (None, None, None)
+    # A half-stated line with no monthly rows still prints its stated half.
+    occ, adr, basis = resolve_trailing_12(_blend(subject_adr_usd=None), [])
+    assert (round(occ, 4), adr, basis) == (0.829, None, "str_ttm")
 
 
 def test_overview_model_carries_the_basis_additively() -> None:

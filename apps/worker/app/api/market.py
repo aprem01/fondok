@@ -581,15 +581,19 @@ def resolve_trailing_12(
     the same ``derive_ttm_blend`` source ``index_methodology.read_subject_ttm``
     reads. Only a deal with monthly rows and no stated line falls back to the
     monthly mean (``str_forecast.trailing_12_occ_adr``), and the basis says
-    which. A half-stated line (one metric) is never mixed with the mean: that
+    which. A half-stated line (one metric) prints the stated metric and None
+    for the other — exactly as Index Analysis (``read_subject_ttm``) prints
+    each stated metric on its own — and is never mixed with the mean: that
     would be a third figure nobody reported. Nothing → (None, None, None).
     """
     occ_pct = getattr(blend, "subject_occupancy_pct", None) if blend is not None else None
     adr_usd = getattr(blend, "subject_adr_usd", None) if blend is not None else None
-    if occ_pct is not None and occ_pct > 0 and adr_usd is not None and adr_usd > 0:
+    occ_stated = occ_pct is not None and occ_pct > 0
+    adr_stated = adr_usd is not None and adr_usd > 0
+    if occ_stated or adr_stated:
         # The blend carries occupancy in whole percent; a fraction is left as is.
-        occ = occ_pct / 100.0 if occ_pct > 1.5 else occ_pct
-        return float(occ), float(adr_usd), "str_ttm"
+        occ = (float(occ_pct) / 100.0 if occ_pct > 1.5 else float(occ_pct)) if occ_stated else None  # type: ignore[operator]
+        return occ, (float(adr_usd) if adr_stated else None), "str_ttm"  # type: ignore[arg-type]
     from ..engines.str_forecast import trailing_12_occ_adr
 
     trailing = trailing_12_occ_adr(history) if history else None

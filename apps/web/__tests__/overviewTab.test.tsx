@@ -2365,6 +2365,18 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('12-month average of the STR monthly rows (no stated TTM line)');
   });
 
+  it('a half-stated STR TTM line prints the stated metric and a dash for the other — as Index Analysis does (review-2 nit E)', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: null, trailing_12_basis: 'str_ttm' };
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / —'));
+    expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
+    unmount();
+
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('— / $233'));
+  });
+
   it('an older worker (figures, no basis) and a deal with no STR source carry no basis line', async () => {
     overviewRef.value = { trailing_12_occupancy: 0.83, trailing_12_adr: 229 };
     const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);

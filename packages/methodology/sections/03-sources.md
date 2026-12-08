@@ -693,8 +693,10 @@ a metric whose index is missing shows a dash rather than a substitute. The Overv
 (`ttm_performance.subject.occupancy_pct` / `adr_usd` — the figures Index Analysis prints) and
 names that basis (“STR TTM”); only a deal whose STR history has monthly rows but no stated TTM
 line falls back to the unweighted 12-month average of those rows, and the row then says so
-(“12-month average”). The two are never mixed — a stated occupancy with no stated ADR falls back
-for both — and a deal with neither shows a dash.
+(“12-month average”). The two are never mixed: a half-stated line (occupancy without ADR, or the
+reverse) prints the stated metric and a dash for the missing one — exactly as Index Analysis prints
+each stated metric on its own — and never substitutes the monthly average for the missing half; a
+deal with neither shows a dash.
 
 **Demand Growth and Supply Growth read the market study.** A CoStar submarket report (document type
 `MARKET_STUDY`, whichever upload lane it arrived through) feeds both tiles, and every figure names
@@ -733,10 +735,13 @@ so the caption can say whether the listed projects feed the totals or not. A sta
 beside listed projects in that status does not win: a 0 over a non-empty list is the extractor's
 blank, not a count, so the listed projects are summed and the basis is `summed` (live: the report
 stated Planned 0 beside five listed Planned projects — 193 + 140 + 103 + 308 + 393 = 1,137 keys,
-shown as 1,137 `summed`). A stated 0% share beside such a stated 0 count is the same blank: the
-share is then computed from the summed rooms over the existing inventory (673 rooms ÷ 23,100 =
-2.9%), never printed as "0.0% of supply" beside summed rooms. Listed projects that carry no key
-counts cannot be summed, so that stage shows a dash — never the stated 0. A non-zero stated total
+shown as 1,137 `summed`). A stated 0% share beside rooms that were summed from the list — whether
+the report stated 0 for the stage or stated no total at all — is the same blank: the share is then
+computed from the summed rooms over the existing inventory (673 rooms ÷ 23,100 = 2.9%), never
+printed as "0.0% of supply" beside summed rooms. Listed projects that carry no key counts cannot be
+summed, so that stage shows a dash — never the stated 0 — and the detail line says the projects are
+listed without key counts (naming the stated 0 when there is one, which stays among the figure's
+inputs) rather than "not in the uploaded reports". A non-zero stated total
 still wins over the list (Under construction 1,326 stated beside four listed projects totalling 673
 keys stays 1,326 `reported`), and a stated 0 with no listed project in that status is the report's
 0.

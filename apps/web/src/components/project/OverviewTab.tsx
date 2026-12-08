@@ -1026,9 +1026,11 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       // deal has no STR source on file. QA round 5: the basis the worker
       // resolved (the report's stated TTM line, else the monthly mean) prints
       // under the label — the same line Index Analysis reads.
+      // Review E: each metric prints on its own — a half-stated STR TTM line
+      // shows the stated metric and a dash for the other, as Index Analysis does.
       lnk('opsTrail', 'Trailing-12 Occupancy / ADR',
-        (meta.trailingOcc != null && Number.isFinite(meta.trailingOcc) && meta.trailingAdr != null && Number.isFinite(meta.trailingAdr))
-          ? `${fmtPct(meta.trailingOcc, 1)} / ${fmtCurrency(meta.trailingAdr)}`
+        (meta.trailingOcc != null && Number.isFinite(meta.trailingOcc)) || (meta.trailingAdr != null && Number.isFinite(meta.trailingAdr))
+          ? `${meta.trailingOcc != null && Number.isFinite(meta.trailingOcc) ? fmtPct(meta.trailingOcc, 1) : '—'} / ${meta.trailingAdr != null && Number.isFinite(meta.trailingAdr) ? fmtCurrency(meta.trailingAdr) : '—'}`
           : '—',
         '→ Historical P&L', 'pl',
         meta.trailingBasis ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] } : undefined),
