@@ -2498,6 +2498,9 @@ export interface MarketOverviewResult {
    *  workers omit them, and the tab falls back to its `/market-data` read. */
   comp_set?: MarketCompSetBlock | null;
   ttm_blend?: MarketTtmBlendBlock | null;
+  /** Review 11/12 — true when the worker could not READ the STR lane's TTM blend
+   *  (an error), as opposed to the deal having no stated TTM line. */
+  ttm_blend_failed?: boolean | null;
   demand_growth?: MarketGrowthBlock | null;
   supply_growth?: MarketSupplyGrowthBlock | null;
 }

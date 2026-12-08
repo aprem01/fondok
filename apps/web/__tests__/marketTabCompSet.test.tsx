@@ -36,6 +36,7 @@ import {
   pipelineRoomsBasisNote,
   plainPipelineNote,
   ttmBlendMethodology,
+  TTM_BLEND_READ_FAILED_NOTE,
   demandGrowthTile,
   supplyGrowthTile,
   monthLabel,
@@ -274,6 +275,39 @@ describe('SubmarketSnapshot — one derivation feeds the count and the keys', ()
     const inventory = screen.getByText('Inventory').parentElement as HTMLElement;
     expect(within(inventory).getByText('4 hotels')).toBeInTheDocument();
     expect(screen.queryByTestId('ttm-blend-methodology')).not.toBeInTheDocument();
+  });
+});
+
+describe('SubmarketSnapshot — a failed blend READ is named, not passed off as "no TTM line" (review-12 nit B)', () => {
+  const base = {
+    derivedComp: null,
+    compSet: null,
+    rosterCount: 4,
+    compKeyCount: 344,
+    demand: NO_SOURCE,
+    supply: SUPPLY,
+    submarketLabel: null,
+  } as const;
+
+  it('ttm_blend_failed with no blend → the read-failed note where the methodology would be', () => {
+    render(<SubmarketSnapshot {...base} blend={null} blendFailed />);
+    expect(screen.queryByTestId('ttm-blend-methodology')).not.toBeInTheDocument();
+    const note = screen.getByTestId('ttm-blend-read-failed');
+    expect(note).toHaveTextContent(TTM_BLEND_READ_FAILED_NOTE);
+    expect(TTM_BLEND_READ_FAILED_NOTE).toMatch(/could not be read/);
+    expect(TTM_BLEND_READ_FAILED_NOTE).toMatch(/not a missing TTM line/);
+  });
+
+  it('no blend and no failure (the deal states no TTM line, or an older worker) → neither line', () => {
+    render(<SubmarketSnapshot {...base} blend={null} />);
+    expect(screen.queryByTestId('ttm-blend-methodology')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ttm-blend-read-failed')).not.toBeInTheDocument();
+  });
+
+  it('a blend on the response wins over a stale flag — the methodology prints, never the note', () => {
+    render(<SubmarketSnapshot {...base} compSet={COMP_SET} blend={BLEND} blendFailed />);
+    expect(screen.getByTestId('ttm-blend-methodology')).toBeInTheDocument();
+    expect(screen.queryByTestId('ttm-blend-read-failed')).not.toBeInTheDocument();
   });
 });
 

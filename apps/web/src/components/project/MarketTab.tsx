@@ -101,9 +101,19 @@ interface WorkerMarketOverview {
   // falls back to its `/market-data` roster read (count = roster rows).
   comp_set?: MarketCompSetBlock | null;
   ttm_blend?: MarketTtmBlendBlock | null;
+  /** Review 12 (nit B) — the blend could not be read (worker error), not "no TTM line". */
+  ttm_blend_failed?: boolean | null;
   demand_growth?: MarketGrowthBlock | null;
   supply_growth?: MarketSupplyGrowthBlock | null;
 }
+
+/**
+ * Review 12 (nit B) — the Submarket Snapshot's note when the worker reports
+ * `ttm_blend_failed`: the methodology line is missing because the STR lane
+ * could not be read this time, not because the report states no TTM line.
+ */
+export const TTM_BLEND_READ_FAILED_NOTE =
+  'TTM · comp-set blend could not be read from the STR extraction (worker error) — not a missing TTM line. The blend methodology is unavailable until the read succeeds.';
 
 // FON-59 #4 / FON-61 §3 — the sub-tab *id* is the URL slug
 // (`?tab=market&sub=…`); the label is display only.
@@ -745,6 +755,7 @@ export function SubmarketSnapshot({
   rosterCount,
   compKeyCount,
   blend,
+  blendFailed = false,
   demand,
   supply,
   submarketLabel,
@@ -759,6 +770,8 @@ export function SubmarketSnapshot({
   rosterCount: number | null;
   compKeyCount: number | null;
   blend: MarketTtmBlendBlock | null;
+  /** Review 12 (nit B) — the worker's `ttm_blend_failed`; shows the read-failed note in place of the methodology. */
+  blendFailed?: boolean;
   demand: MarketGrowthBlock | null;
   supply: MarketSupplyGrowthBlock | null;
   submarketLabel: string | null;
@@ -834,6 +847,16 @@ export function SubmarketSnapshot({
           style={{ fontSize: 11, color: palette.textMuted, marginTop: 10, lineHeight: 1.5 }}
         >
           {methodology}
+        </div>
+      )}
+      {!methodology && blendFailed && (
+        // Review 12 (nit B): a failed blend READ is not "no TTM line" — say so where the methodology would be.
+        <div
+          data-testid="ttm-blend-read-failed"
+          role="note"
+          style={{ fontSize: 11, color: palette.textMuted, marginTop: 10, lineHeight: 1.5 }}
+        >
+          {TTM_BLEND_READ_FAILED_NOTE}
         </div>
       )}
     </SectionCard>
@@ -2229,6 +2252,7 @@ export default function MarketTab({ projectId }: { projectId: number | string })
               rosterCount={rosterCount}
               compKeyCount={compKeyCount}
               blend={workerMarket?.ttm_blend ?? null}
+              blendFailed={workerMarket?.ttm_blend_failed === true}
               demand={workerMarket?.demand_growth ?? null}
               supply={workerMarket?.supply_growth ?? null}
               submarketLabel={submarketLabel}
