@@ -1450,9 +1450,12 @@ export function SupplyPipeline({
               test ids and keys). Separate grids per row let the `auto` tracks
               size to each row's own text, so Keys / Status / Opens zig-zagged
               row to row and against the header. */}
+          {/* Review 10 (nit D): no column gap — each cell draws its own hairline, and
+              a gap between cells would dash it; the 8px spacing is paddingRight on
+              every cell but the last. */}
           <div
             data-testid="pipeline-hotel-table"
-            style={{ display: 'grid', gridTemplateColumns: PIPELINE_TABLE_COLUMNS, columnGap: 8, rowGap: 0, alignItems: 'center' }}
+            style={{ display: 'grid', gridTemplateColumns: PIPELINE_TABLE_COLUMNS, alignItems: 'center' }}
           >
             <div data-testid="pipeline-hotel-header" style={{ display: 'contents' }}>
               {(['Pipeline hotel', 'Keys', 'Status', 'Opens'] as const).map((h, i) => (
@@ -1466,6 +1469,7 @@ export function SupplyPipeline({
                     color: palette.textFaint,
                     textTransform: 'uppercase',
                     paddingBottom: 6,
+                    paddingRight: i === 3 ? 0 : 8,
                     borderBottom: `1px solid ${palette.border}`,
                     textAlign: i === 1 ? 'right' : undefined,
                     alignSelf: 'end',
@@ -1476,7 +1480,9 @@ export function SupplyPipeline({
               ))}
             </div>
           {hotels.map((h, i) => {
-            const cell = { minWidth: 0, padding: '5px 0', borderBottom: `1px solid ${palette.hairlineRow}`, fontSize: 12, alignSelf: 'stretch' as const, display: 'flex' as const, alignItems: 'center' as const };
+            // The 8px column spacing is paddingRight on all but the last cell (review 10, nit D).
+            const cell = { minWidth: 0, padding: '5px 8px 5px 0', borderBottom: `1px solid ${palette.hairlineRow}`, fontSize: 12, alignSelf: 'stretch' as const, display: 'flex' as const, alignItems: 'center' as const };
+            const lastCell = { ...cell, padding: '5px 0' };
             return (
             <div key={`${h.doc_id ?? ''}-${h.name ?? i}-${i}`} data-testid="pipeline-hotel" style={{ display: 'contents' }}>
               <span style={{ ...cell, color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
@@ -1493,7 +1499,7 @@ export function SupplyPipeline({
               >
                 {pipelineBucketLabel(h.bucket, h.status)}
               </span>
-              <span style={{ ...cell, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
+              <span style={{ ...lastCell, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>
             );
           })}

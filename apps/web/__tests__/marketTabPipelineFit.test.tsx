@@ -77,6 +77,15 @@ describe('SupplyPipeline — the hotel table fits its card at every width', () =
       expect(el.children).toHaveLength(4);
       for (const cell of Array.from(el.children) as HTMLElement[]) expect(cell.style.minWidth).toMatch(/^0(px)?$/);
     }
+    // Review 10 (nit D): no column gap on the grid — a gap would dash the per-cell
+    // hairline; the spacing is paddingRight on every cell but the last.
+    expect(table.style.columnGap).toBe('');
+    expect(table.style.gap).toBe('');
+    for (const el of [header, ...rows]) {
+      const cells = Array.from(el.children) as HTMLElement[];
+      for (const c of cells.slice(0, 3)) expect(c.style.paddingRight).toBe('8px');
+      expect(['', '0px']).toContain(cells[3].style.paddingRight);
+    }
     // No other grid container inside the table: one template, resolved once.
     const nestedGrids = Array.from(table.querySelectorAll<HTMLElement>('*')).filter((el) => el.style.display === 'grid');
     expect(nestedGrids).toHaveLength(0);
