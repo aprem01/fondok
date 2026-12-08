@@ -940,6 +940,13 @@ def _stage_rooms(
     return _StageRooms(None, None, overridden)
 
 
+def _stated_zero_share_is_blank(stage: _StageRooms, stated_pct: float) -> bool:
+    """A report's stated 0% share is a blank, not a figure, whenever the stage
+    holds rooms: a positive total (reported or summed) or projects listed
+    without key counts. Only a 0% beside no rooms at all is the report's 0%."""
+    return stated_pct == 0 and (bool(stage.rooms) or stage.listed_unsummable)
+
+
 def _sum_by_bucket(hotels: Sequence[PipelineHotel]) -> dict[str, tuple[int, list[FieldRef]]]:
     out: dict[str, tuple[int, list[FieldRef]]] = {}
     for h in hotels:
@@ -1058,14 +1065,17 @@ def read_supply_growth(
             return None
         return round(n / existing_rooms * 100.0, 4)
 
-    # A stated share is the report's own figure — except a 0% beside rooms
-    # that came from summing the listed projects (review, QA round 5): whether
-    # the report stated 0 for the stage or stated no total at all, a 0% share
-    # beside a non-empty list is the same blank, and "673 rooms · 0.0% of
-    # supply" would mix the two. The share is then computed from the summed
-    # rooms over existing inventory.
+    # A stated share is the report's own figure — except a stated 0% where the
+    # stage holds rooms (QA round 5, reviews 1-3): beside a non-zero stated
+    # total ("1,326 rooms (0.0%)" when 1,326 ÷ 23,100 = 5.7%), beside rooms
+    # summed from the list ("673 rooms · 0.0% of supply"), or beside projects
+    # listed without key counts (the tile would print "0.0% of inventory as
+    # reported" over a dashed row). In each the 0% is the extractor's blank,
+    # not a figure: the share is computed from the rooms over existing
+    # inventory (None, like the rooms, when nothing could be summed). A stated
+    # 0% stands only where the stage holds no rooms at all.
     uc_share = _pick_reported_share(rows, frozenset({"under", "construction"}))
-    if uc_share is not None and not (uc_stage.basis == "summed" and uc_share[0] == 0):
+    if uc_share is not None and not _stated_zero_share_is_blank(uc_stage, uc_share[0]):
         uc_pct: float | None = uc_share[0]
         uc_basis: ShareBasis | None = "reported"
         inputs.append(uc_share[1])
@@ -1074,7 +1084,7 @@ def read_supply_growth(
         uc_basis = "computed" if uc_pct is not None else None
 
     fp_share = _pick_reported_share(rows, frozenset({"final", "planning"}))
-    if fp_share is not None and not (fp_stage.basis == "summed" and fp_share[0] == 0):
+    if fp_share is not None and not _stated_zero_share_is_blank(fp_stage, fp_share[0]):
         fp_pct: float | None = fp_share[0]
         fp_basis: ShareBasis | None = "reported"
         inputs.append(fp_share[1])

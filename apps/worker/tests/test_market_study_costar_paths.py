@@ -734,6 +734,82 @@ def test_qa5_reported_zero_with_an_empty_bucket_is_still_the_reports_zero() -> N
     assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
 
 
+def test_qa5_r3_stated_zero_share_yields_on_an_unsummable_stage_with_one_detail() -> None:
+    """Review 3 (important A): with a stated count of 0, a stated 0% share and
+    two listed under-construction hotels without key counts, the tile printed
+    "0.0% of inventory as reported" while the pipeline row printed a dash. The
+    0% yields like the rooms: both None, one consistent detail, no "not in the
+    uploaded reports"."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+    ]
+    for n, name in enumerate(["A", "B"], start=1):
+        p = f"property_overview.pipeline_hotel_{n}"
+        rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "under_construction", page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms is None and s.under_construction_rooms_basis is None
+    assert s.under_construction_pct is None and s.under_construction_pct_basis is None
+    assert s.reason == REASON_NO_SOURCE
+    assert s.detail == (
+        "Under-construction projects are listed without key counts (the report states 0 rooms for the stage)"
+        " — no room total can be summed for them."
+    )
+    names = [r.field_name for r in s.inputs]
+    assert "property_overview.rooms_under_construction_count" in names  # what the report stated
+    assert "property_overview.under_construction_pct_of_inventory" not in names  # the blank 0% is not an input
+
+
+def test_qa5_r3_stated_zero_share_beside_a_reported_count_is_computed() -> None:
+    """Review 3 (pre-existing C): a non-zero stated count beside a stated 0%
+    share printed "1,326 rooms (0.0%)" basis reported, though 1,326 ÷ 23,100 =
+    5.7%. The rule is one rule: a stated 0% is a blank whenever the stage
+    holds rooms — reported or summed — and the share is computed."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
+    assert s.under_construction_pct == round(1326 / 23_100 * 100, 4) and round(s.under_construction_pct, 1) == 5.7
+    assert s.under_construction_pct_basis == "computed"
+    assert "property_overview.under_construction_pct_of_inventory" not in [r.field_name for r in s.inputs]
+    assert s.reason is None
+
+
+def test_qa5_r3_stated_zero_share_beside_a_reported_count_without_inventory_is_a_dash() -> None:
+    """Same blank with no existing inventory to compute against: the share is
+    None and the reason names the missing inventory, never the stated 0%."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
+    assert s.under_construction_pct is None and s.under_construction_pct_basis is None
+    assert s.reason == REASON_NO_SOURCE
+    assert s.detail == "existing submarket inventory not in the uploaded reports."
+
+
+def test_qa5_r3_a_stated_zero_share_beside_no_rooms_at_all_is_still_the_reports_zero() -> None:
+    """The one place a stated 0% stands: the stage holds no rooms — a stated 0
+    with no listed project (or no count of any kind)."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 0 and s.under_construction_rooms_basis == "reported"
+    assert s.under_construction_pct == 0.0 and s.under_construction_pct_basis == "reported"
+
+
 def test_fon126_snake_case_statuses_map_like_the_printed_ones() -> None:
     from app.services.market_study_reader import _bucket_for
 

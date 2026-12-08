@@ -735,13 +735,17 @@ so the caption can say whether the listed projects feed the totals or not. A sta
 beside listed projects in that status does not win: a 0 over a non-empty list is the extractor's
 blank, not a count, so the listed projects are summed and the basis is `summed` (live: the report
 stated Planned 0 beside five listed Planned projects — 193 + 140 + 103 + 308 + 393 = 1,137 keys,
-shown as 1,137 `summed`). A stated 0% share beside rooms that were summed from the list — whether
-the report stated 0 for the stage or stated no total at all — is the same blank: the share is then
-computed from the summed rooms over the existing inventory (673 rooms ÷ 23,100 = 2.9%), never
-printed as "0.0% of supply" beside summed rooms. Listed projects that carry no key counts cannot be
-summed, so that stage shows a dash — never the stated 0 — and the detail line says the projects are
-listed without key counts (naming the stated 0 when there is one, which stays among the figure's
-inputs) rather than "not in the uploaded reports". A non-zero stated total
+shown as 1,137 `summed`). One rule governs a stated 0% share: it is the report's blank, never a
+figure, wherever the stage holds rooms — beside a non-zero stated total (Under construction 1,326
+stated with a stated 0% → 1,326 ÷ 23,100 = 5.7%, `computed`), beside rooms summed from the list
+(673 ÷ 23,100 = 2.9%, `computed`), or beside projects listed without key counts (the share is a
+dash, like the rooms). The share is then computed from the rooms over the existing inventory, and
+"0.0% of inventory" is never printed beside rooms. A stated 0% stands only where the stage holds no
+rooms at all — a stated 0 with no listed project, or no count of any kind. Listed projects that carry
+no key counts cannot be summed, so that stage shows a dash — never the stated 0 — and the detail line
+says the projects are listed without key counts (naming the stated 0 when there is one, which stays
+among the figure's inputs) rather than "not in the uploaded reports"; the Supply Pipeline card prints
+that detail in its footer whenever the worker sends one. A non-zero stated total
 still wins over the list (Under construction 1,326 stated beside four listed projects totalling 673
 keys stays 1,326 `reported`), and a stated 0 with no listed project in that status is the report's
 0.
