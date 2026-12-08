@@ -81,7 +81,7 @@ vi.mock('@/lib/api', async () => {
   };
 });
 
-import ICMemoTab from '@/components/project/ICMemoTab';
+import ICMemoTab, { IN_PLACE_T12_SOURCE } from '@/components/project/ICMemoTab';
 import type { Project } from '@/lib/project';
 
 const PROJECT = { id: 0, name: 'Kimpton Hotel' } as unknown as Project;
@@ -109,7 +109,9 @@ describe('ICMemoTab — projected Year-1 topline is labelled Year 1, never "In-p
     render(<ICMemoTab project={PROJECT} />);
 
     expect(screen.getByText('Year 1 RevPAR of $194 at 82% occupancy ($237 ADR).')).toBeInTheDocument();
-    expect(screen.getByText('In-place (T-12) occupancy of 83% at $233 ADR.')).toBeInTheDocument();
+    // Review 13 (nit D): the sentence names its source, like the Overview row and the deck.
+    expect(screen.getByText('In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L.')).toBeInTheDocument();
+    expect(IN_PLACE_T12_SOURCE).toBe(', per the T-12 P&L');
     // The risk line reads the same projected Year 1 and says so.
     expect(screen.getByText(/Year 1 occupancy of 82% leaves limited occupancy upside/)).toBeInTheDocument();
     expect(screen.queryByText(/In-place occupancy of/)).not.toBeInTheDocument();

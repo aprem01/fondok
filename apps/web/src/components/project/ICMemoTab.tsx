@@ -413,7 +413,8 @@ function buildRecommendation(m: DealMetrics): Recommendation | null {
     );
   }
   if (m.t12Occupancy != null && m.t12Adr != null) {
-    highlights.push(`In-place (T-12) occupancy of ${fmtPct(m.t12Occupancy, 0)} at ${fmtCurrency(m.t12Adr)} ADR.`);
+    // Review 13 (nit D): name the source, as the Overview row and the deck name theirs.
+    highlights.push(`In-place (T-12) occupancy of ${fmtPct(m.t12Occupancy, 0)} at ${fmtCurrency(m.t12Adr)} ADR${IN_PLACE_T12_SOURCE}.`);
   }
   if (m.debtYield != null && highlights.length < 5) {
     highlights.push(`Year-1 debt yield of ${fmtPct(m.debtYield, 1)}${m.debtYield >= 0.1 ? ' clears typical lender floors' : ''}.`);
@@ -800,6 +801,9 @@ function RegenerateConfirm({
 }
 
 // ═══════════════════════════════ view ═════════════════════════════════════
+
+/** Review 13 (nit D) — the in-place sentence names its source (the run's T-12 P&L actuals). */
+export const IN_PLACE_T12_SOURCE = ', per the T-12 P&L';
 
 export default function ICMemoTab({ project }: { project: Project }) {
   const params = useParams();
