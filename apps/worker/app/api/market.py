@@ -578,6 +578,15 @@ async def _market_blocks(
 
 Trailing12Basis = Literal["str_ttm", "monthly_average"]
 
+#: Review 10 (important A) — the basis, worded for a reader (the web's
+#: ``TRAILING_12_BASIS_LABEL`` mirror). The IC deck's Submarket KPIs carry it
+#: beside the trailing-twelve pair so the slide names the same basis the
+#: Overview row prints under its label.
+TRAILING_12_BASIS_LABEL: dict[str, str] = {
+    "str_ttm": "STR TTM — the report's stated trailing-twelve-month subject line",
+    "monthly_average": "mean of the latest 12 monthly STR rows (no stated TTM line)",
+}
+
 
 def resolve_trailing_12(
     blend: TtmBlend | MarketTtmBlendBlock | None,

@@ -327,9 +327,12 @@ def kimpton_model() -> dict[str, Any]:
         "market": {
             "kpis": {
                 "Submarket": "Miami Beach / South Beach, FL",
-                "RevPAR (TTM)": "$238",
-                "ADR (TTM)": "$312",
-                "Occupancy": "76.2%",
+                # Review 10 (important A): the live payload's shape — the Overview's
+                # trailing-twelve (the STR report's stated TTM line: 82.9% / $233.45)
+                # with its basis, never a raw mean of the monthly rows.
+                "Trailing-12 Occupancy": "82.9%",
+                "Trailing-12 ADR": "$233",
+                "Trailing-12 basis": "STR TTM — the report's stated trailing-twelve-month subject line",
                 "RGI": "112.2",
                 "Supply Pipeline": "414 rooms (2.2%)",
                 "Demand Growth": "4.8%",

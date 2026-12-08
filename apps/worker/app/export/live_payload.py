@@ -959,28 +959,35 @@ async def _market_kpis(
     """A small, real submarket-KPI dict for the deck.
 
     Always non-empty (at least ``Submarket``) so the pptx builder never falls
-    back to its hard-coded Miami Beach sample. Trailing-12 occupancy / ADR are
-    the same figures the Overview surfaces; both omitted when the deal has no
-    STR history on file.
+    back to its hard-coded Miami Beach sample.
+
+    Review 10 (important A): the trailing-twelve pair is the Overview's own
+    reading — ``api.market.read_trailing_12`` (the STR report's stated TTM
+    line first, else the mean of twelve complete monthly rows, RevPAR-only
+    months excluded) — not a raw mean over the loader history, so the deck and
+    the Overview row can never print two "trailing twelve" figures for one
+    hotel. The pair is omitted when the basis is None (no STR source, a short
+    history, or a failed read), and the basis label travels with it.
     """
     kpis: dict[str, Any] = {
         "Submarket": city
         or refuse(ReasonCode.NO_SOURCE, "no city on the deal row", "deal.city")
     }
     try:
-        from ..engines.str_forecast import trailing_12_occ_adr
-        from ..services.str_forecast_loader import load_str_history_for_deal
+        from ..api.market import TRAILING_12_BASIS_LABEL, _market_blocks, read_trailing_12
 
-        history = await load_str_history_for_deal(
-            session, deal_id=deal_id, tenant_id=tenant_id
+        blocks = await _market_blocks(
+            session, deal_id=UUID(str(deal_id)), tenant_id=UUID(str(tenant_id)), city=city
         )
-        trailing = trailing_12_occ_adr(history)
-        if trailing is not None:
-            occ, adr = trailing
-            if occ is not None:
-                kpis["Trailing-12 Occupancy"] = f"{occ * 100:.1f}%"
-            if adr is not None:
-                kpis["Trailing-12 ADR"] = f"${adr:,.0f}"
+        trailing = await read_trailing_12(
+            session, deal_id=deal_id, tenant_id=tenant_id, blend=blocks.get("ttm_blend")
+        )
+        if trailing.basis is not None and not trailing.read_failed:
+            if trailing.occupancy is not None:
+                kpis["Trailing-12 Occupancy"] = f"{trailing.occupancy * 100:.1f}%"
+            if trailing.adr is not None:
+                kpis["Trailing-12 ADR"] = f"${trailing.adr:,.0f}"
+            kpis["Trailing-12 basis"] = TRAILING_12_BASIS_LABEL[trailing.basis]
     except Exception:  # noqa: BLE001 — KPI panel must never fail the export
         logger.debug("live export: trailing-12 STR read failed", exc_info=True)
     return kpis
