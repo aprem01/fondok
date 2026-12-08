@@ -306,9 +306,25 @@ interface PropertyMeta {
   property_type: string | null;
   trailingOcc: number | null;
   trailingAdr: number | null;
+  /** QA round 5 — which trailing-twelve the pair is (see `TRAILING_12_BASIS_LABEL`); null on an older worker / no source. */
+  trailingBasis: Trailing12Basis | null;
 }
 const EMPTY_META: PropertyMeta = {
-  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null,
+  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null,
+};
+
+type Trailing12Basis = NonNullable<MarketOverviewResult['trailing_12_basis']>;
+
+/**
+ * QA round 5 (Sam, 2026-12-07, deal b67bfdee) — the Overview printed the
+ * unweighted mean of the twelve STR monthly rows (83.0% / $229) while Index
+ * Analysis printed the STR report's stated TTM line (82.9% / $233). The worker
+ * now resolves one trailing-twelve (`resolve_trailing_12`) and names its basis;
+ * the row prints that basis under its label so the two tabs read as one figure.
+ */
+export const TRAILING_12_BASIS_LABEL: Record<Trailing12Basis, string> = {
+  str_ttm: 'STR TTM — the report\'s stated trailing-twelve-month subject line',
+  monthly_average: '12-month average of the STR monthly rows (no stated TTM line)',
 };
 
 /**
@@ -445,6 +461,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           year_built: o.year_built ?? null, gba_sf: o.gba_sf ?? null, labor: o.labor_type ?? null,
           property_type: o.property_type?.trim() || null,
           trailingOcc: o.trailing_12_occupancy ?? null, trailingAdr: o.trailing_12_adr ?? null,
+          trailingBasis: o.trailing_12_basis === 'str_ttm' || o.trailing_12_basis === 'monthly_average' ? o.trailing_12_basis : null,
         });
       })
       .catch(() => { /* best-effort */ });
@@ -1005,13 +1022,16 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       awa('pTitle', 'Title / Ownership'),
       doc('pLabor', 'Labor / Union Status', meta.labor ?? '—', 'Offering Memorandum', 'Operations'),
       // Canonical Overview v3 — single combined trailing-12 occupancy / ADR row,
-      // sourced from the STR historicals (Financials → Historicals). '—' when
-      // the deal has no STR history on file.
+      // sourced from the STR report (Financials → Historicals). '—' when the
+      // deal has no STR source on file. QA round 5: the basis the worker
+      // resolved (the report's stated TTM line, else the monthly mean) prints
+      // under the label — the same line Index Analysis reads.
       lnk('opsTrail', 'Trailing-12 Occupancy / ADR',
         (meta.trailingOcc != null && Number.isFinite(meta.trailingOcc) && meta.trailingAdr != null && Number.isFinite(meta.trailingAdr))
           ? `${fmtPct(meta.trailingOcc, 1)} / ${fmtCurrency(meta.trailingAdr)}`
           : '—',
-        '→ Historical P&L', 'pl'),
+        '→ Historical P&L', 'pl',
+        meta.trailingBasis ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] } : undefined),
       ...brandRows(),
       lnk('positioning', 'Positioning', positioningTiers.find((p) => p.id === positioningId)?.label ?? '—', '→ Investment Profile', ''),
     ];

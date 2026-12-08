@@ -211,7 +211,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
 }));
 
 import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
-import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY } from '@/components/project/OverviewTab';
+import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
 import { calDealYears, calExitYear } from './fixtures/dealYears';
@@ -2337,5 +2337,45 @@ describe('OverviewTab — Capitalization states each leverage basis (R2-I-1)', (
     render(<OverviewTab projectId="deal-uuid-1" />);
     expect(screen.queryByText('PACE / Junior Loan')).toBeNull();
     expect(screen.getAllByText('LTC (all debt)').length).toBeGreaterThan(0);
+  });
+});
+
+// QA round 5 (Sam, 2026-12-07, deal b67bfdee): the Overview printed the
+// unweighted mean of the twelve STR monthly rows (83.0% / $229) while Index
+// Analysis printed the report's stated TTM line (82.9% / $233). The worker now
+// resolves ONE trailing-twelve and names its basis; the row prints that basis
+// under its label so the two tabs can never be read as a contradiction.
+describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
+  const trailingSub = () =>
+    rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-testid="overview-row-label-sub"]')?.textContent ?? null;
+
+  it('prints the STR report\'s stated TTM line (82.9% / $233) with the "STR TTM" basis', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / $233'));
+    expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
+    expect(TRAILING_12_BASIS_LABEL.str_ttm).toBe('STR TTM — the report\'s stated trailing-twelve-month subject line');
+  });
+
+  it('falls back to the monthly mean only when the worker says so, and names that basis', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.83, trailing_12_adr: 229, trailing_12_basis: 'monthly_average' };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('83.0% / $229'));
+    expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.monthly_average);
+    expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('12-month average of the STR monthly rows (no stated TTM line)');
+  });
+
+  it('an older worker (figures, no basis) and a deal with no STR source carry no basis line', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.83, trailing_12_adr: 229 };
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('83.0% / $229'));
+    expect(trailingSub()).toBeNull();
+    unmount();
+
+    overviewRef.value = {};
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    expect(trailingSub()).toBeNull();
   });
 });

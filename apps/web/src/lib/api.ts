@@ -2473,6 +2473,11 @@ export interface MarketOverviewResult {
   property_type?: string | null;
   trailing_12_occupancy?: number | null;
   trailing_12_adr?: number | null;
+  /** QA round 5 — which trailing-twelve the pair is: the STR report's stated
+   *  TTM subject line (`str_ttm`, the figure Index Analysis reads) or the
+   *  mean of the monthly STR rows (`monthly_average`, only when no stated
+   *  line exists). Absent on an older worker; null with no source. */
+  trailing_12_basis?: 'str_ttm' | 'monthly_average' | null;
   occupancy_index?: number | null;
   adr_index?: number | null;
   revpar_index?: number | null;

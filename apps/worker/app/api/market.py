@@ -563,6 +563,41 @@ async def _market_blocks(
     return out
 
 
+Trailing12Basis = Literal["str_ttm", "monthly_average"]
+
+
+def resolve_trailing_12(
+    blend: TtmBlend | MarketTtmBlendBlock | None,
+    history: list[Any],
+) -> tuple[float | None, float | None, Trailing12Basis | None]:
+    """The Overview's trailing-twelve subject occupancy (0-1) and ADR (USD).
+
+    QA round 5 (Sam, 2026-12-07, deal b67bfdee): the Overview printed the
+    unweighted mean of the twelve STR monthly rows (83.0% / $229) while
+    Market → Index Analysis printed the report's stated TTM line (82.9% /
+    $233.45). One hotel, two "trailing twelve" figures. The stated line is the
+    report's own figure (room-night weighted, its own window), so it wins
+    whenever the STR report carries BOTH subject TTM occupancy and ADR —
+    the same ``derive_ttm_blend`` source ``index_methodology.read_subject_ttm``
+    reads. Only a deal with monthly rows and no stated line falls back to the
+    monthly mean (``str_forecast.trailing_12_occ_adr``), and the basis says
+    which. A half-stated line (one metric) is never mixed with the mean: that
+    would be a third figure nobody reported. Nothing → (None, None, None).
+    """
+    occ_pct = getattr(blend, "subject_occupancy_pct", None) if blend is not None else None
+    adr_usd = getattr(blend, "subject_adr_usd", None) if blend is not None else None
+    if occ_pct is not None and occ_pct > 0 and adr_usd is not None and adr_usd > 0:
+        # The blend carries occupancy in whole percent; a fraction is left as is.
+        occ = occ_pct / 100.0 if occ_pct > 1.5 else occ_pct
+        return float(occ), float(adr_usd), "str_ttm"
+    from ..engines.str_forecast import trailing_12_occ_adr
+
+    trailing = trailing_12_occ_adr(history) if history else None
+    if trailing is None:
+        return None, None, None
+    return trailing[0], trailing[1], "monthly_average"
+
+
 class PropertyNameOriginal(BaseModel):
     """The document-extracted property name + where it came from (FON-59)."""
 
@@ -611,14 +646,21 @@ class MarketOverview(BaseModel):
     # is deliberately NO ``floors`` field: the extraction catalog has no
     # floors / stories concept, so the row stays a reasoned dash on the web.
     property_type: str | None = None
-    # Trailing-12 average subject occupancy (0-1 fraction) and ADR (USD) — the
-    # SAME trailing-12 the STR forward-forecast uses as its baseline (read via
-    # ``str_forecast.trailing_12_occ_adr`` off the deal's STR_TREND
-    # extractions). Canonical Overview v3 renders a single combined
-    # "Trailing-12 Occupancy / ADR" row sourced from Financials → Historicals.
-    # Both None when the deal has no STR history on file, so the UI shows "—".
+    # Trailing-12 subject occupancy (0-1 fraction) and ADR (USD): the STR
+    # report's stated TTM subject line when it carries both (the figure Index
+    # Analysis reads), else the mean of the monthly STR_TREND rows — the STR
+    # forward-forecast baseline (``resolve_trailing_12``). Canonical Overview
+    # v3 renders a single combined "Trailing-12 Occupancy / ADR" row sourced
+    # from Financials → Historicals. Both None when the deal has no STR source
+    # on file, so the UI shows "—".
     trailing_12_occupancy: float | None = None
     trailing_12_adr: float | None = None
+    # QA round 5 (Sam, 2026-12-07) — which trailing-twelve the row is:
+    # ``str_ttm`` = the STR report's own stated TTM subject line (the figure
+    # Market → Index Analysis reads), ``monthly_average`` = the unweighted
+    # mean of the monthly STR rows (only when no TTM line exists). None when
+    # the row has no source.
+    trailing_12_basis: Trailing12Basis | None = None
     occupancy_index: float | None = None
     adr_index: float | None = None
     revpar_index: float | None = None
@@ -847,27 +889,29 @@ async def market_overview(
     meta = await _extracted_property_meta(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
-    # Trailing-12 subject occupancy / ADR from the deal's STR_TREND history —
-    # the same trailing-12 the STR forward-forecast baselines off. Best-effort:
-    # a deal with no STR history (or any read failure) leaves both None so the
-    # Overview row renders "—" rather than the endpoint 500-ing.
+    blocks = await _market_blocks(
+        session, deal_id=deal_id, tenant_id=tenant_id, city=m.get("city")
+    )
+    # Trailing-12 subject occupancy / ADR: the STR report's stated TTM line
+    # (``blocks["ttm_blend"]`` — the figure Index Analysis reads) when it
+    # carries both metrics, else the monthly STR_TREND history's mean (the
+    # STR forward-forecast baseline). Best-effort: a deal with no STR source
+    # (or any read failure) leaves all three None so the Overview row renders
+    # "—" rather than the endpoint 500-ing.
     trailing_12_occupancy: float | None = None
     trailing_12_adr: float | None = None
+    trailing_12_basis: Trailing12Basis | None = None
     try:
-        from ..engines.str_forecast import trailing_12_occ_adr
         from ..services.str_forecast_loader import load_str_history_for_deal
 
         history = await load_str_history_for_deal(
             session, deal_id=str(deal_id), tenant_id=str(tenant_id)
         )
-        trailing = trailing_12_occ_adr(history)
-        if trailing is not None:
-            trailing_12_occupancy, trailing_12_adr = trailing
+        trailing_12_occupancy, trailing_12_adr, trailing_12_basis = resolve_trailing_12(
+            blocks["ttm_blend"], history
+        )
     except Exception:  # noqa: BLE001 — overview must never fail on the STR read
         logger.exception("market_overview: trailing-12 STR read failed")
-    blocks = await _market_blocks(
-        session, deal_id=deal_id, tenant_id=tenant_id, city=m.get("city")
-    )
     # FON-59 — Property Name resolution: analyst override > extracted (OM
     # first) > null. The deal row's ``name`` (the confidential project name)
     # is deliberately NOT a fallback here.
@@ -902,6 +946,7 @@ async def market_overview(
         property_type=meta.get("property_type"),
         trailing_12_occupancy=trailing_12_occupancy,
         trailing_12_adr=trailing_12_adr,
+        trailing_12_basis=trailing_12_basis,
         comp_set=blocks["comp_set"],
         ttm_blend=blocks["ttm_blend"],
         demand_growth=blocks["demand_growth"],

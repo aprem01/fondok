@@ -1,0 +1,115 @@
+"""Overview "Trailing-12 Occupancy / ADR" reads the STR report's stated TTM
+line (Sam QA round 5, 2026-12-07, deal b67bfdee / run a9ff1b5d).
+
+The Overview printed 83.0% / $229 — the unweighted mean of the twelve STR
+monthly rows (``str_forecast._trailing_avg``) — while Market → Index
+Analysis printed the report's own TTM subject line, 82.9% / $233.45
+(``ttm_performance.subject.occupancy_pct`` / ``adr_usd``, the same source
+``index_methodology.read_subject_ttm`` reads). Two "trailing twelve" figures
+for one hotel on two tabs.
+
+Locked here: when the STR report carries a stated TTM line the Overview
+uses it and names the basis ``str_ttm``; only a deal with monthly rows and
+no TTM line falls back to the monthly mean, named ``monthly_average``; a
+deal with neither renders nothing (None, never a fabricated 0). Pure unit
+tests — no DB, no I/O.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+from fondok_schemas.str_forecast import STRMonth
+
+from app.api.market import MarketOverview, MarketTtmBlendBlock, resolve_trailing_12
+from app.services.market_comp_set import TtmBlend
+
+
+def _month(period: str, occ: float, adr: float) -> STRMonth:
+    return STRMonth(
+        period=period, occupancy=occ, adr=adr, revpar=occ * adr,
+        comp_set_revpar=occ * adr / 1.1, revpar_index=1.1, is_historical=True,
+    )
+
+
+# Twelve rows whose unweighted mean is 83.0% / $229 — the figures the
+# Overview printed on the live deal — while the report's TTM line says
+# 82.9% / $233.45 (room-night weighting and the report's own window).
+KIMPTON_MONTHS = [
+    _month(f"2024-{m:02d}" if m <= 12 else f"2025-{m - 12:02d}", occ, adr)
+    for m, occ, adr in zip(
+        range(11, 23),
+        [0.86, 0.90, 0.92, 0.95, 0.93, 0.88, 0.80, 0.72, 0.70, 0.68, 0.78, 0.84],
+        [240, 290, 330, 345, 300, 250, 190, 160, 150, 140, 160, 193],
+        strict=True,
+    )
+]
+
+
+def _blend(**over: object) -> TtmBlend:
+    base = TtmBlend(
+        occupancy_pct=75.5, adr_usd=212.0, revpar_usd=160.1,
+        subject_occupancy_pct=82.9, subject_adr_usd=233.45, subject_revpar_usd=193.5,
+        mpi=1.098, ari=1.101, rgi=1.209,
+        period_start="2024-11", period_end="2025-10", months=12,
+        period_basis="subject_monthly_series", report_year=2025,
+        inputs=[], documents=["STR Trend - Kimpton Anglers - Oct 2025.xlsx"], method="",
+    )
+    return replace(base, **over)  # type: ignore[arg-type]
+
+
+def test_fixture_monthly_mean_is_the_figure_the_overview_printed() -> None:
+    occ = sum(m.occupancy for m in KIMPTON_MONTHS) / 12
+    adr = sum(m.adr for m in KIMPTON_MONTHS) / 12
+    assert round(occ, 3) == 0.830
+    assert round(adr) == 229
+
+
+def test_stated_ttm_line_wins_over_the_monthly_mean() -> None:
+    occ, adr, basis = resolve_trailing_12(_blend(), KIMPTON_MONTHS)
+    assert (round(occ, 4), round(adr, 2), basis) == (0.829, 233.45, "str_ttm")
+
+
+def test_block_shape_is_read_the_same_way() -> None:
+    """The endpoint hands the already-built response block, not the dataclass."""
+    occ, adr, basis = resolve_trailing_12(MarketTtmBlendBlock.of(_blend()), KIMPTON_MONTHS)
+    assert (round(occ, 4), round(adr, 2), basis) == (0.829, 233.45, "str_ttm")
+
+
+def test_fraction_occupancy_on_the_ttm_line_is_not_divided_again() -> None:
+    occ, _adr, basis = resolve_trailing_12(_blend(subject_occupancy_pct=0.829), KIMPTON_MONTHS)
+    assert (round(occ, 4), basis) == (0.829, "str_ttm")
+
+
+def test_monthly_rows_only_fall_back_to_the_mean_and_say_so() -> None:
+    occ, adr, basis = resolve_trailing_12(None, KIMPTON_MONTHS)
+    assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
+
+
+@pytest.mark.parametrize(
+    "blend",
+    [
+        _blend(subject_occupancy_pct=None),
+        _blend(subject_adr_usd=None),
+        _blend(subject_occupancy_pct=None, subject_adr_usd=None),
+    ],
+)
+def test_a_half_stated_ttm_line_is_not_mixed_with_the_mean(blend: TtmBlend) -> None:
+    """Occupancy from one basis and ADR from another would be a third figure
+    nobody reported — fall back to the mean for BOTH, and name that basis."""
+    occ, adr, basis = resolve_trailing_12(blend, KIMPTON_MONTHS)
+    assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
+
+
+def test_no_source_at_all_renders_nothing() -> None:
+    assert resolve_trailing_12(None, []) == (None, None, None)
+    assert resolve_trailing_12(_blend(subject_occupancy_pct=None), []) == (None, None, None)
+
+
+def test_overview_model_carries_the_basis_additively() -> None:
+    m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
+    assert m.trailing_12_basis is None
+    assert MarketOverview(
+        deal_id="00000000-0000-0000-0000-000000000001", trailing_12_basis="str_ttm"
+    ).trailing_12_basis == "str_ttm"
