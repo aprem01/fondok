@@ -65,6 +65,9 @@ class ReasonCode(str, Enum):
     NO_REVENUE_BASIS = "no_revenue_basis"
     REEXTRACT_NEEDED = "reextract_needed"
     CALENDAR_UNKNOWN = "calendar_unknown"
+    # QA round 5 (review 4) — a Supply Pipeline stage the report lists (and
+    # states 0 for) without any key counts: nothing to sum, not "no matching field".
+    LISTED_WITHOUT_COUNTS = "listed_without_counts"
 
 
 class Refusal(BaseModel):
@@ -334,6 +337,13 @@ REASON_META: dict[ReasonCode, ReasonMeta] = {
         "ui": REFUSAL_GLYPH,
         "explanation": (
             "A market forecast is on file but the deal has no acquisition close date (and no underwriting as-of date), so the forecast cannot be placed on the model's years — set the acquisition close date to place it; the model never guesses a calendar."
+        ),
+    },
+    ReasonCode.LISTED_WITHOUT_COUNTS: {
+        "label": "Listed without counts",
+        "ui": REFUSAL_GLYPH,
+        "explanation": (
+            "The report lists the items this figure would total but states no count for any of them, so there is nothing to sum — the figure is unknown, not zero."
         ),
     },
 }

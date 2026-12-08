@@ -13,13 +13,25 @@
  * pipeline-filter note, which has its own line under the table, is not
  * repeated in it; the old footers are unchanged when there is no detail.
  */
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
 import { SupplyPipeline } from '@/components/project/MarketTab';
+import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+/** Hover a Refused trigger and let the Tooltip's show-delay elapse. */
+function hover(el: HTMLElement) {
+  fireEvent.mouseEnter(el);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+}
 
 const DOC = 'Miami Beach-Hospitality-Submarket-2025-12-10';
 const PLANNED_DETAIL =
@@ -83,6 +95,69 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(footer).toHaveTextContent(PLANNED_DETAIL);
     expect(footer).not.toHaveTextContent('3 of 40 export rows');
     expect(screen.getByTestId('pipeline-filter')).toHaveTextContent('3 of 40 export rows are in Miami Beach');
+  });
+
+  it('a listed-but-unsummable under-construction stage carries `listed_without_counts`, whose tooltip never says "none of their extracted fields" (review-4 important C)', () => {
+    vi.useFakeTimers();
+    const detail =
+      'Under-construction projects are listed without key counts (the report states 0 rooms for the stage) — no room total can be summed for them.';
+    const { container } = render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          under_construction_rooms: null,
+          under_construction_pct: null,
+          under_construction_pct_basis: null,
+          under_construction_rooms_basis: null,
+          planned_rooms: 1137,
+          planned_rooms_basis: 'summed',
+          pipeline_hotels: [hotel(1, null, 'under_construction'), hotel(2, null, 'under_construction')],
+          reason: 'listed_without_counts',
+          detail,
+        }}
+      />,
+    );
+    expect(REASONS.listed_without_counts.label).toBe('Listed without counts');
+    expect(REASONS.listed_without_counts.explanation).not.toContain('none of their extracted fields');
+    const trigger = container.querySelector('[data-refused="listed_without_counts"]') as HTMLElement;
+    expect(trigger).toBeTruthy();
+    hover(trigger);
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('Listed without counts');
+    expect(tip).toHaveTextContent(REASONS.listed_without_counts.explanation);
+    expect(tip).toHaveTextContent(detail);
+    expect(tip).not.toHaveTextContent('none of their extracted fields');
+    expect(tip).not.toHaveTextContent('No matching field');
+  });
+
+  it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
+    render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          under_construction_rooms: null,
+          under_construction_rooms_basis: null,
+          under_construction_pct: 3.1,
+          under_construction_pct_basis: 'reported',
+          final_planning_rooms: null,
+          final_planning_rooms_basis: null,
+          final_planning_pct: 1.0,
+          final_planning_pct_basis: 'reported',
+          pipeline_hotels: [],
+          detail: null,
+        }}
+      />,
+    );
+    // label span (dot + text) → the row div.
+    const ucRow = screen.getByText('Under construction').parentElement as HTMLElement;
+    expect(ucRow).toHaveTextContent('— rooms · 3.1% of inventory, as reported');
+    const fpRow = screen.getByText('Final planning').parentElement as HTMLElement;
+    expect(fpRow).toHaveTextContent('— rooms · 1.0% of inventory, as reported');
+    // Neither row is a bare muted dash any more (other rows — Expected deliveries — legitimately are).
+    expect(within(ucRow).queryByText(/^—$/)).toBeNull();
+    expect(within(fpRow).queryByText(/^—$/)).toBeNull();
   });
 
   it('without a detail the footer is unchanged: share note + Source, or the default sentence', () => {

@@ -94,6 +94,8 @@ REASON_CODES: tuple[str, ...] = (
     "no_revenue_basis",
     "reextract_needed",
     "calendar_unknown",
+    # QA round 5 (review 4) — a pipeline stage listed in the report without key counts.
+    "listed_without_counts",
 )
 
 #: Engines a concept may name: the engine_runner / provenance names plus the

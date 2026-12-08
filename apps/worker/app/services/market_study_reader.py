@@ -94,6 +94,11 @@ from .market_fields import FieldRef, FieldRow, coerce_float, coerce_int, pct_poi
 
 REASON_NO_DOCUMENT = "no_document"
 REASON_NO_SOURCE = "no_source"
+#: QA round 5 (review 4, important C) — a pipeline stage whose projects the
+#: report lists (and states 0 for) without any key counts: the concept DID
+#: resolve, there is just nothing to sum. ``no_source`` ("none of their
+#: extracted fields resolves to this concept") would be false here.
+REASON_LISTED_WITHOUT_COUNTS = "listed_without_counts"
 
 #: Review I-3 — the extraction pipeline version that started reading the
 #: CoStar class-bucket performance / forecast tables (``market_study.class.*``,
@@ -1117,14 +1122,19 @@ def read_supply_growth(
             + " — no room total can be summed for them."
         )
     if uc_pct is None:
-        reason = REASON_NO_SOURCE
         missing = []
         if uc_rooms is None and not uc_stage.listed_unsummable:
             missing.append("under-construction rooms")
         if not existing_rooms:
             missing.append("existing submarket inventory")
         if missing or not uc_stage.listed_unsummable:
+            reason = REASON_NO_SOURCE
             details.append(f"{' and '.join(missing) or 'Supply pipeline'} not in the uploaded reports.")
+        else:
+            # Review 4 (important C): the under-construction projects ARE in the
+            # report (listed, stated 0) — only their key counts are not. The
+            # code's ontology text must fit that, not "no matching field".
+            reason = REASON_LISTED_WITHOUT_COUNTS
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
 

@@ -1169,8 +1169,19 @@ export function SupplyPipeline({
   const reason = asReasonCode(supply?.reason);
   const dash = (): ReactNode =>
     reason ? <Refused reason={reason} detail={supply?.detail ?? undefined}>—</Refused> : '—';
-  const rooms = (n: number | null | undefined, pct?: number | null, suffix = ''): string | null =>
-    n == null ? null : `${n.toLocaleString('en-US')} rooms${pct != null ? ` (${signedPct1(pct)})` : ''}${suffix}`;
+  const rooms = (
+    n: number | null | undefined,
+    pct?: number | null,
+    suffix = '',
+    basis?: 'reported' | 'computed' | null,
+  ): string | null => {
+    if (n != null) return `${n.toLocaleString('en-US')} rooms${pct != null ? ` (${signedPct1(pct)})` : ''}${suffix}`;
+    // QA round 5 (review 4, pre-existing D) — a stated share with no room
+    // count: the tile prints "X% of inventory as reported", so the row prints
+    // the share alone rather than a bare dash the tile contradicts.
+    if (pct != null) return `— rooms · ${sharePct1(pct)} of inventory${basis === 'reported' ? ', as reported' : ''}`;
+    return null;
+  };
   const row = (label: string, text: string | null, color: string = GREEN) => ({
     label,
     value: text ?? dash(),
@@ -1206,12 +1217,12 @@ export function SupplyPipeline({
     // labelled "Planned" can never sit under a row called something else.
     row(
       PIPELINE_BUCKET_LABEL.under_construction,
-      rooms(supply?.under_construction_rooms, supply?.under_construction_pct),
+      rooms(supply?.under_construction_rooms, supply?.under_construction_pct, '', supply?.under_construction_pct_basis),
       shareColor(supply?.under_construction_pct_basis),
     ),
     row(
       PIPELINE_BUCKET_LABEL.final_planning,
-      rooms(supply?.final_planning_rooms, supply?.final_planning_pct),
+      rooms(supply?.final_planning_rooms, supply?.final_planning_pct, '', supply?.final_planning_pct_basis),
       shareColor(supply?.final_planning_pct_basis),
     ),
     row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms)),

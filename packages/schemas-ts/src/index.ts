@@ -338,6 +338,7 @@ export const ReasonCode = z.enum([
   "no_revenue_basis",
   "reextract_needed",
   "calendar_unknown",
+  "listed_without_counts",   // QA round 5 (review 4) — pipeline stage listed without key counts
 ]);
 export type ReasonCode = z.infer<typeof ReasonCode>;
 
@@ -528,6 +529,12 @@ export const REASON_META: Record<ReasonCode, ReasonMeta> = {
     ui: REFUSAL_GLYPH,
     explanation:
       "A market forecast is on file but the deal has no acquisition close date (and no underwriting as-of date), so the forecast cannot be placed on the model's years — set the acquisition close date to place it; the model never guesses a calendar.",
+  },
+  listed_without_counts: {
+    label: "Listed without counts",
+    ui: REFUSAL_GLYPH,
+    explanation:
+      "The report lists the items this figure would total but states no count for any of them, so there is nothing to sum — the figure is unknown, not zero.",
   },
 };
 

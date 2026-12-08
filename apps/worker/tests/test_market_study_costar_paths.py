@@ -31,6 +31,7 @@ from typing import Any
 
 from app.services.market_fields import FieldRow
 from app.services.market_study_reader import (
+    REASON_LISTED_WITHOUT_COUNTS,
     REASON_NO_SOURCE,
     market_terms_from_rows,
     multi_market_export_docs,
@@ -719,7 +720,10 @@ def test_qa5_unsummable_under_construction_is_not_called_missing_from_the_report
         rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "under_construction", page=15)]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.under_construction_rooms is None and s.under_construction_pct is None
-    assert s.reason == REASON_NO_SOURCE
+    # Review 4 (important C): the ontology text for no_source ("none of their
+    # extracted fields resolves to this concept") would contradict the detail —
+    # the projects ARE in the report. A code that fits: listed_without_counts.
+    assert s.reason == REASON_LISTED_WITHOUT_COUNTS
     assert s.detail is not None
     assert "Under-construction projects are listed without key counts (the report states 0 rooms for the stage)" in s.detail
     assert "not in the uploaded reports" not in s.detail
@@ -752,7 +756,7 @@ def test_qa5_r3_stated_zero_share_yields_on_an_unsummable_stage_with_one_detail(
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.under_construction_rooms is None and s.under_construction_rooms_basis is None
     assert s.under_construction_pct is None and s.under_construction_pct_basis is None
-    assert s.reason == REASON_NO_SOURCE
+    assert s.reason == REASON_LISTED_WITHOUT_COUNTS
     assert s.detail == (
         "Under-construction projects are listed without key counts (the report states 0 rooms for the stage)"
         " — no room total can be summed for them."
@@ -760,6 +764,24 @@ def test_qa5_r3_stated_zero_share_yields_on_an_unsummable_stage_with_one_detail(
     names = [r.field_name for r in s.inputs]
     assert "property_overview.rooms_under_construction_count" in names  # what the report stated
     assert "property_overview.under_construction_pct_of_inventory" not in names  # the blank 0% is not an input
+
+
+def test_qa5_r4_unsummable_stage_without_inventory_still_names_the_missing_inventory() -> None:
+    """Both are true at once: the stage is listed without counts AND the
+    inventory is missing. The reason stays no_source for the missing inventory
+    (that concept did not resolve) and the detail carries both sentences."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+    ]
+    for n, name in enumerate(["A", "B"], start=1):
+        p = f"property_overview.pipeline_hotel_{n}"
+        rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "under_construction", page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.reason == REASON_NO_SOURCE
+    assert s.detail is not None
+    assert "Under-construction projects are listed without key counts" in s.detail
+    assert "existing submarket inventory not in the uploaded reports." in s.detail
 
 
 def test_qa5_r3_stated_zero_share_beside_a_reported_count_is_computed() -> None:
