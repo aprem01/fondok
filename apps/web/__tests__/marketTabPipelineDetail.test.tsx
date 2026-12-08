@@ -228,10 +228,18 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(tip).toContain(uc);
     cleanup();
     vi.useRealTimers();
-    // The stage-specific tile code is still never read onto a row (review-5 C): unknown own + listed_without_counts tile → plain dash.
+    // Review 9 (nit D): under a `listed_without_counts` tile the fallback is the generic `no_source` — the
+    // stage-specific code is still never read onto the row (review-5 C), and the worker's sentence still reaches the user.
+    vi.useFakeTimers();
     const second = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, reason: 'listed_without_counts' }} />);
-    expect(second.container.querySelectorAll('[data-refused]')).toHaveLength(0);
+    const secondRow = within(second.container).getByText('Under construction').parentElement as HTMLElement;
+    const secondTrigger = secondRow.querySelector('[data-refused]') as HTMLElement | null;
+    expect(secondTrigger?.getAttribute('data-refused')).toBe('no_source');
+    expect(second.container.querySelectorAll('[data-refused="listed_without_counts"]')).toHaveLength(0);
+    hover(secondTrigger!);
+    expect(screen.getByRole('tooltip').textContent).toContain(uc);
     cleanup();
+    vi.useRealTimers();
     // An explicit null / '' from the worker is "no reason for this row": no tooltip.
     const third = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, under_construction_reason: '' }} />);
     expect(third.container.querySelectorAll('[data-refused]')).toHaveLength(0);

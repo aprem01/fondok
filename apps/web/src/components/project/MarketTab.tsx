@@ -1272,10 +1272,14 @@ export function SupplyPipeline({
   // newer worker) falls back to the tile's reason — the row still explains
   // itself and still carries its detail — rather than a mute dash. Null / ''
   // from the worker means "this row has a figure or no reason": no tooltip.
+  // Review 9 (nit D): when the tile's reason is the stage-specific
+  // `listed_without_counts` (never read onto another row) the fallback is the
+  // generic `no_source`, so the worker's sentence for that row still reaches
+  // the user — an unknown code is never a mute dash.
   const rowReason = (own: string | null | undefined): ReasonCode | null => {
     if (own === undefined) return legacyRowReason;
     if (own == null || own === '') return null;
-    return asReasonCode(own) ?? legacyRowReason;
+    return asReasonCode(own) ?? legacyRowReason ?? 'no_source';
   };
   // Review 6 (nit B + pre-existing D), review 7 (A, D, F), review 8 (C): each
   // dash carries the worker sentence(s) about ITS row — `pickSupplyDetail`,
