@@ -34,8 +34,6 @@ from pptx.enum.text import PP_ALIGN
 from pptx.slide import Slide
 from pptx.util import Inches, Pt
 
-logger = logging.getLogger(__name__)
-
 from .readiness import readiness_footer
 from .refusals import (
     collect_refusals,
@@ -47,6 +45,8 @@ from .refusals import (
     refuse,
     unavailable,
 )
+
+logger = logging.getLogger(__name__)
 
 # ─────────────────────────── palette ───────────────────────────
 SLATE = RGBColor(0x1F, 0x29, 0x37)
@@ -349,7 +349,7 @@ def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str
 
 # ── Review 13 (nit B): the Submarket KPI panel's geometry, in inches ─────────
 # The panel is a filled box; rows start KPI_ROW_TOP below the slide top and
-# step KPI_ROW_STEP; each value box is KPI_VALUE_WIDTH × KPI_ROW_HEIGHT at
+# step KPI_ROW_STEP; each value box is KPI_VALUE_WIDTH x KPI_ROW_HEIGHT at
 # 11pt bold. A value longer than one line (≈ KPI_VALUE_MAX_CHARS) would wrap
 # into the next row, so it is printed smaller (9pt, two lines fit in the
 # step); a value no two lines can hold is cut with an ellipsis and its full
