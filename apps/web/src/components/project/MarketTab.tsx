@@ -1188,7 +1188,10 @@ export function SupplyPipeline({
   // story on the inventory or Planned dash; a row no sentence names gets the
   // ontology text alone. The pipeline-filter note names no row.
   type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' | 'planned' | 'supply_change';
-  const detailSentences = (supply?.detail ?? '').split(/(?<=\.)\s+/).filter(Boolean);
+  // Review 7 (important A): no regex lookbehind here — SWC cannot downlevel it
+  // and the Safari < 16.4 in Next 14's browserslist fails to PARSE the whole
+  // Market chunk on one. Mark each ". " boundary, then split on the mark.
+  const detailSentences = (supply?.detail ?? '').replace(/\.\s+/g, '.\u0000').split('\u0000').filter(Boolean);
   const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
     existing: /existing submarket inventory/i,
     under_construction: /under.construction|^supply pipeline not in/i,
