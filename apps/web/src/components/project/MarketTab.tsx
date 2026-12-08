@@ -1268,8 +1268,15 @@ export function SupplyPipeline({
   // it is never read onto the other rows. An older worker sends no per-row
   // codes (undefined) and never that code, so its rows keep the tile's.
   const legacyRowReason = tileReason === 'listed_without_counts' ? null : tileReason;
-  const rowReason = (own: string | null | undefined): ReasonCode | null =>
-    own === undefined ? legacyRowReason : asReasonCode(own);
+  // Review 8 (nit D): a per-row code this build's vocabulary does not know (a
+  // newer worker) falls back to the tile's reason — the row still explains
+  // itself and still carries its detail — rather than a mute dash. Null / ''
+  // from the worker means "this row has a figure or no reason": no tooltip.
+  const rowReason = (own: string | null | undefined): ReasonCode | null => {
+    if (own === undefined) return legacyRowReason;
+    if (own == null || own === '') return null;
+    return asReasonCode(own) ?? legacyRowReason;
+  };
   // Review 6 (nit B + pre-existing D), review 7 (A, D, F), review 8 (C): each
   // dash carries the worker sentence(s) about ITS row — `pickSupplyDetail`,
   // shared with the Supply Growth tile.

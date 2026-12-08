@@ -200,6 +200,43 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(second.container.querySelectorAll('[data-refused]')).toHaveLength(0);
   });
 
+  it('a per-row code this build does not know falls back to the tile reason and still carries the detail — never a mute dash (review-8 nit D)', () => {
+    const uc = 'under-construction rooms not in the uploaded reports.';
+    const base: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      pipeline_hotels: [],
+      detail: uc,
+      reason: 'no_source',
+      existing_reason: null,
+      under_construction_reason: 'brand_new_code_from_a_newer_worker',
+      final_planning_reason: null,
+      planned_reason: null,
+      supply_change_reason: null,
+    };
+    vi.useFakeTimers();
+    const { container } = render(<SupplyPipeline compKeyCount={344} supply={base} />);
+    const rowEl = within(container).getByText('Under construction').parentElement as HTMLElement;
+    const trigger = rowEl.querySelector('[data-refused]') as HTMLElement | null;
+    expect(trigger?.getAttribute('data-refused')).toBe('no_source');
+    hover(trigger!);
+    const tip = screen.getByRole('tooltip').textContent ?? '';
+    expect(tip).toContain(REASONS.no_source.label);
+    expect(tip).toContain(uc);
+    cleanup();
+    vi.useRealTimers();
+    // The stage-specific tile code is still never read onto a row (review-5 C): unknown own + listed_without_counts tile → plain dash.
+    const second = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, reason: 'listed_without_counts' }} />);
+    expect(second.container.querySelectorAll('[data-refused]')).toHaveLength(0);
+    cleanup();
+    // An explicit null / '' from the worker is "no reason for this row": no tooltip.
+    const third = render(<SupplyPipeline compKeyCount={344} supply={{ ...base, under_construction_reason: '' }} />);
+    expect(third.container.querySelectorAll('[data-refused]')).toHaveLength(0);
+  });
+
   it('the Supply Growth tile prints the final-planning share unsigned — "final planning 2.5%" (review-6 important A)', () => {
     const tile = supplyGrowthTile({ ...LIVE, final_planning_pct: 2.5 });
     expect(tile.sub).toContain('final planning 2.5%');
