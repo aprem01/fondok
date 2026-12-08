@@ -133,10 +133,42 @@ def _kpi_slide_text(path: Path) -> str:
     raise AssertionError("no Submarket KPIs slide in the deck")
 
 
-def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(tmp_path: Path) -> None:
-    """The Kimpton fixture deck, regenerated: the KPI slide prints the Overview's
-    trailing-twelve (the stated STR TTM line) with its basis — not a raw mean,
-    not the old sample "Occupancy 76.2%" / "ADR (TTM) $312"."""
+TRAILING_12_KEYS = ("Trailing-12 Occupancy", "Trailing-12 ADR", "Trailing-12 basis")
+
+
+async def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(monkeypatch, tmp_path: Path) -> None:
+    """Review 12 (nit E): the KPI slide is rendered from a REAL `_market_kpis`
+    call (patched STR reads: the Kimpton stated line + twelve monthly rows) —
+    not from the fixture's hand-typed dict — so drift in the live payload fails
+    here. The fixture's own Trailing-12 entries must equal the live ones, so
+    the fixture cannot drift either; its other KPIs (RGI, pipeline …) ride along."""
+    from app.export import build_pptx
+    from tests.fixtures.kimpton_export_payload import kimpton_deal, kimpton_memo, kimpton_model
+
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=market_api.MarketTtmBlendBlock.of(_blend()))
+    model = kimpton_model()
+    fixture_kpis = dict(model["market"]["kpis"])
+    live = await live_payload._market_kpis(None, DEAL, TENANT, city=fixture_kpis["Submarket"])  # type: ignore[arg-type]
+
+    # The live payload's trailing-twelve: the stated line, the worker's label dict.
+    assert live["Trailing-12 Occupancy"] == "82.9%" and live["Trailing-12 ADR"] == "$233"
+    assert live["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_LABEL["str_ttm"]
+    # The fixture mirrors it exactly (keys and values).
+    assert {k: fixture_kpis[k] for k in TRAILING_12_KEYS} == {k: live[k] for k in TRAILING_12_KEYS}
+
+    model["market"]["kpis"] = {**live, **{k: v for k, v in fixture_kpis.items() if k not in live}}
+    out = build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "presentation.pptx")
+    text = _kpi_slide_text(Path(out))
+    assert "Trailing-12 Occupancy" in text and "82.9%" in text
+    assert "Trailing-12 ADR" in text and "$233" in text
+    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
+    assert "RGI" in text and "112.2" in text  # the fixture's other KPIs still ride along
+    assert "76.2%" not in text and "$312" not in text and "$238" not in text
+
+
+def test_kimpton_fixture_deck_renders_its_kpi_slide(tmp_path: Path) -> None:
+    """The renderer alone: the static fixture round-trips through `build_pptx`
+    (kept separate from the live-payload test above)."""
     from app.export import build_pptx
     from tests.fixtures.kimpton_export_payload import kimpton_deal, kimpton_memo, kimpton_model
 
