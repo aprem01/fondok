@@ -31,7 +31,7 @@ import {
   type IaColumns,
   type StrTrendAPI,
 } from '@/components/project/pl/indexAnalysisModel';
-import { seriesSpanLabel, type IaColumn } from '@/components/project/pl/indexAnalysisModel';
+import { seriesSpanLabel, ttmWindowStartYear, type IaColumn } from '@/components/project/pl/indexAnalysisModel';
 import type { DealYearSpan } from '@/lib/dealYears';
 import { calDealYears } from './fixtures/dealYears';
 
@@ -716,8 +716,15 @@ describe('seriesSpanLabel — the subtitle year span', () => {
     expect(seriesSpanLabel([hist(2019), fc(5, null, 'Year 5')])).toBe('2019–Year 5');
     // A label-only span (older column shape) still yields its end year.
     expect(seriesSpanLabel([{ key: 'h', kind: 'historical', calendarYear: null, ordinal: null, label: '2019' }, fc(5, null, 'Oct 2029–Sep 2030')])).toBe('2019–2030');
-    // The TTM anchor column as the first column: its period end's year.
-    expect(seriesSpanLabel([{ key: 't', kind: 'historical', calendarYear: null, ordinal: null, label: 'TTM May 2025', ttmPeriodEnd: '2025-05' }, fc(1, octSpan(1, 2025), 'Oct 2025–Sep 2026')])).toBe('2025–2026');
+    // The TTM anchor column as the first column: the year its window STARTS in
+    // (review nit 5 — "TTM May 2025" runs Jun 2024–May 2025, so 2024, not 2025).
+    expect(seriesSpanLabel([{ key: 't', kind: 'historical', calendarYear: null, ordinal: null, label: 'TTM May 2025', ttmPeriodEnd: '2025-05' }, fc(1, octSpan(1, 2025), 'Oct 2025–Sep 2026')])).toBe('2024–2026');
+    expect(ttmWindowStartYear('2025-05')).toBe(2024);
+    expect(ttmWindowStartYear('2025-12')).toBe(2025); // Jan–Dec 2025
+    expect(ttmWindowStartYear('2025-01')).toBe(2024); // Feb 2024–Jan 2025
+    expect(ttmWindowStartYear(null)).toBeNull();
+    // With historical calendar columns before it, the first column's own year still leads.
+    expect(seriesSpanLabel([hist(2019), { key: 't', kind: 'historical', calendarYear: null, ordinal: null, label: 'TTM May 2025', ttmPeriodEnd: '2025-05' }, fc(1, octSpan(1, 2025), 'Oct 2025–Sep 2026')])).toBe('2019–2026');
   });
 
   it('one column, or none, prints that column alone / nothing', () => {

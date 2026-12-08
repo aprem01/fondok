@@ -218,13 +218,28 @@ function lastYearInLabel(label: string): number | null {
   return years?.length ? Number(years[years.length - 1]) : null;
 }
 
+/** The calendar year the twelve-month window ending in ISO month `iso`
+ *  ("2025-05") STARTS in — the month eleven months earlier (Jun 2024 → 2024). */
+export function ttmWindowStartYear(iso: string | null | undefined): number | null {
+  const m = /^((?:19|20)\d{2})-(\d{2})/.exec(String(iso ?? '').trim());
+  if (!m) return periodEndYear(iso);
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (!(month >= 1 && month <= 12)) return year;
+  // Month index 0..11 of the window's first month, eleven months back.
+  const startIndex = month - 1 - 11;
+  return startIndex < 0 ? year - 1 : year;
+}
+
 /** The year a column's span STARTS in: its calendar year, else its deal year's
- *  first day, else its TTM period end, else the first year written in its label. */
+ *  first day, else the START of its TTM window (review nit 5: a TTM anchor
+ *  "TTM May 2025" begins Jun 2024, so its period END year is not its start),
+ *  else the first year written in its label. */
 function columnStartYear(c: IaColumn): number | null {
   if (c.calendarYear != null) return c.calendarYear;
   const fromSpan = periodEndYear(c.dealYear?.start);
   if (fromSpan != null) return fromSpan;
-  const fromTtm = periodEndYear(c.ttmPeriodEnd);
+  const fromTtm = ttmWindowStartYear(c.ttmPeriodEnd);
   if (fromTtm != null) return fromTtm;
   const m = /(?:19|20)\d{2}/.exec(c.label);
   return m ? Number(m[0]) : null;
