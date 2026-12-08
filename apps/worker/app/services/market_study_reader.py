@@ -1172,8 +1172,12 @@ def read_supply_growth(
         # not by words — a document named "CoStar Planned & Under Construction
         # Pipeline.xlsx" must not drag it onto the Planned / Under construction
         # dashes.
+        # Review 11 (important B): the document name is quoted (straight
+        # double quotes) — the web's sentence splitter never breaks inside
+        # quotes, so a name with ". " in it ("CoStar Pipeline Rev. 2 …") cannot
+        # split the keyed sentence and leak its tail onto another row.
         details.append(
-            f"Submarket inventory: stated as 0 in {existing[2].doc_name or 'the market study'}"
+            f'Submarket inventory: stated as 0 in "{existing[2].doc_name or "the market study"}"'
             " — treated as not stated."
         )
     if uc_pct is None:

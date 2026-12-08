@@ -500,10 +500,17 @@ export function stripPipelineFilterNote(detail: string | null | undefined, note:
  * any other word, so two worker sentences are never merged. " — " is never a
  * boundary: the worker's own sentences carry one mid-sentence ("… listed
  * without key counts (…) — no room total can be summed for them."). No regex
- * lookbehind (review-7 important A).
+ * lookbehind (review-7 important A). Review 11 (important B): a period inside
+ * straight double quotes is never a boundary — the worker quotes document
+ * names ("CoStar Pipeline Rev. 2 Planned & UC.xlsx").
  */
 export const SENTENCE_ABBREVIATIONS = ['St', 'Ft', 'Mt', 'Dr', 'Jr', 'Sr', 'No'] as const;
 const ABBREVIATION_BEFORE_PERIOD = new RegExp(`(^|[\\s(])(${SENTENCE_ABBREVIATIONS.join('|')})$`);
+function insideQuotes(text: string, index: number): boolean {
+  let quotes = 0;
+  for (let i = 0; i < index; i += 1) if (text.charCodeAt(i) === 34) quotes += 1; // "
+  return quotes % 2 === 1;
+}
 export function splitDetailSentences(detail: string | null | undefined): string[] {
   const text = detail?.trim() ?? '';
   if (!text) return [];
@@ -512,6 +519,7 @@ export function splitDetailSentences(detail: string | null | undefined): string[
   let start = 0;
   let m: RegExpExecArray | null;
   while ((m = boundary.exec(text)) !== null) {
+    if (insideQuotes(text, m.index)) continue;
     const before = text.slice(start, m.index);
     if (ABBREVIATION_BEFORE_PERIOD.test(before)) continue;
     out.push(text.slice(start, m.index + 1));
@@ -564,6 +572,40 @@ export function supplySentenceKey(sentence: string): SupplyRowKey | null {
   return null;
 }
 
+// Review 11 (important B): the openers of the worker's supply sentences
+// (market_study_reader.read_supply_growth). A fragment that starts with one of
+// these — or with a row key — begins a new sentence; anything else that
+// follows a keyed sentence is a piece of it (an older worker's unquoted
+// document name split at ". ") and is glued back on.
+const WORKER_SENTENCE_OPENER =
+  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b)/i;
+export function isWorkerSentenceOpener(fragment: string): boolean {
+  return WORKER_SENTENCE_OPENER.test(fragment.trimStart());
+}
+
+/**
+ * Review 11 (important B): once a sentence is keyed, the fragments after it
+ * are absorbed into it until one starts with a row key or a known worker
+ * sentence opener — so a keyed sentence split inside a document name still
+ * reaches its row whole, and never lands a tail on another row.
+ */
+export function mergeKeyedFragments(sentences: readonly string[]): string[] {
+  const out: string[] = [];
+  let open: string | null = null;
+  for (const s of sentences) {
+    const keyed = supplySentenceKey(s) != null;
+    if (open != null && !keyed && !isWorkerSentenceOpener(s)) {
+      open = `${open} ${s.trim()}`;
+      continue;
+    }
+    if (open != null) out.push(open);
+    open = keyed ? s : null;
+    if (!keyed) out.push(s);
+  }
+  if (open != null) out.push(open);
+  return out;
+}
+
 /**
  * The worker detail sentences about the given rows, in the worker's order;
  * `undefined` when none names them. The pipeline-filter note is removed first
@@ -578,7 +620,7 @@ export function pickSupplyDetail(
   code: ReasonCode | null,
 ): string | undefined {
   if (code === 'no_document') return detail?.trim() || undefined;
-  const sentences = splitDetailSentences(stripPipelineFilterNote(detail, note));
+  const sentences = mergeKeyedFragments(splitDetailSentences(stripPipelineFilterNote(detail, note)));
   const regexes = rows.map((r) => ROW_SENTENCE[r]).filter((re): re is RegExp => re != null);
   const picked = sentences.filter((s) => {
     const keyed = supplySentenceKey(s);

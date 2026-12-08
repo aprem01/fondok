@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -582,7 +582,7 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
   });
 
   it('a stated inventory of 0 is a dash whose tooltip and the footer say it is treated as not stated — never "0 rooms" (review-9 pre-existing C)', () => {
-    const sentence = `Submarket inventory: stated as 0 in ${DOC} — treated as not stated.`;
+    const sentence = `Submarket inventory: stated as 0 in "${DOC}" — treated as not stated.`;
     const shape: MarketSupplyGrowthBlock = {
       ...LIVE,
       existing_rooms: null,
@@ -621,7 +621,7 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
 
   it('the inventory sentence routes by its leading key — a document called "CoStar Planned & Under Construction Pipeline.xlsx" never lands on the Planned or Under construction dash (review-10 nit F)', () => {
     const PIPE_DOC = 'CoStar Planned & Under Construction Pipeline.xlsx';
-    const inventory = `Submarket inventory: stated as 0 in ${PIPE_DOC} — treated as not stated.`;
+    const inventory = `Submarket inventory: stated as 0 in "${PIPE_DOC}" — treated as not stated.`;
     const planned = 'Planned projects are listed without key counts — no room total can be summed for them.';
     expect(supplySentenceKey(inventory)).toBe('existing');
     expect(supplySentenceKey(planned)).toBeNull();
@@ -688,6 +688,76 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     const tileTip = screen.getByRole('tooltip').textContent ?? '';
     expect(tileTip).toContain(inventory);
     expect(tileTip).not.toContain('Planned projects');
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('a document name with ". " in it never splits the keyed inventory sentence — quoted (current worker) or glued back (older worker) (review-11 important B)', () => {
+    const REV_DOC = 'CoStar Pipeline Rev. 2 Planned & UC.xlsx';
+    const quoted = `Submarket inventory: stated as 0 in "${REV_DOC}" — treated as not stated.`;
+    const unquoted = `Submarket inventory: stated as 0 in ${REV_DOC} — treated as not stated.`;
+    const planned = 'Planned projects are listed without key counts — no room total can be summed for them.';
+    // The splitter: no boundary inside the quotes; the unquoted form does split at "Rev. 2".
+    expect(splitDetailSentences(`${quoted} ${planned}`)).toEqual([quoted, planned]);
+    expect(splitDetailSentences(`${unquoted} ${planned}`)).toEqual([
+      'Submarket inventory: stated as 0 in CoStar Pipeline Rev.',
+      '2 Planned & UC.xlsx — treated as not stated.',
+      planned,
+    ]);
+    // The merge: a keyed sentence absorbs the fragments after it up to the next key / worker opener.
+    expect(mergeKeyedFragments(splitDetailSentences(`${unquoted} ${planned}`))).toEqual([unquoted, planned]);
+    expect(isWorkerSentenceOpener(planned)).toBe(true);
+    expect(isWorkerSentenceOpener('Supply pipeline not in the uploaded reports.')).toBe(true);
+    expect(isWorkerSentenceOpener('existing submarket inventory not in the uploaded reports.')).toBe(true);
+    expect(isWorkerSentenceOpener('2 Planned & UC.xlsx — treated as not stated.')).toBe(false);
+    // An unkeyed sentence is never glued onto anything.
+    expect(mergeKeyedFragments(['Something else here.', '2 Planned & UC.xlsx — tail.'])).toEqual(['Something else here.', '2 Planned & UC.xlsx — tail.']);
+    // Routing, both forms: the whole sentence to the inventory row, nothing of it elsewhere.
+    for (const inv of [quoted, unquoted]) {
+      const detail = `${inv} ${planned}`;
+      expect(pickSupplyDetail(detail, null, ['existing'], 'no_source')).toBe(inv);
+      expect(pickSupplyDetail(detail, null, ['planned'], 'listed_without_counts')).toBe(planned);
+      expect(pickSupplyDetail(detail, null, ['under_construction'], 'no_source')).toBeUndefined();
+    }
+
+    // Rendered with the current worker's quoted sentence.
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      existing_period_label: null,
+      under_construction_rooms: null,
+      under_construction_rooms_basis: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      inputs: [{ field_name: 'property_overview.existing_inventory_rooms', value: 0, doc_name: REV_DOC, doc_id: 'doc-r', page: 3 }],
+      pipeline_hotels: [],
+      reason: 'listed_without_counts',
+      detail: `${quoted} ${planned}`,
+      existing_reason: 'no_source',
+      under_construction_reason: 'no_source',
+      final_planning_reason: null,
+      planned_reason: 'listed_without_counts',
+      supply_change_reason: 'no_source',
+    };
+    vi.useFakeTimers();
+    const { container } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+    const tooltipFor = (label: string) => {
+      const rowEl = within(container).getByText(label).parentElement as HTMLElement;
+      const trigger = rowEl.querySelector('[data-refused]') as HTMLElement;
+      hover(trigger);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      fireEvent.mouseLeave(trigger);
+      act(() => { vi.advanceTimersByTime(400); });
+      return text;
+    };
+    expect(tooltipFor('Submarket inventory')).toContain(quoted);
+    for (const label of ['Planned', 'Under construction']) {
+      const tip = tooltipFor(label);
+      expect(tip).not.toContain('stated as 0');
+      expect(tip).not.toContain('Rev.');
+      expect(tip).not.toContain('UC.xlsx');
+      expect(tip).not.toContain('treated as not stated');
+    }
     cleanup();
     vi.useRealTimers();
   });

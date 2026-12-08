@@ -896,7 +896,7 @@ def test_qa5_r9_a_stated_inventory_of_zero_is_a_blank_not_zero_rooms() -> None:
     assert s.under_construction_rooms == 1326 and s.under_construction_reason is None
     assert s.under_construction_pct is None and s.under_construction_pct_basis is None
     assert s.reason == REASON_NO_SOURCE
-    assert s.detail == f"Submarket inventory: stated as 0 in {DOC_A} — treated as not stated."
+    assert s.detail == f'Submarket inventory: stated as 0 in "{DOC_A}" — treated as not stated.'
     assert any(r.field_name == "property_overview.existing_inventory_rooms" and r.value == 0 for r in s.inputs)
 
 
@@ -988,5 +988,19 @@ def test_qa5_r10_f_stated_zero_sentence_leads_with_the_row_key_whatever_the_docu
     ]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.existing_rooms is None and s.existing_reason == REASON_NO_SOURCE
-    assert s.detail == f"Submarket inventory: stated as 0 in {doc} — treated as not stated."
+    assert s.detail == f'Submarket inventory: stated as 0 in "{doc}" — treated as not stated.'
     assert s.detail.startswith("Submarket inventory:")
+
+
+def test_qa5_r11_b_the_document_name_is_quoted_so_a_period_inside_it_cannot_split_the_sentence() -> None:
+    """Review 11 (important B): "CoStar Pipeline Rev. 2 Planned & UC.xlsx" carries
+    ". " — quoted, the web never splits inside the quotes."""
+    doc = "CoStar Pipeline Rev. 2 Planned & UC.xlsx"
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3, doc=doc),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3, doc=doc),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail == f'Submarket inventory: stated as 0 in "{doc}" — treated as not stated.'
+    assert s.detail.count('"') == 2
