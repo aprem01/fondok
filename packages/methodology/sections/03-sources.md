@@ -688,7 +688,13 @@ report(s) the subject TTM and the indices were read from, the period (the subjec
 e.g. Jul 2025 – Jun 2026, or the report year when no monthly series was extracted), and the active
 comp-set hotels with their keys and any closed hotel excluded. STR's comp-set figures are room-night
 totals across those hotels, so larger hotels weigh more; Fondok applies no weighting of its own, and
-a metric whose index is missing shows a dash rather than a substitute.
+a metric whose index is missing shows a dash rather than a substitute. The Overview's single
+“Trailing-12 Occupancy / ADR” row reads the same stated subject TTM line of the STR report
+(`ttm_performance.subject.occupancy_pct` / `adr_usd` — the figures Index Analysis prints) and
+names that basis (“STR TTM”); only a deal whose STR history has monthly rows but no stated TTM
+line falls back to the unweighted 12-month average of those rows, and the row then says so
+(“12-month average”). The two are never mixed — a stated occupancy with no stated ADR falls back
+for both — and a deal with neither shows a dash.
 
 **Demand Growth and Supply Growth read the market study.** A CoStar submarket report (document type
 `MARKET_STUDY`, whichever upload lane it arrived through) feeds both tiles, and every figure names
@@ -722,8 +728,14 @@ are from \<report>, not from \<export>”), and the Supply Pipeline table carrie
 document(s) the listed projects come from. Each room total also states its basis
 (`under_construction_rooms_basis` / `final_planning_rooms_basis` / `planned_rooms_basis`):
 `reported` when it is the report's own stated total row (the headline whenever the report states
-one), `summed` when it is the listed projects' keys added up by status (only when no total is
-stated) — so the caption can say whether the listed projects feed the totals or not.
+one), `summed` when it is the listed projects' keys added up by status (when no total is stated) —
+so the caption can say whether the listed projects feed the totals or not. A stated total of 0
+beside listed projects in that status does not win: a 0 over a non-empty list is the extractor's
+blank, not a count, so the listed projects are summed and the basis is `summed` (live: the report
+stated Planned 0 beside five listed Planned projects — 193 + 140 + 103 + 308 + 393 = 1,137 keys,
+shown as 1,137 `summed`). A non-zero stated total still wins over the list (Under construction
+1,326 stated beside four listed projects totalling 673 keys stays 1,326 `reported`), and a stated
+0 with no listed project in that status is the report's 0.
 
 :::
 
