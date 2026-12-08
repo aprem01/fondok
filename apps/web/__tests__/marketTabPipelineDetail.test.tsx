@@ -200,6 +200,111 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(second.container.querySelectorAll('[data-refused]')).toHaveLength(0);
   });
 
+  it('the Supply Growth tile prints the final-planning share unsigned — "final planning 2.5%" (review-6 important A)', () => {
+    const tile = supplyGrowthTile({ ...LIVE, final_planning_pct: 2.5 });
+    expect(tile.sub).toContain('final planning 2.5%');
+    expect(tile.sub).not.toContain('+2.5%');
+  });
+
+  it('the live shape: the Planned dash (listed_without_counts) carries the worker sentence that names it even though the tile reason is null (review-6 nit B)', () => {
+    vi.useFakeTimers();
+    const { container } = render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          reason: null,
+          planned_rooms: null,
+          planned_rooms_basis: null,
+          planned_reason: 'listed_without_counts',
+          detail: PLANNED_DETAIL,
+        }}
+      />,
+    );
+    const planned = within(container).getByText('Planned', { selector: 'span:not([data-testid])' }).parentElement as HTMLElement;
+    const trigger = planned.querySelector('[data-refused="listed_without_counts"]') as HTMLElement;
+    expect(trigger).toBeTruthy();
+    hover(trigger);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(PLANNED_DETAIL);
+  });
+
+  it('a no_source tile detail about under-construction rooms is attached to that row only; inventory / Planned / supply growth get the ontology text alone (review-6 pre-existing D)', () => {
+    const detail = 'under-construction rooms not in the uploaded reports.';
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      planned_rooms: null,
+      planned_rooms_basis: null,
+      pipeline_hotels: [],
+      reason: 'no_source',
+      detail,
+      existing_reason: 'no_source',
+      under_construction_reason: 'no_source',
+      final_planning_reason: null,
+      planned_reason: 'no_source',
+      supply_change_reason: 'no_source',
+    };
+    const tooltipFor = (label: string): string => {
+      vi.useFakeTimers();
+      const { container, unmount } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+      const rowEl = within(container).getByText(label).parentElement as HTMLElement;
+      hover(rowEl.querySelector('[data-refused="no_source"]') as HTMLElement);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      unmount();
+      cleanup();
+      vi.useRealTimers();
+      return text;
+    };
+    expect(tooltipFor('Under construction')).toContain(detail);
+    for (const label of ['Submarket inventory', 'Planned', 'Submarket supply growth']) {
+      const text = tooltipFor(label);
+      expect(text).toContain(REASONS.no_source.label);
+      expect(text).not.toContain('under-construction rooms');
+    }
+  });
+
+  it('with one sentence per stage, each stage dash carries only its own (review-6 nit B)', () => {
+    const uc = 'Under-construction projects are listed without key counts (the report states 0 rooms for the stage) — no room total can be summed for them.';
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      planned_rooms: null,
+      planned_rooms_basis: null,
+      pipeline_hotels: [],
+      reason: 'listed_without_counts',
+      detail: `${uc} ${PLANNED_DETAIL}`,
+      under_construction_reason: 'listed_without_counts',
+      planned_reason: 'listed_without_counts',
+      existing_reason: null,
+      final_planning_reason: null,
+      supply_change_reason: 'no_source',
+    };
+    const tooltipFor = (label: string): string => {
+      vi.useFakeTimers();
+      const { container, unmount } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+      const rowEl = within(container).getByText(label).parentElement as HTMLElement;
+      hover(rowEl.querySelector('[data-refused]') as HTMLElement);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      unmount();
+      cleanup();
+      vi.useRealTimers();
+      return text;
+    };
+    const ucText = tooltipFor('Under construction');
+    expect(ucText).toContain('Under-construction projects are listed');
+    expect(ucText).not.toContain('Planned projects');
+    const plannedText = tooltipFor('Planned');
+    expect(plannedText).toContain('Planned projects are listed');
+    expect(plannedText).not.toContain('Under-construction projects');
+  });
+
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
     render(
       <SupplyPipeline

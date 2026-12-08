@@ -1180,11 +1180,31 @@ export function SupplyPipeline({
   const legacyRowReason = tileReason === 'listed_without_counts' ? null : tileReason;
   const rowReason = (own: string | null | undefined): ReasonCode | null =>
     own === undefined ? legacyRowReason : asReasonCode(own);
-  const dash = (own?: string | null): ReactNode => {
+  // Review 6 (nit B + pre-existing D): the worker's detail is one or more
+  // sentences, each about a named row ("Under-construction projects are
+  // listed without key counts …", "existing submarket inventory not in the
+  // uploaded reports.", "Planned projects are listed …"). A row's tooltip
+  // carries only the sentence(s) that name it — never the under-construction
+  // story on the inventory or Planned dash; a row no sentence names gets the
+  // ontology text alone. The pipeline-filter note names no row.
+  type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' | 'planned' | 'supply_change';
+  const detailSentences = (supply?.detail ?? '').split(/(?<=\.)\s+/).filter(Boolean);
+  const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
+    existing: /existing submarket inventory/i,
+    under_construction: /under.construction|^supply pipeline not in/i,
+    final_planning: /final.planning/i,
+    planned: /\bplanned\b/i,
+    supply_change: null,
+  };
+  const detailFor = (key: SupplyRowKey): string | undefined => {
+    const re = ROW_SENTENCE[key];
+    const picked = re ? detailSentences.filter((s) => re.test(s)) : [];
+    return picked.length ? picked.join(' ') : undefined;
+  };
+  const dash = (own: string | null | undefined, key: SupplyRowKey): ReactNode => {
     const code = rowReason(own);
     if (!code) return '—';
-    // The worker's detail tells the tile's story; a row with a different code gets the ontology text alone.
-    return <Refused reason={code} detail={code === tileReason ? supply?.detail ?? undefined : undefined}>—</Refused>;
+    return <Refused reason={code} detail={detailFor(key)}>—</Refused>;
   };
   const rooms = (
     n: number | null | undefined,
@@ -1200,9 +1220,9 @@ export function SupplyPipeline({
     if (pct != null) return `— rooms · ${sharePct1(pct)} of inventory${basis === 'reported' ? ', as reported' : ''}`;
     return null;
   };
-  const row = (label: string, text: string | null, color: string = GREEN, own?: string | null) => ({
+  const row = (label: string, text: string | null, color: string = GREEN, own?: string | null, key: SupplyRowKey = 'under_construction') => ({
     label,
-    value: text ?? dash(own),
+    value: text ?? dash(own, key),
     color: text ? color : MUTED,
     weight: 400,
     awaiting: !text,
@@ -1231,6 +1251,7 @@ export function SupplyPipeline({
       rooms(supply?.existing_rooms, null, supply?.existing_period_label ? ` · ${supply.existing_period_label}` : ''),
       GREEN,
       supply?.existing_reason,
+      'existing',
     ),
     // FON-126 (Sam QA 2026-11-27) — the summary rows and the project list
     // use the same three stage names (`PIPELINE_BUCKET_LABEL`), so a project
@@ -1240,16 +1261,18 @@ export function SupplyPipeline({
       rooms(supply?.under_construction_rooms, supply?.under_construction_pct, '', supply?.under_construction_pct_basis),
       shareColor(supply?.under_construction_pct_basis),
       supply?.under_construction_reason,
+      'under_construction',
     ),
     row(
       PIPELINE_BUCKET_LABEL.final_planning,
       rooms(supply?.final_planning_rooms, supply?.final_planning_pct, '', supply?.final_planning_pct_basis),
       shareColor(supply?.final_planning_pct_basis),
       supply?.final_planning_reason,
+      'final_planning',
     ),
-    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms), GREEN, supply?.planned_reason),
+    row(PIPELINE_BUCKET_LABEL.planned, rooms(supply?.planned_rooms), GREEN, supply?.planned_reason, 'planned'),
     { label: 'Expected deliveries', value: '—', color: MUTED, weight: 400, awaiting: true },
-    row('Submarket supply growth', reported, GREEN, supply?.supply_change_reason),
+    row('Submarket supply growth', reported, GREEN, supply?.supply_change_reason, 'supply_change'),
   ];
   const sourceDoc = supply?.inputs.find((i) => i.doc_name)?.doc_name ?? null;
   const anyReported =
