@@ -84,6 +84,7 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
     both land in the Refusals sheet. Only a FAILED read is a plain omission."""
     from fondok_schemas.reasons import ReasonCode
 
+    from app.export.presentation import KPI_VALUE_MAX_CHARS_SMALL, kpi_panel_overflow
     from app.export.refusals import collect_refusals
 
     # Short history (ten complete months, two RevPAR-only) and no stated line.
@@ -96,6 +97,9 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
     }
     assert [(r.code, r.concept) for r in log] == [(ReasonCode.SHORT_HISTORY, "market.trailing_12")]
     assert log[0].detail == "10 of 12 monthly STR rows carry both occupancy and ADR"
+    # Review 14 (important A): the refusal fits the panel — no cut cell, no notes spill, no overflow warning.
+    assert kpi_panel_overflow(kpis) == []
+    assert len("not available: " + live_payload.trailing_12_short_history_detail(11, 999)) <= KPI_VALUE_MAX_CHARS_SMALL
 
     # No history at all: answered, no basis → no STR source.
     _patch(monkeypatch, rows=[], blend=None)
@@ -107,6 +111,10 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
     }
     assert [(r.code, r.concept) for r in log] == [(ReasonCode.NO_SOURCE, "market.trailing_12")]
     assert "Trailing-12 basis" not in kpis
+    # Review 14 (important A): 85 chars was one over the two-line budget; the no-source cell now fits.
+    assert kpi_panel_overflow(kpis) == []
+    assert len(kpis[live_payload.TRAILING_12_PAIR_KEY]) <= KPI_VALUE_MAX_CHARS_SMALL
+    assert kpis[live_payload.TRAILING_12_PAIR_KEY] == "not available: no STR report — no stated TTM line and no monthly rows"
 
     # The detail helper: plain count when an older read carries no on-file count.
     assert live_payload.trailing_12_short_history_detail(5, None) == "5 monthly STR rows on file"

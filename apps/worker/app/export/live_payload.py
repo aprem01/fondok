@@ -1036,7 +1036,11 @@ async def _market_kpis(
 
 #: Review 13 (nit A) — the one KPI row a refused trailing-twelve pair occupies.
 TRAILING_12_PAIR_KEY = "Trailing-12 Occupancy / ADR"
-TRAILING_12_NO_SOURCE_DETAIL = "no STR report on the deal — no stated TTM line and no monthly STR rows"
+# Review 14 (important A): "not available: " + this detail must fit the KPI
+# panel's two-line budget (presentation.KPI_VALUE_MAX_CHARS_SMALL, 84) — the
+# previous wording was one character over, so every deal without an STR report
+# printed a cut cell, pushed the text to the notes and logged an overflow.
+TRAILING_12_NO_SOURCE_DETAIL = "no STR report — no stated TTM line and no monthly rows"
 
 
 def trailing_12_short_history_detail(months: int, rows_on_file: int | None) -> str:
