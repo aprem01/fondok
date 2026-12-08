@@ -893,29 +893,41 @@ def is_spreadsheet_doc(doc_name: str | None) -> bool:
     return isinstance(doc_name, str) and doc_name.strip().lower().endswith(_SPREADSHEET_SUFFIXES)
 
 
+@dataclass(frozen=True)
+class _StageRooms:
+    rooms: int | None
+    basis: RoomsBasis | None
+    #: The report stated 0 for this stage while projects in it were listed — the
+    #: stated figure was treated as a blank (so a stated 0% share is one too).
+    reported_zero_overridden: bool = False
+
+
 def _stage_rooms(
     reported: tuple[int, str | None, FieldRef] | None,
     summed: tuple[int, list[FieldRef]] | None,
+    listed: int,
     inputs: list[FieldRef],
-) -> tuple[int | None, RoomsBasis | None]:
+) -> _StageRooms:
     """One pipeline stage's room count and its basis; appends the rows read.
 
     The report's own stated total wins over the listed projects (``reported``);
     without one, the bucket's listed keys are summed (``summed``). QA round 5
     (Sam, 2026-12-07, run a9ff1b5d): a stated total of 0 beside a NON-EMPTY
     bucket — "Planned 0 rooms" over five listed Planned projects — is the
-    extractor's blank, not a count, so the listed keys are summed instead. A
-    stated 0 with an empty bucket is still the report's 0, and any non-zero
-    stated figure still wins (1,326 under construction stays reported with
-    673 listed).
+    extractor's blank, not a count, so the listed keys are summed instead;
+    when the listed projects carry no key counts there is nothing to sum and
+    the stage is unknown (None → the UI's dash), never 0. A stated 0 with an
+    empty bucket is still the report's 0, and any non-zero stated figure still
+    wins (1,326 under construction stays reported with 673 listed).
     """
-    if reported is not None and not (reported[0] == 0 and summed is not None and summed[0] > 0):
+    if reported is not None and not (reported[0] == 0 and listed > 0):
         inputs.append(reported[2])
-        return reported[0], "reported"
-    if summed is not None:
+        return _StageRooms(reported[0], "reported")
+    overridden = reported is not None
+    if summed is not None and summed[0] > 0:
         inputs.extend(summed[1])
-        return summed[0], "summed"
-    return None, None
+        return _StageRooms(summed[0], "summed", overridden)
+    return _StageRooms(None, None, overridden)
 
 
 def _sum_by_bucket(hotels: Sequence[PipelineHotel]) -> dict[str, tuple[int, list[FieldRef]]]:
@@ -1012,28 +1024,36 @@ def read_supply_growth(
             forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
         )
     )
-    uc_rooms, uc_rooms_basis = _stage_rooms(uc, sums.get("under_construction"), inputs)
+    listed = {b: sum(1 for h in hotels if h.bucket == b) for b in ("under_construction", "final_planning", "planned")}
+    uc_stage = _stage_rooms(uc, sums.get("under_construction"), listed["under_construction"], inputs)
+    uc_rooms, uc_rooms_basis = uc_stage.rooms, uc_stage.basis
 
     fp = _pick_rooms(
         rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
         require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS, as_of_year=as_of,
     )
-    fp_rooms, fp_rooms_basis = _stage_rooms(fp, sums.get("final_planning"), inputs)
+    fp_stage = _stage_rooms(fp, sums.get("final_planning"), listed["final_planning"], inputs)
+    fp_rooms, fp_rooms_basis = fp_stage.rooms, fp_stage.basis
 
     planned = _pick_rooms(
         [r for r in rows if set(_path_tokens(r.field_name)) & PLANNED_TOKENS],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
         forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}), as_of_year=as_of,
     )
-    planned_rooms, planned_rooms_basis = _stage_rooms(planned, sums.get("planned"), inputs)
+    planned_stage = _stage_rooms(planned, sums.get("planned"), listed["planned"], inputs)
+    planned_rooms, planned_rooms_basis = planned_stage.rooms, planned_stage.basis
 
     def share(n: int | None) -> float | None:
         if n is None or not existing_rooms or existing_rooms <= 0:
             return None
         return round(n / existing_rooms * 100.0, 4)
 
+    # A stated share is the report's own figure — except a 0% beside a stated
+    # 0 count the list overrode (review, QA round 5): that 0% is the same
+    # blank, and "673 rooms · 0.0% of supply" would mix the two. The share is
+    # then computed from the summed rooms over existing inventory.
     uc_share = _pick_reported_share(rows, frozenset({"under", "construction"}))
-    if uc_share is not None:
+    if uc_share is not None and not (uc_stage.reported_zero_overridden and uc_share[0] == 0):
         uc_pct: float | None = uc_share[0]
         uc_basis: ShareBasis | None = "reported"
         inputs.append(uc_share[1])
@@ -1042,7 +1062,7 @@ def read_supply_growth(
         uc_basis = "computed" if uc_pct is not None else None
 
     fp_share = _pick_reported_share(rows, frozenset({"final", "planning"}))
-    if fp_share is not None:
+    if fp_share is not None and not (fp_stage.reported_zero_overridden and fp_share[0] == 0):
         fp_pct: float | None = fp_share[0]
         fp_basis: ShareBasis | None = "reported"
         inputs.append(fp_share[1])

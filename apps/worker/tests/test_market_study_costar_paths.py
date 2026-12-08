@@ -616,6 +616,63 @@ def test_qa5_reported_zero_does_not_beat_a_listed_bucket() -> None:
     assert "property_overview.pipeline_hotel_1_keys" not in names  # under construction stayed reported
 
 
+def test_qa5_reported_zero_share_yields_with_the_reported_zero_rooms() -> None:
+    """Review (important 3): the rooms flipped to the summed 673 while the
+    report's 0% share still printed — "673 rooms · 0.0% of supply". When the
+    reported rooms were 0 and the list won, a reported 0% share is the same
+    blank: the share is computed from the summed rooms over existing inventory."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.0, page=3),
+        *_report_hotel(1, name="Project A", keys=147, status="under_construction"),
+        *_report_hotel(2, name="Project B", keys=289, status="under_construction"),
+        *_report_hotel(3, name="Project C", keys=147, status="under_construction"),
+        *_report_hotel(4, name="Project D", keys=90, status="under_construction"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 673 and s.under_construction_rooms_basis == "summed"
+    assert s.under_construction_pct is not None and round(s.under_construction_pct, 1) == 2.9  # 673 ÷ 23,100
+    assert s.under_construction_pct_basis == "computed"
+    names = [r.field_name for r in s.inputs]
+    assert "property_overview.under_construction_pct_of_inventory" not in names
+    assert "property_overview.rooms_under_construction_count" not in names
+    assert s.reason is None
+
+
+def test_qa5_reported_nonzero_share_still_wins_beside_summed_rooms() -> None:
+    """Only a 0% beside a 0 count is a blank; a stated non-zero share is the report's figure."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 23_100, page=3),
+        _row("property_overview.rooms_under_construction_count", 0, page=3),
+        _row("property_overview.under_construction_pct_of_inventory", 0.031, page=3),
+        *_report_hotel(1, name="Project A", keys=673, status="under_construction"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 673 and s.under_construction_rooms_basis == "summed"
+    assert s.under_construction_pct == 3.1 and s.under_construction_pct_basis == "reported"
+
+
+def test_qa5_listed_hotels_without_keys_render_a_dash_not_the_reported_zero() -> None:
+    """Review (nit 4): five Planned hotels listed with no key counts cannot be
+    summed, so the reported 0 would have printed "Planned 0 rooms" again. Listed
+    but unsummable → None (the UI's dash), never 0."""
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.planned_rooms", 0, page=3),
+    ]
+    for n, name in enumerate(["E", "F", "G", "H", "I"], start=5):
+        p = f"property_overview.pipeline_hotel_{n}"
+        rows += [_row(f"{p}_name", f"Project {name}", page=15), _row(f"{p}_status", "planned", page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert len([h for h in s.pipeline_hotels or [] if h.bucket == "planned"]) == 5
+    assert all(h.keys is None for h in s.pipeline_hotels or [])
+    assert s.planned_rooms is None and s.planned_rooms_basis is None
+    assert "property_overview.planned_rooms" not in [r.field_name for r in s.inputs]
+
+
 def test_qa5_reported_zero_with_an_empty_bucket_is_still_the_reports_zero() -> None:
     rows = [r for r in A9FF_ROWS if not r.field_name.startswith("property_overview.pipeline_hotel_")]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])

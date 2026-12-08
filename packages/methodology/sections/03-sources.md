@@ -733,9 +733,13 @@ so the caption can say whether the listed projects feed the totals or not. A sta
 beside listed projects in that status does not win: a 0 over a non-empty list is the extractor's
 blank, not a count, so the listed projects are summed and the basis is `summed` (live: the report
 stated Planned 0 beside five listed Planned projects — 193 + 140 + 103 + 308 + 393 = 1,137 keys,
-shown as 1,137 `summed`). A non-zero stated total still wins over the list (Under construction
-1,326 stated beside four listed projects totalling 673 keys stays 1,326 `reported`), and a stated
-0 with no listed project in that status is the report's 0.
+shown as 1,137 `summed`). A stated 0% share beside such a stated 0 count is the same blank: the
+share is then computed from the summed rooms over the existing inventory (673 rooms ÷ 23,100 =
+2.9%), never printed as "0.0% of supply" beside summed rooms. Listed projects that carry no key
+counts cannot be summed, so that stage shows a dash — never the stated 0. A non-zero stated total
+still wins over the list (Under construction 1,326 stated beside four listed projects totalling 673
+keys stays 1,326 `reported`), and a stated 0 with no listed project in that status is the report's
+0.
 
 :::
 
