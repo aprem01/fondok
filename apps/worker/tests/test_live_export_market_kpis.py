@@ -24,23 +24,23 @@ TENANT = str(uuid.uuid4())
 
 
 def _never_called(name: str):
-    def boom(*args, **kwargs):  # noqa: ARG001
+    def boom(*args, **kwargs):
         raise AssertionError(f"{name} must not run for the deck's Submarket KPIs")
 
     return boom
 
 
-async def _never_awaited(*args, **kwargs):  # noqa: ARG001
+async def _never_awaited(*args, **kwargs):
     raise AssertionError("_market_blocks must not run for the deck's Submarket KPIs")
 
 
 def _patch(monkeypatch, *, rows, blend, blend_failed: bool = False) -> None:
     """Review 11 (nit E): the deck reads ONLY the two STR helpers — the whole
     Market tab (``_market_blocks``) and the market-study reader are off limits."""
-    async def ttm_blend(session, *, deal_id, tenant_id, records=None, inputs=None, caller="market_overview"):  # noqa: ARG001
+    async def ttm_blend(session, *, deal_id, tenant_id, records=None, inputs=None, caller="market_overview"):
         return market_api.TtmBlendRead(blend=blend, read_failed=blend_failed)
 
-    async def history(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def history(session, *, deal_id, tenant_id):
         return rows
 
     monkeypatch.setattr(market_api, "read_ttm_blend", ttm_blend)
@@ -52,7 +52,7 @@ def _patch(monkeypatch, *, rows, blend, blend_failed: bool = False) -> None:
 
 
 async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpar_only_month(monkeypatch) -> None:
-    rows = KIMPTON_MONTHS[:11] + [_revpar_only("2025-10", 160.0)]
+    rows = [*KIMPTON_MONTHS[:11], _revpar_only("2025-10", 160.0)]
     blend = market_api.MarketTtmBlendBlock.of(_blend())
     _patch(monkeypatch, rows=rows, blend=blend)
 
@@ -69,7 +69,7 @@ async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpa
 
 
 async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monkeypatch) -> None:
-    rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0)] + KIMPTON_MONTHS
+    rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0), *KIMPTON_MONTHS]
     _patch(monkeypatch, rows=rows, blend=None)
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     occ, adr, basis = market_api.resolve_trailing_12(None, rows)
@@ -88,7 +88,7 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
     from app.export.refusals import collect_refusals
 
     # Short history (ten complete months, two RevPAR-only) and no stated line.
-    _patch(monkeypatch, rows=KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)], blend=None)
+    _patch(monkeypatch, rows=[*KIMPTON_MONTHS[:10], _revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)], blend=None)
     with collect_refusals() as log:
         kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     assert kpis == {
@@ -127,7 +127,7 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
 async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> None:
     import logging
 
-    async def boom(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def boom(session, *, deal_id, tenant_id):
         raise RuntimeError("STR table unreachable")
 
     from app.export.refusals import collect_refusals
@@ -154,7 +154,7 @@ async def test_deck_kpis_log_a_programming_error_at_warning_not_debug(monkeypatc
 
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None)
 
-    async def broken(session, *, deal_id, tenant_id, blend=None, blend_failed=False, caller="market_overview"):  # noqa: ARG001
+    async def broken(session, *, deal_id, tenant_id, blend=None, blend_failed=False, caller="market_overview"):
         raise AttributeError("type object 'ReasonCode' has no attribute 'SHORT_HISTORY'")
 
     monkeypatch.setattr(market_api, "read_trailing_12", broken)

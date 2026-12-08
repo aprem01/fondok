@@ -297,7 +297,7 @@ class PipelineFilter:
     #: Submarket-report list rows (canonical ``under_construction.<n>`` /
     #: ``pipeline_hotel_<n>``) that themselves name a market or submarket
     #: which is not the deal's — never listed. Export rows naming another
-    #: market are the unmatched remainder of ``total`` − ``matched``.
+    #: market are the unmatched remainder of ``total`` - ``matched``.
     other_market_rows: int = 0
     #: FON-126 — the projects that ARE listed (from any source) and the
     #: documents they came from, so the note and the table can say where the
@@ -1752,33 +1752,33 @@ def read_class_forecast(rows: Sequence[FieldRow]) -> ClassForecastReading:
 
 
 __all__ = [
-    "PUBLISHED_AVERAGE_PIPELINE_VERSION",
-    "PublishedAverage",
     "CLASS_BUCKETS",
     "CLASS_BUCKET_LABELS",
+    "CLASS_SERIES_PIPELINE_VERSION",
     "GROWTH_PREFIXES",
     "MARKET_STUDY_PREFIXES",
     "PIPELINE_EXPORT_PREFIX",
+    "PUBLISHED_AVERAGE_PIPELINE_VERSION",
     "RATE_FRACTION_MAX",
     "RATE_PERCENT_MAX",
     "REASON_NO_DOCUMENT",
     "REASON_NO_SOURCE",
-    "CLASS_SERIES_PIPELINE_VERSION",
     "REEXTRACT_PHRASE",
-    "reextract_detail",
     "ClassBucket",
     "ClassForecastReading",
     "ClassSeries",
     "ClassYear",
-    "change_fraction",
     "GrowthReading",
     "PipelineFilter",
     "PipelineHotel",
+    "PublishedAverage",
     "SupplyReading",
+    "change_fraction",
     "market_study_rows",
     "market_terms_from_rows",
     "multi_market_export_docs",
     "read_class_forecast",
     "read_demand_growth",
     "read_supply_growth",
+    "reextract_detail",
 ]

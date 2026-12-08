@@ -66,9 +66,6 @@ from ..engines.timeline import parse_iso_date
 from .labels import (
     BENCHMARK_DEFAULT_NOTE,
     CASH_NOI,
-    ENTRY_NOI_BASIS_EARLIER_RUN as _LABEL_EARLIER_RUN,
-    ENTRY_NOI_BASIS_PROJECTED as _LABEL_PROJECTED,
-    ENTRY_NOI_BASIS_RUN_RATE as _LABEL_RUN_RATE,
     ENTRY_NOI_BASIS_STAMP,
     IRR_GRID_ENGINE_ERROR_NOTE,
     IRR_GRID_NO_CELLS_NOTE,
@@ -77,7 +74,24 @@ from .labels import (
     PRICING_NO_TARGET_NOTE,
     noi_before_reserve_label,
 )
-from .refusals import as_float, coerce_reason, collect_refusals, dedupe, refuse, sum_strict, unavailable
+from .labels import (
+    ENTRY_NOI_BASIS_EARLIER_RUN as _LABEL_EARLIER_RUN,
+)
+from .labels import (
+    ENTRY_NOI_BASIS_PROJECTED as _LABEL_PROJECTED,
+)
+from .labels import (
+    ENTRY_NOI_BASIS_RUN_RATE as _LABEL_RUN_RATE,
+)
+from .refusals import (
+    as_float,
+    coerce_reason,
+    collect_refusals,
+    dedupe,
+    refuse,
+    sum_strict,
+    unavailable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -948,7 +962,7 @@ async def _documents_reviewed(session: AsyncSession, deal_id: str, tenant_id: st
             ),
             {"id": deal_id, "tenant": tenant_id},
         )
-    except Exception:  # noqa: BLE001 - degrade gracefully
+    except Exception:  # degrade gracefully
         return []
     return [r._mapping["filename"] for r in rows.fetchall()]
 
@@ -1213,7 +1227,7 @@ async def _variance_flags(
         resp = await get_variance(
             deal_id=UUID(deal_id), session=session, tenant_id=UUID(tenant_id)
         )
-    except Exception:  # noqa: BLE001 — sheet is best-effort
+    except Exception:  # sheet is best-effort
         logger.debug("live export: variance read failed", exc_info=True)
         return []
     return _variance_flags_from_out(list(resp.flags or []), diligence=diligence)
@@ -1282,7 +1296,7 @@ async def _market_comps(
         resp = await transaction_comps(
             deal_id=UUID(deal_id), session=session, tenant_id=UUID(tenant_id)
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: transaction comps read failed", exc_info=True)
         return []
     return _market_comps_from_entries(list(resp.comps or []))
@@ -1308,7 +1322,7 @@ async def _comp_sales(
             subject_market=market,
             subject_chain_scale=chain,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: comp sales read failed", exc_info=True)
         return None
     if not hasattr(comp_set, "model_dump"):
@@ -1393,7 +1407,7 @@ async def _scenarios(
             get_canonical_run_id,
             get_run_status,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: engine_runner import failed", exc_info=True)
         return named, outputs
 
@@ -1412,7 +1426,7 @@ async def _scenarios(
                 {"deal": deal_id, "tenant": tenant_id},
             )
         ).fetchall()
-    except Exception:  # noqa: BLE001 — scenarios table absent on old DBs
+    except Exception:  # scenarios table absent on old DBs
         logger.debug("live export: scenarios read failed", exc_info=True)
         rows = []
 
@@ -1421,7 +1435,7 @@ async def _scenarios(
         canonical_run = await get_canonical_run_id(
             session, deal_id=deal_id, tenant_id=tenant_id
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         canonical_run = None
 
     seen_base = False
@@ -1436,7 +1450,7 @@ async def _scenarios(
             run_rows = await get_run_status(
                 session, deal_id=deal_id, run_id=run_id, tenant_id=tenant_id
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         engines = {
             e["engine"]: e for e in run_rows if e.get("engine") in ENGINE_NAMES
@@ -1492,7 +1506,7 @@ async def _historical_baseline(
         baseline = await build_historical_baseline(
             session, deal_id=deal_id, tenant_id=tenant_id
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: historical baseline read failed", exc_info=True)
         return None
     if not baseline.years or float(baseline.coverage_pct or 0) <= 0:
@@ -1520,7 +1534,7 @@ async def _str_forecast(
         if not history:
             return None
         forecast = build_str_forecast(deal_id=deal_id, historical_months=history)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: STR forecast read failed", exc_info=True)
         return None
     data = forecast.model_dump(mode="json")
@@ -1539,7 +1553,7 @@ async def _engine_base_inputs(
         from ..services.engine_runner import _load_engine_inputs
 
         base = await _load_engine_inputs(session, deal_id, tenant_id=tenant_id)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: engine inputs read failed", exc_info=True)
         return {}
     return base if isinstance(base, dict) else {}
@@ -1563,7 +1577,7 @@ def _build_capex_schedule(
     * **Non-PIP FF&E** — the expense engine's per-year ``ffe_reserve`` (what
       the Operating Proforma actually deducts). When the analyst persisted a
       ``capex_plan.non_pip`` plan (% of revenue / per-key floor), that plan's
-      ``max(pct × revenue, floor × keys)`` is used instead — the CapexPlanPanel
+      ``max(pct x revenue, floor x keys)`` is used instead — the CapexPlanPanel
       formula with the analyst's own inputs.
     * **ROI** — persisted ``capex_plan.roi_projects`` through the shared pure
       :func:`app.engines.capex_plan.build_capex_schedule` helper; zero otherwise.
@@ -1612,7 +1626,7 @@ def _build_capex_schedule(
             plan_non_pip = NonPIPCapex(
                 **{k: v for k, v in non_pip_ovr.items() if k in NonPIPCapex.model_fields}
             )
-        except Exception:  # noqa: BLE001 — malformed override → fall back to ffe_reserve
+        except Exception:  # malformed override → fall back to ffe_reserve
             plan_non_pip = None
 
     # ROI bucket via the shared pure helper (PIP / non-PIP zeroed here — they
@@ -1640,7 +1654,7 @@ def _build_capex_schedule(
                     plan, hold_years=hold, revenue_by_year=[0.0] * hold, room_count=0
                 )
             }
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.debug("live export: ROI capex plan build failed", exc_info=True)
             roi_rows = {}
 
@@ -1841,7 +1855,7 @@ async def _pricing_sheets(
         target_irr, target_em = await _deal_return_targets(
             session, deal_id=UUID(deal_id), tenant_id=UUID(tenant_id)
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: return-target read failed", exc_info=True)
         return None, None, "Pricing to target not available: the deal's return targets could not be read", None
 
@@ -1857,7 +1871,7 @@ async def _pricing_sheets(
         base_input = await _build_returns_input_for_deal(
             session, deal_id=UUID(deal_id), tenant_id=UUID(tenant_id)
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: pricing base input failed", exc_info=True)
         return None, None, "Pricing to target not available: the engine chain could not be built for this deal", None
 
@@ -1880,7 +1894,7 @@ async def _pricing_sheets(
             if not grid_d.get("cells"):
                 grid_d = None
                 grid_unavailable = IRR_GRID_NO_CELLS_NOTE
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("live export: sensitivity grid failed", exc_info=True)
             grid_d = None
             # Exception type only — the message may quote deal data.
@@ -1903,7 +1917,7 @@ async def _pricing_sheets(
             mp_d["final_price_per_key"] = None
         if mp_d.get("max_price") is None:
             mp_d["final_price_per_key"] = None
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.debug("live export: max-price solve failed", exc_info=True)
         mp_d = None
 
@@ -2045,7 +2059,7 @@ async def _assemble_live_payload(
         )
         property_name = meta.get("name")
         year_built = meta.get("year_built")
-    except Exception:  # noqa: BLE001 — property meta is best-effort
+    except Exception:  # property meta is best-effort
         logger.debug("live export: property meta read failed", exc_info=True)
 
     # Canonical-run engine snapshot ({engine: {"outputs": {...}}}).

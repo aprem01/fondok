@@ -134,7 +134,7 @@ def kimpton_model() -> dict[str, Any]:
             "refi_term_years": 5,
             "refi_amortization_years": 30,
             "refi_proceeds_usd": 32_000_000,
-            # proceeds − balance retired − costs = cash-out (foots).
+            # proceeds - balance retired - costs = cash-out (foots).
             "existing_balance_repaid_usd": 22_180_000,
             "refi_costs_usd": 320_000,
             "cash_out_to_equity_usd": 9_500_000,
@@ -153,7 +153,7 @@ def kimpton_model() -> dict[str, Any]:
             "terminal_noi_usd": 5_120_000,
             "gross_sale_price_usd": 73_142_000,
             "selling_costs_usd": 1_462_840,
-            # gross − selling costs − the senior payoff (debt_engine.loan_amount_usd,
+            # gross - selling costs - the senior payoff (debt_engine.loan_amount_usd,
             # interest-only), so the selected exit-year row below reconciles to it.
             "net_sale_proceeds_usd": 47_995_238,
             "levered_irr": 0.2348,

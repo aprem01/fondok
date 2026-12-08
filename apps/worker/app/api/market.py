@@ -38,11 +38,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_session
 from ..services.comp_cap_range import comp_cap_rate_range, normalize_comp_interest
 from ..services.market_comp_set import (
+    SKIP_REASON_TEXT,
     CompSetDerivation,
+    SkippedRoster,
     StrReportOrder,
     TtmBlend,
-    SKIP_REASON_TEXT,
-    SkippedRoster,
     build_str_inputs,
     derive_comp_set_from_inputs,
     derive_ttm_blend,
@@ -644,7 +644,7 @@ async def read_ttm_blend(
             inputs = build_str_inputs(str_rows)
         blend = derive_ttm_blend(inputs)
         return TtmBlendRead(blend=MarketTtmBlendBlock.of(blend) if blend else None)
-    except Exception:  # noqa: BLE001 — never a 500 / never a failed export
+    except Exception:  # never a 500 / never a failed export
         logger.exception("%s: TTM blend read failed", caller)
         return TtmBlendRead(read_failed=True)
 
@@ -934,9 +934,13 @@ async def _extracted_property_meta(
             elif fn == "property_overview.labor_type":
                 if "labor_type" not in out and isinstance(val, str) and val.strip():
                     out["labor_type"] = val.strip()
-            elif fn == "property_overview.property_type":
-                if "property_type" not in out and isinstance(val, str) and val.strip():
-                    out["property_type"] = val.strip()
+            elif (
+                fn == "property_overview.property_type"
+                and "property_type" not in out
+                and isinstance(val, str)
+                and val.strip()
+            ):
+                out["property_type"] = val.strip()
     return out
 
 
@@ -1097,7 +1101,7 @@ async def read_trailing_12(
         months = trailing_12_month_count(history)
         rows_on_file = trailing_12_rows_on_file(history)
         occ, adr, basis = resolve_trailing_12(blend, history)
-    except Exception:  # noqa: BLE001 — overview must never fail on the STR read
+    except Exception:  # overview must never fail on the STR read
         logger.exception("%s: trailing-12 STR read failed", caller)
         return Trailing12Read(read_failed=True)
     return Trailing12Read(occupancy=occ, adr=adr, basis=basis, months=months, rows_on_file=rows_on_file)
@@ -1378,7 +1382,7 @@ async def transaction_comps(
                 {"deal": str(deal_id), "tenant": str(tenant_id)},
             )
         ).fetchall()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return TransactionCompsResponse(deal_id=deal_id, comps=[], note="db-error")
 
     # Aggregate rows from all docs into a per-index bucket. The first
@@ -1441,7 +1445,7 @@ async def transaction_comps(
         if sale_date is not None and not isinstance(sale_date, str):
             try:
                 sale_date = str(sale_date)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 sale_date = None
         market = b.get("market")
         if market is not None and not isinstance(market, str):
@@ -1573,8 +1577,8 @@ class IndexTargetOut(BaseModel):
     value: float | None = None
     source: Literal["by_year", "scalar"] | None = None
     note: str | None = None
-    #: A stored target for this year that is IGNORED (outside 25–250 index
-    #: points / 0.25–2.5 ratio — a legacy value written before the range
+    #: A stored target for this year that is IGNORED (outside 25-250 index
+    #: points / 0.25-2.5 ratio — a legacy value written before the range
     #: gate), and why. The model never runs on it.
     problem: str | None = None
 
@@ -1605,9 +1609,9 @@ class IndexYearOut(BaseModel):
     benchmark_adr: IndexFigureOut
     mpi_target: IndexTargetOut
     ari_target: IndexTargetOut
-    #: MPI × ARI ÷ 100 — derived, never an input.
+    #: MPI x ARI ÷ 100 — derived, never an input.
     rgi_derived: float | None = None
-    #: benchmark × target ÷ 100 (before Year-1 displacement); None when not driven.
+    #: benchmark x target ÷ 100 (before Year-1 displacement); None when not driven.
     occupancy: float | None = None
     adr: float | None = None
     #: ``scalar_year1_only`` — Year 2+ with only the all-years target and no
@@ -1668,7 +1672,7 @@ class IndexMethodologyResponse(BaseModel):
 #: Topline v2 — the legacy grid never drives the projection; the topline does.
 BY_YEAR_TOGGLE_OFF_REASON = (
     "This grid is the retired Index Analysis view. The Future P&L runs on the topline: the "
-    "benchmark × your penetration × the ramp, with market growth by year (see the topline status)."
+    "benchmark × your penetration × the ramp, with market growth by year (see the topline status)."  # noqa: RUF001 — UI copy, the sign is intended
 )
 
 

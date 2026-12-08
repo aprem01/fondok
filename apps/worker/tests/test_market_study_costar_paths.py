@@ -31,15 +31,15 @@ from typing import Any
 
 from app.services.market_fields import FieldRow
 from app.services.market_study_reader import (
-    STAGE_ROW_KEY,
-    stated_zero_summed_sentence,
     REASON_LISTED_WITHOUT_COUNTS,
     REASON_NO_DOCUMENT,
     REASON_NO_SOURCE,
+    STAGE_ROW_KEY,
     market_terms_from_rows,
     multi_market_export_docs,
     read_demand_growth,
     read_supply_growth,
+    stated_zero_summed_sentence,
 )
 
 AS_OF = 2026

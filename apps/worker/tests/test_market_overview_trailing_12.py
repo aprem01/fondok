@@ -175,7 +175,7 @@ async def test_a_raising_str_read_is_reported_as_failed_with_every_figure_none(m
     from app.api import market as market_api
     from app.services import str_forecast_loader
 
-    async def boom(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def boom(session, *, deal_id, tenant_id):
         raise RuntimeError("STR table unreachable")
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", boom)
@@ -189,10 +189,10 @@ async def test_a_resolve_failure_after_the_load_also_clears_the_month_count(monk
     from app.api import market as market_api
     from app.services import str_forecast_loader
 
-    async def five_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def five_rows(session, *, deal_id, tenant_id):
         return KIMPTON_MONTHS[:5]
 
-    def raise_resolve(blend, history):  # noqa: ARG001
+    def raise_resolve(blend, history):
         raise ValueError("bad blend")
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", five_rows)
@@ -206,7 +206,7 @@ async def test_a_successful_read_answers_with_the_basis_and_count_and_is_not_fai
     from app.api import market as market_api
     from app.services import str_forecast_loader
 
-    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def twelve_rows(session, *, deal_id, tenant_id):
         return KIMPTON_MONTHS
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
@@ -215,7 +215,7 @@ async def test_a_successful_read_answers_with_the_basis_and_count_and_is_not_fai
     assert read.basis == "monthly_average" and read.months == 12
     assert read.occupancy is not None and read.adr is not None
 
-    async def no_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def no_rows(session, *, deal_id, tenant_id):
         return []
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", no_rows)
@@ -243,7 +243,7 @@ def _revpar_only(period: str, revpar: float) -> STRMonth:
 
 
 def test_b_twelve_rows_with_two_revpar_only_months_are_the_short_history_shape_with_the_real_count() -> None:
-    rows = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    rows = [*KIMPTON_MONTHS[:10], _revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
     assert len(rows) == 12
     assert trailing_12_month_count(rows) == 10
     assert resolve_trailing_12(None, rows) == (None, None, None)
@@ -260,7 +260,7 @@ def test_b_twelve_complete_rows_still_give_the_mean() -> None:
 
 def test_b_incomplete_rows_beside_twelve_complete_ones_are_left_out_of_the_mean() -> None:
     """Fourteen rows, two of them RevPAR-only: the count is 12 and the mean is the mean of the twelve complete rows."""
-    rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0)] + KIMPTON_MONTHS
+    rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0), *KIMPTON_MONTHS]
     assert trailing_12_month_count(rows) == 12
     occ, adr, basis = resolve_trailing_12(None, rows)
     full_occ, full_adr, _ = resolve_trailing_12(None, KIMPTON_MONTHS)
@@ -272,7 +272,7 @@ def test_b_incomplete_rows_beside_twelve_complete_ones_are_left_out_of_the_mean(
 
 
 def test_b_a_stated_ttm_line_is_unaffected_by_incomplete_months() -> None:
-    rows = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    rows = [*KIMPTON_MONTHS[:10], _revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
     occ, adr, basis = resolve_trailing_12(_blend(), rows)
     assert basis == "str_ttm" and round(occ, 3) == 0.829 and adr == 233.45  # type: ignore[arg-type]
 
@@ -285,7 +285,7 @@ def test_c_twelve_revpar_only_rows_count_zero_complete_but_twelve_on_file() -> N
     assert trailing_12_month_count(rows) == 0
     assert trailing_12_rows_on_file(rows) == 12
     assert resolve_trailing_12(None, rows) == (None, None, None)
-    mixed = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    mixed = [*KIMPTON_MONTHS[:10], _revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
     assert (trailing_12_month_count(mixed), trailing_12_rows_on_file(mixed)) == (10, 12)
     assert trailing_12_rows_on_file([]) is None and trailing_12_rows_on_file(None) is None
     assert trailing_12_rows_on_file(KIMPTON_MONTHS + KIMPTON_MONTHS[:3]) == 12  # duplicate periods once
@@ -297,7 +297,7 @@ async def test_c_read_trailing_12_carries_both_counts(monkeypatch) -> None:
 
     rows = [_revpar_only(m.period, m.revpar) for m in KIMPTON_MONTHS]
 
-    async def loader(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def loader(session, *, deal_id, tenant_id):
         return rows
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", loader)
@@ -314,9 +314,13 @@ def test_c_overview_model_carries_rows_on_file_additively() -> None:
 # ── Review 11 (important A): a blend that could not be read is a failed read ──
 
 
-def _str_lane(monkeypatch, market_api, *, inputs=object(), comp_set=None, blend="default") -> None:
+#: "Some STR inputs" — the derivations are stubbed, so any object stands in (B008: not a call default).
+_SOME_INPUTS = object()
+
+
+def _str_lane(monkeypatch, market_api, *, inputs=_SOME_INPUTS, comp_set=None, blend="default") -> None:
     """One STR record in the lane; the derivations are stubbed per test."""
-    async def records(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+    async def records(session, *, deal_id, tenant_id, doc_types):
         return [{"id": "rec-1"}]
 
     monkeypatch.setattr(market_api, "_extraction_records", records)
@@ -333,7 +337,7 @@ async def test_r11a_read_trailing_12_reports_a_failed_blend_read_as_failed_not_a
     from app.api import market as market_api
     from app.services import str_forecast_loader
 
-    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def twelve_rows(session, *, deal_id, tenant_id):
         return KIMPTON_MONTHS
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
@@ -355,7 +359,7 @@ async def test_r11a_comp_set_derivation_raising_leaves_the_blend_intact_and_the_
     assert out["comp_set"] is None
     assert out["ttm_blend"] is not None and out["ttm_blend_failed"] is False
 
-    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def twelve_rows(session, *, deal_id, tenant_id):
         return KIMPTON_MONTHS
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
@@ -370,7 +374,7 @@ async def test_r11a_str_inputs_raising_marks_the_blend_failed_and_the_trailing_1
     from app.api import market as market_api
     from app.services import str_forecast_loader
 
-    def boom(rows):  # noqa: ARG001
+    def boom(rows):
         raise ValueError("unparsable STR rows")
 
     _str_lane(monkeypatch, market_api)
@@ -379,7 +383,7 @@ async def test_r11a_str_inputs_raising_marks_the_blend_failed_and_the_trailing_1
     assert out["comp_set"] is None and out["ttm_blend"] is None
     assert out["ttm_blend_failed"] is True
 
-    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+    async def twelve_rows(session, *, deal_id, tenant_id):
         return KIMPTON_MONTHS
 
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
@@ -397,7 +401,7 @@ async def test_r11a_read_ttm_blend_answers_or_fails_in_its_own_try(monkeypatch) 
     ok = await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t)  # type: ignore[arg-type]
     assert ok.read_failed is False and ok.blend is not None and ok.blend.occupancy_pct is not None
 
-    def boom(inputs):  # noqa: ARG001
+    def boom(inputs):
         raise RuntimeError("blend boom")
 
     monkeypatch.setattr(market_api, "derive_ttm_blend", boom)
@@ -409,7 +413,7 @@ async def test_r11a_read_ttm_blend_answers_or_fails_in_its_own_try(monkeypatch) 
     assert await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t) == market_api.TtmBlendRead()  # type: ignore[arg-type]
 
     # Pre-fetched records skip the extraction read.
-    async def never(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+    async def never(session, *, deal_id, tenant_id, doc_types):
         raise AssertionError("records were passed in — no second read")
 
     monkeypatch.setattr(market_api, "_extraction_records", never)
@@ -421,7 +425,7 @@ async def test_r11a_extraction_read_failure_marks_the_blend_failed(monkeypatch) 
 
     from app.api import market as market_api
 
-    async def boom(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+    async def boom(session, *, deal_id, tenant_id, doc_types):
         raise RuntimeError("db down")
 
     monkeypatch.setattr(market_api, "_extraction_records", boom)
@@ -469,15 +473,15 @@ async def test_r12d_str_inputs_and_lanes_are_built_once_per_overview(monkeypatch
 
     calls = {"partition": 0, "build": 0, "records": 0}
 
-    async def records(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+    async def records(session, *, deal_id, tenant_id, doc_types):
         calls["records"] += 1
         return [{"id": "rec-1"}]
 
-    def partition(recs):  # noqa: ARG001
+    def partition(recs):
         calls["partition"] += 1
         return {"STR": [object()], "MARKET_STUDY": []}
 
-    def build(rows):  # noqa: ARG001
+    def build(rows):
         calls["build"] += 1
         return object()
 
@@ -494,10 +498,10 @@ async def test_r12d_str_inputs_and_lanes_are_built_once_per_overview(monkeypatch
 async def test_r12d_read_ttm_blend_with_inputs_neither_reads_nor_builds(monkeypatch) -> None:
     from app.api import market as market_api
 
-    def never(*args, **kwargs):  # noqa: ARG001
+    def never(*args, **kwargs):
         raise AssertionError("inputs were passed in — nothing to read, partition or build")
 
-    async def never_async(*args, **kwargs):  # noqa: ARG001
+    async def never_async(*args, **kwargs):
         raise AssertionError("inputs were passed in — no extraction read")
 
     monkeypatch.setattr(market_api, "_extraction_records", never_async)
@@ -516,7 +520,7 @@ async def test_r12d_one_str_inputs_failure_logs_exactly_once(monkeypatch, caplog
 
     from app.api import market as market_api
 
-    def boom(rows):  # noqa: ARG001
+    def boom(rows):
         raise ValueError("unparsable STR rows")
 
     _str_lane(monkeypatch, market_api)
@@ -541,7 +545,7 @@ def test_r13c_the_two_newest_rows_revpar_only_do_not_enter_or_displace_the_mean(
     from app.api.market import TRAILING_12_BASIS_LABEL
     from app.engines.str_forecast import trailing_12_occ_adr
 
-    rows = KIMPTON_MONTHS + [_revpar_only("2025-11", 170.0), _revpar_only("2025-12", 180.0)]
+    rows = [*KIMPTON_MONTHS, _revpar_only("2025-11", 170.0), _revpar_only("2025-12", 180.0)]
     assert trailing_12_month_count(rows) == 12 and trailing_12_rows_on_file(rows) == 14
     occ, adr, basis = resolve_trailing_12(None, rows)
     full_occ, full_adr, _ = resolve_trailing_12(None, KIMPTON_MONTHS)
