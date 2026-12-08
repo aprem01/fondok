@@ -834,7 +834,10 @@ describe('PartnershipTab — partnership terms are the deal\u2019s own or absent
     expect(rowFor('LP Investor Ownership')).toHaveTextContent('—');
     const tiers = screen.getByTestId('summary-waterfall-tiers');
     expect(within(tiers).queryByText(/Promote — to 10% LP IRR/)).toBeNull();
-    expect(within(tiers).getByText('— preferred return')).toBeInTheDocument();
+    // QA round 5 (review-2 B): an unknown rate names the tier without one —
+    // "Preferred return", never the dash-rate literal "— preferred return".
+    expect(within(tiers).getByText('Preferred return')).toBeInTheDocument();
+    expect(tiers.textContent).not.toContain('— preferred return');
   });
 
   it('carried terms render as the deal\u2019s own values — no Platform default badge anywhere', async () => {

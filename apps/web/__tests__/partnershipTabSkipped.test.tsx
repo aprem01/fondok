@@ -88,6 +88,18 @@ const WITH_TERMS_NO_TOTALS = {
   },
 } as unknown as EngineOutputsResponse;
 
+/** A run WITH terms whose partnership envelope published no GP / LP equity at
+ *  all (IRRs and the pref only): Initial Equity is unknown here — "—", never
+ *  the capital engine's line (review-2 nit C). */
+const WITH_TERMS_NO_EQUITY = {
+  deal_id: 'deal-b67bfdee',
+  engines: {
+    partnership: row('partnership', { gp_irr: 0.09, lp_irr: 0.06, lp_pref_pct: 0.08 }),
+    capital: CAPITAL,
+    returns: RETURNS,
+  },
+} as unknown as EngineOutputsResponse;
+
 const fx = vi.hoisted(() => ({ outputs: null as unknown }));
 vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>('@/lib/hooks/useEngineOutputs');
@@ -175,11 +187,17 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
   });
 
-  it('the waterfall sentence drops the unknown rate: "then the preferred return", never "then the — preferred return"', () => {
-    render(<PartnershipTab />);
-    const text = screen.getByTestId('summary-waterfall-tiers').textContent ?? '';
-    expect(text).not.toContain('then the — preferred return');
-    expect(text).toContain('capital back first, then the preferred return, then the promote splits');
+  it('no "— preferred return" anywhere: the sentence, the Summary tier table and the Waterfall sub-tab drop the unknown rate (review-2 important B)', () => {
+    const { container } = render(<PartnershipTab />);
+    const summaryCard = screen.getByTestId('summary-waterfall-tiers').textContent ?? '';
+    expect(summaryCard).toContain('capital back first, then the preferred return, then the promote splits');
+    // The structural tier row names the tier without a rate.
+    expect(within(screen.getByTestId('summary-waterfall-tiers')).getByText('Preferred return')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('— preferred return');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(container.textContent).not.toContain('— preferred return');
+    expect(screen.getAllByText('Preferred return').length).toBeGreaterThan(0);
   });
 
   it('Initial Equity Required falls back to capital.equity_amount — the CAPEX Sources & Uses equity line', () => {
@@ -229,5 +247,18 @@ describe('PartnershipTab — a run WITH terms that lacks its totals never borrow
     expect(within(reconRow(card, 'Total contributions')).getByText('$20,622,900')).toBeInTheDocument();
     expect(within(reconRow(card, 'Total distributions')).getByText('—')).toBeInTheDocument();
     expect(within(reconRow(card, 'Net profit')).getByText('—')).toBeInTheDocument();
+  });
+
+  it('a run WITH terms that published no GP / LP equity prints Initial Equity "—" — the capital line stands in only on a Skipped engine (review-2 nit C)', () => {
+    fx.outputs = WITH_TERMS_NO_EQUITY;
+    render(<PartnershipTab />);
+    expect(screen.queryByTestId('partnership-not-applicable')).not.toBeInTheDocument();
+    expect(within(summaryRow('Initial Equity Required')).getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText('$20,622,900')).not.toBeInTheDocument();
+    // The pref rate IS carried on this run, so the tier row names it.
+    expect(within(screen.getByTestId('summary-waterfall-tiers')).getByText('8% preferred return')).toBeInTheDocument();
+    openCashFlows();
+    expect(within(reconRow(reconCard('Invested equity'), 'Initial equity required')).getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText('$20,622,900')).not.toBeInTheDocument();
   });
 });

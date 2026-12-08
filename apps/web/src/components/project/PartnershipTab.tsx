@@ -608,9 +608,13 @@ export default function PartnershipTab() {
   const totalContributions = has(totalContributionsFlat)
     ? totalContributionsFlat
     : (hasAdditional ? totalEquity : undefined);
+  // QA round 5 (review C) — the capital-engine equity stands in ONLY when the
+  // partnership engine was Skipped (no terms); a run with terms that published
+  // no GP / LP equity prints "—", never another engine's figure.
+  const partnershipSkipped = outputs?.engines?.partnership?.status === 'not_applicable';
   const initialEquity = hasAdditional
     ? ((has(totalContributions) && has(additionalTotal)) ? totalContributions - additionalTotal : undefined)
-    : (totalEquity ?? capitalEquity);
+    : (totalEquity ?? (partnershipSkipped ? capitalEquity : undefined));
   const gpInitialEquity = (has(gpEquity) && has(gpAdditional)) ? gpEquity - gpAdditional : gpEquity;
   const lpInitialEquity = (has(lpEquity) && has(lpAdditional)) ? lpEquity - lpAdditional : lpEquity;
 
@@ -1713,7 +1717,8 @@ function PromoteWaterfall({
       desc: 'Contributed capital returned pro-rata before any return', dot: 'calculated',
     },
     {
-      name: STRUCTURAL_TIER_NAME.preferred, hurdle: `${pctv(prefRate, 0)} preferred return`, gp: '—', lp: '—',
+      // QA round 5 (review B) — no rate until terms exist: "Preferred return", never "— preferred return".
+      name: STRUCTURAL_TIER_NAME.preferred, hurdle: has(prefRate) ? `${pctv(prefRate, 0)} preferred return` : 'Preferred return', gp: '—', lp: '—',
       desc: 'LP preferred return on unreturned capital', dot: 'calculated',
     },
   ];
