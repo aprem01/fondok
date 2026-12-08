@@ -1387,8 +1387,11 @@ export function SupplyPipeline({
   // Review 7 (important C): the note leaves the footer only because the filter
   // line prints it — `showFilterLine` is true whenever a note exists, so the
   // note is on the card exactly once, table or no table.
-  const showHotels = hotels.length > 0 || (filter != null && filter.total > 0);
-  const showFilterLine = filter != null && (showHotels || !!filter.note?.trim());
+  // Review 8 (pre-existing E): the table (and its four-column header) renders
+  // only when something is LISTED; an export whose rows all failed the market
+  // filter is the no-match note alone, not a header over zero rows.
+  const showHotels = hotels.length > 0;
+  const showFilterLine = filter != null && (showHotels || filter.total > 0 || !!filter.note?.trim());
   const footerDetail = (showFilterLine ? stripPipelineFilterNote(supply?.detail, filter?.note) : supply?.detail?.trim() ?? '') || null;
   const footer =
     [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||

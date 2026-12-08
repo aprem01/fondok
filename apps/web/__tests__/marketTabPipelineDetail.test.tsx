@@ -547,6 +547,32 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(supplyGrowthTile({ ...shape, pipeline_filter: null, reason: 'no_document', detail: noDoc }).sub).toBe('awaiting CoStar submarket report (no_document)');
   });
 
+  it('an export whose rows all failed the market filter prints the no-match note alone — no four-column header over zero rows (review-8 pre-existing E)', () => {
+    const note = 'no pipeline rows for Austin in Miami Beach Supply 12.10.25.xlsx';
+    const { container } = render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          pipeline_hotels: [],
+          pipeline_filter: { terms: ['austin'], matched: 0, total: 7, doc_name: 'Miami Beach Supply 12.10.25.xlsx', note },
+          detail: `${PLANNED_DETAIL} ${note}`,
+        }}
+      />,
+    );
+    expect(screen.queryByTestId('pipeline-hotel-header')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pipeline-hotels')).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('pipeline-hotel')).toHaveLength(0);
+    expect(screen.getByTestId('pipeline-filter')).toHaveTextContent('No pipeline rows for Austin in Miami Beach Supply 12.10.25.xlsx');
+    expect((container.textContent ?? '').split('pipeline rows for Austin').length - 1).toBe(1);
+    expect(screen.getByTestId('pipeline-footer')).not.toHaveTextContent('Austin');
+    cleanup();
+    // A listed table still has its header.
+    render(<SupplyPipeline compKeyCount={344} supply={LIVE} />);
+    expect(screen.getByTestId('pipeline-hotel-header')).toBeInTheDocument();
+    expect(screen.getAllByTestId('pipeline-hotel')).toHaveLength(3);
+  });
+
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
     render(
       <SupplyPipeline
