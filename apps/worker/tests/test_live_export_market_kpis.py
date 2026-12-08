@@ -23,15 +23,32 @@ DEAL = str(uuid.uuid4())
 TENANT = str(uuid.uuid4())
 
 
-def _patch(monkeypatch, *, rows, blend) -> None:
-    async def blocks(session, *, deal_id, tenant_id, city=None):  # noqa: ARG001
-        return {"comp_set": None, "ttm_blend": blend, "demand_growth": None, "supply_growth": None}
+def _never_called(name: str):
+    def boom(*args, **kwargs):  # noqa: ARG001
+        raise AssertionError(f"{name} must not run for the deck's Submarket KPIs")
+
+    return boom
+
+
+async def _never_awaited(*args, **kwargs):  # noqa: ARG001
+    raise AssertionError("_market_blocks must not run for the deck's Submarket KPIs")
+
+
+def _patch(monkeypatch, *, rows, blend, blend_failed: bool = False) -> None:
+    """Review 11 (nit E): the deck reads ONLY the two STR helpers — the whole
+    Market tab (``_market_blocks``) and the market-study reader are off limits."""
+    async def ttm_blend(session, *, deal_id, tenant_id, records=None, caller="market_overview"):  # noqa: ARG001
+        return market_api.TtmBlendRead(blend=blend, read_failed=blend_failed)
 
     async def history(session, *, deal_id, tenant_id):  # noqa: ARG001
         return rows
 
-    monkeypatch.setattr(market_api, "_market_blocks", blocks)
+    monkeypatch.setattr(market_api, "read_ttm_blend", ttm_blend)
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", history)
+    monkeypatch.setattr(market_api, "_market_blocks", _never_awaited)
+    monkeypatch.setattr(market_api, "read_supply_growth", _never_called("read_supply_growth"))
+    monkeypatch.setattr(market_api, "read_demand_growth", _never_called("read_demand_growth"))
+    monkeypatch.setattr(market_api, "derive_comp_set_from_inputs", _never_called("derive_comp_set_from_inputs"))
 
 
 async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpar_only_month(monkeypatch) -> None:
@@ -73,16 +90,36 @@ async def test_deck_kpis_omit_the_pair_when_the_basis_is_none(monkeypatch) -> No
     assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
 
 
-async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch) -> None:
-    async def blocks(session, *, deal_id, tenant_id, city=None):  # noqa: ARG001
-        return {"comp_set": None, "ttm_blend": None, "demand_growth": None, "supply_growth": None}
+async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> None:
+    import logging
 
     async def boom(session, *, deal_id, tenant_id):  # noqa: ARG001
         raise RuntimeError("STR table unreachable")
 
-    monkeypatch.setattr(market_api, "_market_blocks", blocks)
+    _patch(monkeypatch, rows=[], blend=None)
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", boom)
+    with caplog.at_level(logging.DEBUG):
+        assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+    # Review 11 (nit E): the failure is filed under the export caller, not "market_overview".
+    messages = [r.getMessage() for r in caplog.records if "trailing-12" in r.getMessage()]
+    assert messages and all(m.startswith(live_payload._MARKET_KPI_CALLER) for m in messages)
+    assert not any(m.startswith("market_overview") for m in messages)
+
+
+async def test_deck_kpis_omit_the_pair_when_the_blend_could_not_be_read(monkeypatch) -> None:
+    """Review 11 (important A, seen from the deck): a failed blend read is never the mean."""
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None, blend_failed=True)
     assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
+
+
+async def test_deck_kpis_run_only_the_two_str_reads_not_the_market_tab(monkeypatch) -> None:
+    """Review 11 (nit E): with the whole Market tab and the market-study reader
+    rigged to raise, the deck still gets its pair — it never calls them."""
+    blend = market_api.MarketTtmBlendBlock.of(_blend())
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=blend)
+    kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    assert kpis["Trailing-12 Occupancy"] == "82.9%" and kpis["Trailing-12 ADR"] == "$233"
+    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_label
 
 
 def _kpi_slide_text(path: Path) -> str:

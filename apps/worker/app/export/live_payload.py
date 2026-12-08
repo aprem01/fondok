@@ -968,29 +968,38 @@ async def _market_kpis(
     the Overview row can never print two "trailing twelve" figures for one
     hotel. The pair is omitted when the basis is None (no STR source, a short
     history, or a failed read), and the basis label travels with it.
+
+    Review 11 (nit E): only the two STR reads run here — ``read_ttm_blend``
+    (the stated TTM line) and ``read_trailing_12`` — never the whole Market
+    tab (no pipeline / demand / comp-set derivation, no market-study reader),
+    and their log lines carry this caller's label, not ``market_overview``.
     """
     kpis: dict[str, Any] = {
         "Submarket": city
         or refuse(ReasonCode.NO_SOURCE, "no city on the deal row", "deal.city")
     }
     try:
-        from ..api.market import TRAILING_12_BASIS_LABEL, _market_blocks, read_trailing_12
+        from ..api.market import read_trailing_12, read_ttm_blend
 
-        blocks = await _market_blocks(
-            session, deal_id=UUID(str(deal_id)), tenant_id=UUID(str(tenant_id)), city=city
-        )
+        blend = await read_ttm_blend(session, deal_id=deal_id, tenant_id=tenant_id, caller=_MARKET_KPI_CALLER)
         trailing = await read_trailing_12(
-            session, deal_id=deal_id, tenant_id=tenant_id, blend=blocks.get("ttm_blend")
+            session, deal_id=deal_id, tenant_id=tenant_id,
+            blend=blend.blend, blend_failed=blend.read_failed, caller=_MARKET_KPI_CALLER,
         )
         if trailing.basis is not None and not trailing.read_failed:
             if trailing.occupancy is not None:
                 kpis["Trailing-12 Occupancy"] = f"{trailing.occupancy * 100:.1f}%"
             if trailing.adr is not None:
                 kpis["Trailing-12 ADR"] = f"${trailing.adr:,.0f}"
-            kpis["Trailing-12 basis"] = TRAILING_12_BASIS_LABEL[trailing.basis]
+            if trailing.basis_label:
+                kpis["Trailing-12 basis"] = trailing.basis_label
     except Exception:  # noqa: BLE001 — KPI panel must never fail the export
-        logger.debug("live export: trailing-12 STR read failed", exc_info=True)
+        logger.debug("%s: trailing-12 STR read failed", _MARKET_KPI_CALLER, exc_info=True)
     return kpis
+
+
+#: Review 11 (nit E) — the label the STR reads log under when the IC deck calls them.
+_MARKET_KPI_CALLER = "live export (Submarket KPIs)"
 
 
 # ─────────────────── Wave 2/3 conditional sheets (FON-54 follow-up) ───────────────────
