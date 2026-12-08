@@ -1242,6 +1242,23 @@ export function SupplyPipeline({
           listedDocs.length ? ` in ${listedDocs.join(' and ')}` : ''
         }.${roomsBasisNote ? ` ${roomsBasisNote}` : ''}`
       : null;
+  // QA round 5 (review 3, important B) — the worker's detail ("Planned
+  // projects are listed without key counts (the report states 0 rooms for
+  // the stage) — …") reaches the screen even when a source document is named
+  // and no row carries a reason (the live shape: Under construction reported,
+  // Planned unsummable → bare "—"): it joins the footer whenever it is sent.
+  // The pipeline-filter note has its own line under the table, so that
+  // sentence is not repeated here.
+  const footerDetail = (() => {
+    const d = supply?.detail?.trim();
+    if (!d) return null;
+    const fnote = filter?.note?.trim();
+    const rest = fnote ? d.replace(fnote, '').replace(/\s{2,}/g, ' ').trim() : d;
+    return rest || null;
+  })();
+  const footer =
+    [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||
+    'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).';
   return (
     <SectionCard title="Supply Pipeline" note="CoStar Hospitality">
       <div style={{ marginTop: 10 }}>
@@ -1265,12 +1282,8 @@ export function SupplyPipeline({
           </div>
         ))}
       </div>
-      <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>
-        {sourceDoc
-          ? `${shareNote} Source: ${sourceDoc}.`
-          : supply?.detail
-            ? supply.detail
-            : 'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).'}
+      <div data-testid="pipeline-footer" style={{ fontSize: 11, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>
+        {footer}
       </div>
       {/* FON-61 (E-008) — the pipeline projects IN the deal's market. A
           multi-market export is filtered to the deal's market / submarket
