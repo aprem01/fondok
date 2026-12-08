@@ -539,6 +539,12 @@ async def _market_blocks(
     """
     out: dict[str, Any] = {
         "comp_set": None, "ttm_blend": None, "demand_growth": None, "supply_growth": None,
+        # Review 11 (important A): whether the TTM blend could not be READ — as
+        # opposed to the deal having no stated TTM line. ``read_trailing_12``
+        # reports a failure on it instead of falling back to the monthly mean
+        # under a false "no stated TTM line" basis while Index Analysis still
+        # prints the stated line.
+        "ttm_blend_failed": False,
     }
     try:
         records = await _extraction_records(
@@ -546,17 +552,21 @@ async def _market_blocks(
         )
     except Exception:  # overview must never fail on this read
         logger.exception("market_overview: extraction read failed")
+        out["ttm_blend_failed"] = True  # the blend could not be read either
         return out
     lanes = _partition_by_lane(records)
+    # Review 11 (important A): the comp set and the TTM blend each have their
+    # own try — a comp-set derivation failure no longer blanks the blend (and
+    # vice versa), so neither can silently change the other's answer.
     try:
         str_rows = lanes["STR"]
         if str_rows:
-            inputs = build_str_inputs(str_rows)
-            out["comp_set"] = MarketCompSetBlock.of(derive_comp_set_from_inputs(inputs))
-            blend = derive_ttm_blend(inputs)
-            out["ttm_blend"] = MarketTtmBlendBlock.of(blend) if blend else None
+            out["comp_set"] = MarketCompSetBlock.of(derive_comp_set_from_inputs(build_str_inputs(str_rows)))
     except Exception:
-        logger.exception("market_overview: comp-set / TTM blend read failed")
+        logger.exception("market_overview: comp-set read failed")
+    blend_read = await read_ttm_blend(session, deal_id=deal_id, tenant_id=tenant_id, records=records)
+    out["ttm_blend"] = blend_read.blend
+    out["ttm_blend_failed"] = blend_read.read_failed
     try:
         ms_rows = lanes["MARKET_STUDY"]
         # ``no_document`` only when NO extraction on the deal is in the lane
@@ -574,6 +584,51 @@ async def _market_blocks(
     except Exception:
         logger.exception("market_overview: MARKET_STUDY growth read failed")
     return out
+
+
+@dataclass(frozen=True)
+class TtmBlendRead:
+    """The STR lane's TTM blend (the stated TTM line Index Analysis reads), or a failure.
+
+    Review 11 (important A): ``blend`` None with ``read_failed`` False is an
+    ANSWER (no STR report, or a report with no TTM line); ``read_failed`` True
+    means the lane could not be read at all — the caller must not fall back
+    to the monthly mean on it.
+    """
+
+    blend: MarketTtmBlendBlock | None = None
+    read_failed: bool = False
+
+
+async def read_ttm_blend(
+    session: AsyncSession,
+    *,
+    deal_id: UUID | str,
+    tenant_id: UUID | str,
+    records: list[dict[str, Any]] | None = None,
+    caller: str = "market_overview",
+) -> TtmBlendRead:
+    """The deal's STR-lane TTM blend, best-effort, in its own try.
+
+    Reads only the STR lane (no comp-set, pipeline or demand derivation), so
+    the IC deck can use it without running the whole Market tab (review 11,
+    nit E). ``records`` lets the overview pass the extraction rows it already
+    fetched; ``caller`` prefixes the log line so an export-path failure is not
+    filed under ``market_overview``.
+    """
+    try:
+        if records is None:
+            records = await _extraction_records(
+                session, deal_id=UUID(str(deal_id)), tenant_id=UUID(str(tenant_id)), doc_types=_MARKET_DOC_TYPES
+            )
+        str_rows = _partition_by_lane(records)["STR"]
+        if not str_rows:
+            return TtmBlendRead()
+        blend = derive_ttm_blend(build_str_inputs(str_rows))
+        return TtmBlendRead(blend=MarketTtmBlendBlock.of(blend) if blend else None)
+    except Exception:  # noqa: BLE001 — never a 500 / never a failed export
+        logger.exception("%s: TTM blend read failed", caller)
+        return TtmBlendRead(read_failed=True)
 
 
 Trailing12Basis = Literal["str_ttm", "monthly_average"]
@@ -757,6 +812,9 @@ class MarketOverview(BaseModel):
     # claims "no STR report on the deal" only on an ANSWER (basis None, read
     # not failed); a failed read keeps the plain dash. Additive, default False.
     trailing_12_read_failed: bool = False
+    # Review 11 (important A) — the STR lane's TTM blend could not be read (an
+    # error, not "no TTM line"); ``trailing_12_read_failed`` is then True too.
+    ttm_blend_failed: bool = False
     occupancy_index: float | None = None
     adr_index: float | None = None
     revpar_index: float | None = None
@@ -970,13 +1028,23 @@ async def read_trailing_12(
     deal_id: UUID | str,
     tenant_id: UUID | str,
     blend: TtmBlend | MarketTtmBlendBlock | None,
+    blend_failed: bool = False,
+    caller: str = "market_overview",
 ) -> Trailing12Read:
     """Load the deal's STR history and resolve its trailing-twelve, best-effort.
 
     Any exception in the load or the resolve is logged and reported as
     ``read_failed=True`` with every figure None; the overview endpoint never
     500s on the STR read.
+
+    Review 11 (important A): ``blend_failed`` (from ``read_ttm_blend``) means
+    the stated TTM line could not be READ — not that there is none — so the
+    read is reported as failed rather than resolved to the monthly mean under
+    a "no stated TTM line" basis that Index Analysis would contradict.
     """
+    if blend_failed:
+        logger.warning("%s: trailing-12 not resolved — the TTM blend could not be read", caller)
+        return Trailing12Read(read_failed=True)
     try:
         from ..services import str_forecast_loader
 
@@ -987,7 +1055,7 @@ async def read_trailing_12(
         rows_on_file = trailing_12_rows_on_file(history)
         occ, adr, basis = resolve_trailing_12(blend, history)
     except Exception:  # noqa: BLE001 — overview must never fail on the STR read
-        logger.exception("market_overview: trailing-12 STR read failed")
+        logger.exception("%s: trailing-12 STR read failed", caller)
         return Trailing12Read(read_failed=True)
     return Trailing12Read(occupancy=occ, adr=adr, basis=basis, months=months, rows_on_file=rows_on_file)
 
@@ -1046,7 +1114,8 @@ async def market_overview(
     # Review 8 (important A): a failed read is reported as such
     # (``trailing_12_read_failed``), never as an answer.
     trailing = await read_trailing_12(
-        session, deal_id=deal_id, tenant_id=tenant_id, blend=blocks["ttm_blend"]
+        session, deal_id=deal_id, tenant_id=tenant_id, blend=blocks["ttm_blend"],
+        blend_failed=blocks["ttm_blend_failed"],
     )
     # FON-59 — Property Name resolution: analyst override > extracted (OM
     # first) > null. The deal row's ``name`` (the confidential project name)
@@ -1086,6 +1155,7 @@ async def market_overview(
         trailing_12_months=trailing.months,
         trailing_12_rows_on_file=trailing.rows_on_file,
         trailing_12_read_failed=trailing.read_failed,
+        ttm_blend_failed=blocks["ttm_blend_failed"],
         comp_set=blocks["comp_set"],
         ttm_blend=blocks["ttm_blend"],
         demand_growth=blocks["demand_growth"],

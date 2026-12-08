@@ -309,3 +309,127 @@ def test_c_overview_model_carries_rows_on_file_additively() -> None:
     m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
     assert m.trailing_12_rows_on_file is None
     assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_rows_on_file=12).trailing_12_rows_on_file == 12
+
+
+# ── Review 11 (important A): a blend that could not be read is a failed read ──
+
+
+def _str_lane(monkeypatch, market_api, *, inputs=object(), comp_set=None, blend="default") -> None:
+    """One STR record in the lane; the derivations are stubbed per test."""
+    async def records(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+        return [{"id": "rec-1"}]
+
+    monkeypatch.setattr(market_api, "_extraction_records", records)
+    monkeypatch.setattr(market_api, "_partition_by_lane", lambda recs: {"STR": [object()], "MARKET_STUDY": []})
+    monkeypatch.setattr(market_api, "build_str_inputs", lambda rows: inputs)
+    monkeypatch.setattr(
+        market_api, "derive_comp_set_from_inputs",
+        comp_set if callable(comp_set) else (lambda inp: (_ for _ in ()).throw(RuntimeError("comp set boom"))),
+    )
+    monkeypatch.setattr(market_api, "derive_ttm_blend", (lambda inp: _blend()) if blend == "default" else blend)
+
+
+async def test_r11a_read_trailing_12_reports_a_failed_blend_read_as_failed_not_as_the_mean(monkeypatch) -> None:
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return KIMPTON_MONTHS
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
+    read = await market_api.read_trailing_12(None, deal_id="d", tenant_id="t", blend=None, blend_failed=True)  # type: ignore[arg-type]
+    assert read == market_api.Trailing12Read(read_failed=True)
+    assert read.basis is None and read.occupancy is None and read.adr is None and read.months is None
+
+
+async def test_r11a_comp_set_derivation_raising_leaves_the_blend_intact_and_the_overview_on_the_stated_line(monkeypatch) -> None:
+    """The reported shape: comp set raises → comp_set None, but the blend is read
+    in its own try, so the trailing-12 is the stated line (as Index Analysis prints)."""
+    from uuid import uuid4
+
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    _str_lane(monkeypatch, market_api)  # comp set raises, blend derives
+    out = await market_api._market_blocks(None, deal_id=uuid4(), tenant_id=uuid4())  # type: ignore[arg-type]
+    assert out["comp_set"] is None
+    assert out["ttm_blend"] is not None and out["ttm_blend_failed"] is False
+
+    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return KIMPTON_MONTHS
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
+    read = await market_api.read_trailing_12(None, deal_id="d", tenant_id="t", blend=out["ttm_blend"], blend_failed=out["ttm_blend_failed"])  # type: ignore[arg-type]
+    assert read.read_failed is False and read.basis == "str_ttm"
+    assert read.occupancy is not None and round(read.occupancy, 3) == 0.829
+
+
+async def test_r11a_str_inputs_raising_marks_the_blend_failed_and_the_trailing_12_failed(monkeypatch) -> None:
+    from uuid import uuid4
+
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    def boom(rows):  # noqa: ARG001
+        raise ValueError("unparsable STR rows")
+
+    _str_lane(monkeypatch, market_api)
+    monkeypatch.setattr(market_api, "build_str_inputs", boom)
+    out = await market_api._market_blocks(None, deal_id=uuid4(), tenant_id=uuid4())  # type: ignore[arg-type]
+    assert out["comp_set"] is None and out["ttm_blend"] is None
+    assert out["ttm_blend_failed"] is True
+
+    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return KIMPTON_MONTHS
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
+    read = await market_api.read_trailing_12(None, deal_id="d", tenant_id="t", blend=out["ttm_blend"], blend_failed=out["ttm_blend_failed"])  # type: ignore[arg-type]
+    assert read.read_failed is True and read.basis is None and read.occupancy is None  # never the mean
+
+
+async def test_r11a_read_ttm_blend_answers_or_fails_in_its_own_try(monkeypatch) -> None:
+    from uuid import uuid4
+
+    from app.api import market as market_api
+
+    d, t = str(uuid4()), str(uuid4())  # the helper coerces str ids to UUID — real ones, as the export passes
+    _str_lane(monkeypatch, market_api, comp_set=lambda inp: None)
+    ok = await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t)  # type: ignore[arg-type]
+    assert ok.read_failed is False and ok.blend is not None and ok.blend.occupancy_pct is not None
+
+    def boom(inputs):  # noqa: ARG001
+        raise RuntimeError("blend boom")
+
+    monkeypatch.setattr(market_api, "derive_ttm_blend", boom)
+    failed = await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t)  # type: ignore[arg-type]
+    assert failed == market_api.TtmBlendRead(read_failed=True)
+
+    # No STR record in the lane is an answer, not a failure.
+    monkeypatch.setattr(market_api, "_partition_by_lane", lambda recs: {"STR": [], "MARKET_STUDY": []})
+    assert await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t) == market_api.TtmBlendRead()  # type: ignore[arg-type]
+
+    # Pre-fetched records skip the extraction read.
+    async def never(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+        raise AssertionError("records were passed in — no second read")
+
+    monkeypatch.setattr(market_api, "_extraction_records", never)
+    assert (await market_api.read_ttm_blend(None, deal_id=d, tenant_id=t, records=[])).read_failed is False  # type: ignore[arg-type]
+
+
+async def test_r11a_extraction_read_failure_marks_the_blend_failed(monkeypatch) -> None:
+    from uuid import uuid4
+
+    from app.api import market as market_api
+
+    async def boom(session, *, deal_id, tenant_id, doc_types):  # noqa: ARG001
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(market_api, "_extraction_records", boom)
+    out = await market_api._market_blocks(None, deal_id=uuid4(), tenant_id=uuid4())  # type: ignore[arg-type]
+    assert out["ttm_blend"] is None and out["ttm_blend_failed"] is True
+
+
+def test_r11a_overview_model_carries_the_blend_failed_flag_additively() -> None:
+    m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
+    assert m.ttm_blend_failed is False
+    assert "ttm_blend_failed" in m.model_dump()
