@@ -759,7 +759,12 @@ that detail in its footer whenever the worker sends one. A non-zero stated total
 still wins over the list (Under construction 1,326 stated beside four listed projects totalling 673
 keys stays 1,326 `reported`), and a stated 0 with no listed project in that status is the report's
 0. The same blank rule governs the submarket's existing inventory, which is never 0: a stated
-inventory of 0 is treated as not stated — the row shows a dash (reason `no_source`), no share is
+inventory of 0 yields to any other qualifying inventory figure in the report — the market study's
+own existing-rooms figure, then the property-overview header figure, then the latest actual year of
+the supply series — and the first non-zero figure wins, with its own period label and a share
+computed against it (a header 0 beside a supply series ending at 23,100 rooms reads 23,100 "2025"),
+just as a non-zero stated stage total wins over the list. Only when every qualifying figure is 0 is
+the inventory treated as not stated — the row shows a dash (reason `no_source`), no share is
 computed against it, the detail reads “Submarket inventory: stated as 0 in "\<document>" — treated
 as not stated” (leading with the row's key, so the Market tab routes the sentence to the inventory
 row by its key — never by the words of the document's name — and quoting the document's name, inside
