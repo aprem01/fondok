@@ -146,6 +146,15 @@ const money = (v: number | undefined): string => (has(v) ? fmtCurrency(v) : '—
 const moneyC = (v: number | undefined): string =>
   has(v) ? fmtCurrency(v, { compact: true }) : '—';
 const pctv = (v: number | undefined, d = 1): string => (has(v) ? fmtPct(v, d) : '—');
+
+/**
+ * QA round 5 (Sam, 2026-12-07, deal b67bfdee) — the Additional Contributions
+ * note on a deal whose Partnership engine was Skipped (no terms). The legacy
+ * sentence told the analyst to "re-run the Partnership engine"; there is
+ * nothing to re-run until terms exist, so the note says what unlocks the row.
+ */
+export const ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS =
+  'Deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them) are reported once partnership terms are entered and the engine runs.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
 
 function round6(n: number): number {
@@ -557,6 +566,19 @@ export default function PartnershipTab() {
   const dealIrr = getEngineField<number>(outputs, 'returns', 'levered_irr');
   const dealMoicEngine = getEngineField<number>(outputs, 'returns', 'equity_multiple');
   const holdYears = getEngineField<number>(outputs, 'returns', 'hold_years');
+  // QA round 5 (Sam, 2026-12-07) — the deal-level profit before any split is
+  // the Returns engine's own figure: Σ cash_flows[1:] − (−cash_flows[0]), the
+  // SAME selector ReturnsTab's hero uses. It stands in when the Partnership
+  // engine published no totals (Skipped — no terms); LP / GP stay unknown.
+  const returnsFlows = getEngineField<number[]>(outputs, 'returns', 'cash_flows');
+  const returnsProfit: number | undefined =
+    Array.isArray(returnsFlows) && returnsFlows.length >= 2 && returnsFlows.every(has)
+      ? returnsFlows.slice(1).reduce((a, b) => a + b, 0) - -returnsFlows[0]
+      : undefined;
+  // The equity drawn at close — the CAPEX Sources & Uses equity line the
+  // Initial Equity Required row says it is. Read from the capital engine when
+  // the Partnership engine reported no contributed equity.
+  const capitalEquity = getEngineField<number>(outputs, 'capital', 'equity_amount');
 
   // Derived totals — every value is grounded in an engine field or undefined.
   const totalEquity = (has(gpEquity) && has(lpEquity))
@@ -568,7 +590,7 @@ export default function PartnershipTab() {
   const dealMoic = has(dealMoicEngine)
     ? dealMoicEngine
     : (has(totalDist) && has(totalEquity) && totalEquity > 0 ? totalDist / totalEquity : undefined);
-  const dealProfit = (has(totalDist) && has(totalEquity)) ? totalDist - totalEquity : undefined;
+  const dealProfit = (has(totalDist) && has(totalEquity)) ? totalDist - totalEquity : returnsProfit;
   const gpProfit = (has(gpDist) && has(gpEquity)) ? gpDist - gpEquity : undefined;
   const lpProfit = (has(lpDist) && has(lpEquity)) ? lpDist - lpEquity : undefined;
 
@@ -584,7 +606,7 @@ export default function PartnershipTab() {
     : (hasAdditional ? totalEquity : undefined);
   const initialEquity = hasAdditional
     ? ((has(totalContributions) && has(additionalTotal)) ? totalContributions - additionalTotal : undefined)
-    : totalEquity;
+    : (totalEquity ?? capitalEquity);
   const gpInitialEquity = (has(gpEquity) && has(gpAdditional)) ? gpEquity - gpAdditional : gpEquity;
   const lpInitialEquity = (has(lpEquity) && has(lpAdditional)) ? lpEquity - lpAdditional : lpEquity;
 
@@ -828,7 +850,10 @@ export default function PartnershipTab() {
                     note={
                       hasAdditional
                         ? 'Deficit periods funded as dated pro-rata GP/LP capital calls — the preferred return accrues on them'
-                        : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
+                        : notApplicable
+                          // QA round 5 — Skipped (no terms): nothing to re-run until terms exist.
+                          ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
+                          : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
                     }
                   />
                   <KeyRow
@@ -964,7 +989,8 @@ export default function PartnershipTab() {
               >
                 <div style={{ fontSize: 11.5, color: palette.textSecondary, lineHeight: 1.5, marginBottom: 6 }}>
                   Each distribution is allocated tier by tier between the LP investors and the GP / sponsor:
-                  capital back first, then the {pctv(prefRate, 0)} preferred return, then the promote splits
+                  {/* QA round 5 — no rate until terms exist: "the preferred return", never "the — preferred return". */}
+                  capital back first, then the {has(prefRate) ? `${pctv(prefRate, 0)} ` : ''}preferred return, then the promote splits
                   below as LP IRR clears each hurdle.
                 </div>
                 <PromoteWaterfall
