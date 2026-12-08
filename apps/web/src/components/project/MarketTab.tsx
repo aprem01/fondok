@@ -1436,57 +1436,59 @@ export function SupplyPipeline({
               {listedCaption}
             </div>
           )}
+          {/* Review 9 (important A): ONE grid holds the header cells and every
+              row's cells (`display: contents` wrappers keep the header / row
+              test ids and keys). Separate grids per row let the `auto` tracks
+              size to each row's own text, so Keys / Status / Opens zig-zagged
+              row to row and against the header. */}
           <div
-            data-testid="pipeline-hotel-header"
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              letterSpacing: '.05em',
-              color: palette.textFaint,
-              textTransform: 'uppercase',
-              paddingBottom: 6,
-              borderBottom: `1px solid ${palette.border}`,
-              display: 'grid',
-              gridTemplateColumns: PIPELINE_TABLE_COLUMNS,
-              gap: 8,
-            }}
+            data-testid="pipeline-hotel-table"
+            style={{ display: 'grid', gridTemplateColumns: PIPELINE_TABLE_COLUMNS, columnGap: 8, rowGap: 0, alignItems: 'center' }}
           >
-            <span style={{ minWidth: 0 }}>Pipeline hotel</span>
-            <span style={{ minWidth: 0, textAlign: 'right' }}>Keys</span>
-            <span style={{ minWidth: 0 }}>Status</span>
-            <span style={{ minWidth: 0 }}>Opens</span>
-          </div>
-          {hotels.map((h, i) => (
-            <div
-              key={`${h.doc_id ?? ''}-${h.name ?? i}-${i}`}
-              data-testid="pipeline-hotel"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: PIPELINE_TABLE_COLUMNS,
-                gap: 8,
-                fontSize: 12,
-                padding: '5px 0',
-                borderBottom: `1px solid ${palette.hairlineRow}`,
-                alignItems: 'center',
-              }}
-            >
-              <span style={{ minWidth: 0, color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div data-testid="pipeline-hotel-header" style={{ display: 'contents' }}>
+              {(['Pipeline hotel', 'Keys', 'Status', 'Opens'] as const).map((h, i) => (
+                <span
+                  key={h}
+                  style={{
+                    minWidth: 0,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: '.05em',
+                    color: palette.textFaint,
+                    textTransform: 'uppercase',
+                    paddingBottom: 6,
+                    borderBottom: `1px solid ${palette.border}`,
+                    textAlign: i === 1 ? 'right' : undefined,
+                    alignSelf: 'end',
+                  }}
+                >
+                  {h}
+                </span>
+              ))}
+            </div>
+          {hotels.map((h, i) => {
+            const cell = { minWidth: 0, padding: '5px 0', borderBottom: `1px solid ${palette.hairlineRow}`, fontSize: 12, alignSelf: 'stretch' as const, display: 'flex' as const, alignItems: 'center' as const };
+            return (
+            <div key={`${h.doc_id ?? ''}-${h.name ?? i}-${i}`} data-testid="pipeline-hotel" style={{ display: 'contents' }}>
+              <span style={{ ...cell, color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
                 {h.name ?? '—'}
                 {h.submarket && (
                   <span style={{ color: palette.textFaint, marginLeft: 6, fontSize: 10.5 }}>{h.submarket}</span>
                 )}
               </span>
-              <span style={{ minWidth: 0, textAlign: 'right', color: '#3a3f47', fontVariantNumeric: 'tabular-nums' }}>{h.keys ?? '—'}</span>
+              <span style={{ ...cell, justifyContent: 'flex-end', textAlign: 'right', color: '#3a3f47', fontVariantNumeric: 'tabular-nums' }}>{h.keys ?? '—'}</span>
               <span
-                style={{ minWidth: 0, color: '#3a3f47', overflowWrap: 'anywhere' }}
+                style={{ ...cell, color: '#3a3f47', overflowWrap: 'anywhere' }}
                 data-testid="pipeline-hotel-status"
                 title={pipelineStatusTooltip(h.bucket, h.status)}
               >
                 {pipelineBucketLabel(h.bucket, h.status)}
               </span>
-              <span style={{ minWidth: 0, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
+              <span style={{ ...cell, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>
-          ))}
+            );
+          })}
+          </div>
         </div>
       )}
       {/* Review 7 (important C): the filter line is a sibling of the table, not

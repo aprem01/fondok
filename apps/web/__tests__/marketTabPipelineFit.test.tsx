@@ -8,10 +8,12 @@
  * its 18px padding — so the Opens column was clipped off the right edge.
  *
  * Locked here: the header has four columns (Pipeline hotel · Keys · Status ·
- * Opens), the template carries no fixed pixel minimum (the fr columns can
- * shrink to 0 and the content-sized ones take only their text), every cell
- * may shrink (`minWidth: 0`), and the header and the rows share one template
- * so the columns stay aligned at every width.
+ * Opens), the template carries no fixed pixel minimum but the name column's
+ * 80px floor (the fr columns can shrink to 0 and the content-sized ones take
+ * only their text), every cell may shrink (`minWidth: 0`), and — review 9
+ * (important A) — the header cells and every row's cells are cells of ONE
+ * grid container, so the `auto` tracks resolve once for the whole table and
+ * the column boundaries cannot zig-zag row to row.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
@@ -53,22 +55,34 @@ const SUPPLY: MarketSupplyGrowthBlock = {
 };
 
 describe('SupplyPipeline — the hotel table fits its card at every width', () => {
-  it('shares one four-column template with no fixed pixel minimum between the header and the rows', () => {
+  it('header cells and every row\'s cells are cells of ONE grid container (review-9 important A), with no fixed pixel minimum but the name floor', () => {
     render(<SupplyPipeline compKeyCount={344} supply={SUPPLY} />);
     const list = screen.getByTestId('pipeline-hotels');
-    const header = within(list).getByTestId('pipeline-hotel-header');
+    const table = within(list).getByTestId('pipeline-hotel-table');
+    expect(table.style.display).toBe('grid');
+    expect(table.style.gridTemplateColumns).toBe(PIPELINE_TABLE_COLUMNS);
+
+    const header = within(table).getByTestId('pipeline-hotel-header');
     const headerCells = Array.from(header.children) as HTMLElement[];
     expect(headerCells.map((c) => c.textContent)).toEqual(['Pipeline hotel', 'Keys', 'Status', 'Opens']);
 
-    const rows = within(list).getAllByTestId('pipeline-hotel');
+    const rows = within(table).getAllByTestId('pipeline-hotel');
     expect(rows).toHaveLength(3);
+    // The header and each row are `display: contents` wrappers — not grids of
+    // their own — so their cells are laid out by the ONE grid above them.
     for (const el of [header, ...rows]) {
-      expect(el.style.display).toBe('grid');
-      expect(el.style.gridTemplateColumns).toBe(PIPELINE_TABLE_COLUMNS);
-      // Every cell may shrink; the template reserves no pixels the card may not have.
+      expect(el.parentElement).toBe(table);
+      expect(el.style.display).toBe('contents');
+      expect(el.style.gridTemplateColumns).toBe('');
       expect(el.children).toHaveLength(4);
       for (const cell of Array.from(el.children) as HTMLElement[]) expect(cell.style.minWidth).toMatch(/^0(px)?$/);
     }
+    // No other grid container inside the table: one template, resolved once.
+    const nestedGrids = Array.from(table.querySelectorAll<HTMLElement>('*')).filter((el) => el.style.display === 'grid');
+    expect(nestedGrids).toHaveLength(0);
+    // 4 header cells + 4 × 3 row cells all sit under the one grid.
+    expect(table.querySelectorAll('[data-testid="pipeline-hotel-header"] > *, [data-testid="pipeline-hotel"] > *')).toHaveLength(16);
+
     // The only pixels the template reserves are the name column's 80px floor
     // (review nit 7: with no floor the name collapsed to 0px at ~364px beside
     // wide Keys / Opens text); 80 + gaps fits the narrowest card.
@@ -96,9 +110,9 @@ describe('SupplyPipeline — the hotel table fits its card at every width', () =
     const opens = within(row).getByText(long);
     expect(opens.style.whiteSpace).not.toBe('nowrap');
     expect(opens.style.overflowWrap).toBe('anywhere');
-    // The name cell keeps its ellipsis and its floor-bearing track.
+    // The name cell keeps its ellipsis and its floor-bearing track (on the one grid, review 9).
     const name = row.children[0] as HTMLElement;
     expect(name.style.textOverflow).toBe('ellipsis');
-    expect(row.style.gridTemplateColumns.split(/\s+/)[0]).toBe('minmax(80px,2fr)');
+    expect(screen.getByTestId('pipeline-hotel-table').style.gridTemplateColumns.split(/\s+/)[0]).toBe('minmax(80px,2fr)');
   });
 });
