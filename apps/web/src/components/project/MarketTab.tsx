@@ -1480,16 +1480,21 @@ export function SupplyPipeline({
               ))}
             </div>
           {hotels.map((h, i) => {
-            // The 8px column spacing is paddingRight on all but the last cell (review 10, nit D).
+            // Every cell is a flex box centred on the row's cross axis (so a wrapped
+            // Status never leaves its neighbours sitting at the top), with the 8px
+            // column spacing as paddingRight on all but the last (review 10, D + E).
             const cell = { minWidth: 0, padding: '5px 8px 5px 0', borderBottom: `1px solid ${palette.hairlineRow}`, fontSize: 12, alignSelf: 'stretch' as const, display: 'flex' as const, alignItems: 'center' as const };
             const lastCell = { ...cell, padding: '5px 0' };
             return (
             <div key={`${h.doc_id ?? ''}-${h.name ?? i}-${i}`} data-testid="pipeline-hotel" style={{ display: 'contents' }}>
-              <span style={{ ...cell, color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
-                {h.name ?? '—'}
-                {h.submarket && (
-                  <span style={{ color: palette.textFaint, marginLeft: 6, fontSize: 10.5 }}>{h.submarket}</span>
-                )}
+              <span style={{ ...cell, color: palette.ink }}>
+                {/* Review 10 (nit E): the ellipsis lives on an inner span so the cell itself stays flex-centred. */}
+                <span data-testid="pipeline-hotel-name" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {h.name ?? '—'}
+                  {h.submarket && (
+                    <span style={{ color: palette.textFaint, marginLeft: 6, fontSize: 10.5 }}>{h.submarket}</span>
+                  )}
+                </span>
               </span>
               <span style={{ ...cell, justifyContent: 'flex-end', textAlign: 'right', color: '#3a3f47', fontVariantNumeric: 'tabular-nums' }}>{h.keys ?? '—'}</span>
               <span

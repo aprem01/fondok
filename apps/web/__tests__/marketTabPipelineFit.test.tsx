@@ -86,6 +86,20 @@ describe('SupplyPipeline — the hotel table fits its card at every width', () =
       for (const c of cells.slice(0, 3)) expect(c.style.paddingRight).toBe('8px');
       expect(['', '0px']).toContain(cells[3].style.paddingRight);
     }
+    // Review 10 (nit E): every row cell is a flex box centred on the cross axis — the
+    // name cell too; its ellipsis lives on an inner span, so a wrapped Status never
+    // leaves the name sitting at the top.
+    for (const row of rows) {
+      for (const c of Array.from(row.children) as HTMLElement[]) {
+        expect(c.style.display).toBe('flex');
+        expect(c.style.alignItems).toBe('center');
+      }
+      const name = within(row).getByTestId('pipeline-hotel-name');
+      expect(name.parentElement).toBe(row.children[0]);
+      expect(name.style.overflow).toBe('hidden');
+      expect(name.style.textOverflow).toBe('ellipsis');
+      expect(name.style.whiteSpace).toBe('nowrap');
+    }
     // No other grid container inside the table: one template, resolved once.
     const nestedGrids = Array.from(table.querySelectorAll<HTMLElement>('*')).filter((el) => el.style.display === 'grid');
     expect(nestedGrids).toHaveLength(0);
@@ -119,8 +133,8 @@ describe('SupplyPipeline — the hotel table fits its card at every width', () =
     const opens = within(row).getByText(long);
     expect(opens.style.whiteSpace).not.toBe('nowrap');
     expect(opens.style.overflowWrap).toBe('anywhere');
-    // The name cell keeps its ellipsis and its floor-bearing track (on the one grid, review 9).
-    const name = row.children[0] as HTMLElement;
+    // The name keeps its ellipsis (on the inner span, review 10) and its floor-bearing track (on the one grid, review 9).
+    const name = within(row).getByTestId('pipeline-hotel-name');
     expect(name.style.textOverflow).toBe('ellipsis');
     expect(screen.getByTestId('pipeline-hotel-table').style.gridTemplateColumns.split(/\s+/)[0]).toBe('minmax(80px,2fr)');
   });
