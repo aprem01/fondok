@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -468,6 +468,46 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(screen.queryByTestId('pipeline-hotels')).not.toBeInTheDocument();
     expect(screen.queryByTestId('pipeline-filter')).not.toBeInTheDocument();
     expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(PLANNED_DETAIL);
+  });
+
+  it('the Supply Growth tile tooltip carries only the inventory / under-construction sentences — not the filter note, not the Planned story (review-8 nit C)', () => {
+    const uc = 'under-construction rooms not in the uploaded reports.';
+    const note =
+      'no pipeline rows for St. Louis in St. Louis Pipeline Export.xlsx. The 2 projects listed are from Under Construction Export.xlsx, not from St. Louis Pipeline Export.xlsx.';
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      planned_rooms: null,
+      planned_rooms_basis: null,
+      pipeline_filter: { terms: ['St. Louis'], matched: 0, total: 7, doc_name: 'St. Louis Pipeline Export.xlsx', note },
+      reason: 'no_source',
+      detail: `${PLANNED_DETAIL} ${uc} ${note}`,
+      under_construction_reason: 'no_source',
+      planned_reason: 'listed_without_counts',
+    };
+    vi.useFakeTimers();
+    const tile = supplyGrowthTile(shape);
+    const { container } = render(<span>{tile.value}</span>);
+    const trigger = container.querySelector('[data-refused="no_source"]') as HTMLElement;
+    expect(trigger).toBeTruthy();
+    hover(trigger);
+    const tip = screen.getByRole('tooltip').textContent ?? '';
+    expect(tip).toContain(uc);
+    expect(tip).not.toContain('Planned projects');
+    expect(tip).not.toContain('St. Louis');
+    expect(tip).not.toContain('Export.xlsx');
+    // The matcher itself: both tile rows, the worker's order, nothing else; no_document passes whole.
+    expect(pickSupplyDetail(`${PLANNED_DETAIL} existing submarket inventory not in the uploaded reports. ${uc} ${note}`, note, ['existing', 'under_construction'], 'no_source')).toBe(
+      `existing submarket inventory not in the uploaded reports. ${uc}`,
+    );
+    expect(pickSupplyDetail(`${PLANNED_DETAIL} ${note}`, note, ['existing', 'under_construction'], 'no_source')).toBeUndefined();
+    const noDoc = 'No market study / CoStar submarket report is on the deal.';
+    expect(pickSupplyDetail(noDoc, null, ['existing', 'under_construction'], 'no_document')).toBe(noDoc);
+    // A no_document tile keeps the whole sentence too.
+    expect(supplyGrowthTile({ ...shape, pipeline_filter: null, reason: 'no_document', detail: noDoc }).sub).toBe('awaiting CoStar submarket report (no_document)');
   });
 
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {

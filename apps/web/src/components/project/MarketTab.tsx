@@ -398,7 +398,15 @@ export function demandGrowthTile(block: MarketGrowthBlock | null | undefined): G
  */
 export function supplyGrowthTile(block: MarketSupplyGrowthBlock | null | undefined): GrowthTile {
   if (!block) return refusedTile(null, null);
-  if (block.under_construction_pct == null) return refusedTile(block.reason, block.detail);
+  // Review 8 (nit C): the tile is the under-construction share of existing
+  // inventory, so its tooltip carries only the sentences about those two —
+  // never the filter note or another stage's story.
+  if (block.under_construction_pct == null) {
+    return refusedTile(
+      block.reason,
+      pickSupplyDetail(block.detail, block.pipeline_filter?.note, ['existing', 'under_construction'], asReasonCode(block.reason)),
+    );
+  }
   const uc = block.under_construction_rooms?.toLocaleString('en-US') ?? null;
   // Review 6 (important A): a share of inventory is never signed — "final planning 2.5%".
   const fp =
@@ -512,6 +520,44 @@ export function splitDetailSentences(detail: string | null | undefined): string[
   const rest = text.slice(start).trim();
   if (rest) out.push(rest);
   return out;
+}
+
+/** The Supply Pipeline rows a worker detail sentence can be about. */
+export type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' | 'planned' | 'supply_change';
+
+// Review 6 (nit B + pre-existing D): the worker's detail is one or more
+// sentences, each about a named row ("Under-construction projects are listed
+// without key counts …", "existing submarket inventory not in the uploaded
+// reports.", "Planned projects are listed …"). A tooltip carries only the
+// sentence(s) that name its row(s) — never the under-construction story on
+// the inventory or Planned dash; a row no sentence names gets the ontology
+// text alone. The pipeline-filter note names no row.
+const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
+  existing: /existing submarket inventory/i,
+  under_construction: /under.construction|^supply pipeline not in/i,
+  final_planning: /final.planning/i,
+  planned: /\bplanned\b/i,
+  supply_change: null,
+};
+
+/**
+ * The worker detail sentences about the given rows, in the worker's order;
+ * `undefined` when none names them. The pipeline-filter note is removed first
+ * (review-7 nit D). A `no_document` detail is about every row and passes
+ * through whole (review-7 nit F). Shared by the Supply Pipeline dashes and the
+ * Supply Growth tile (review-8 nit C).
+ */
+export function pickSupplyDetail(
+  detail: string | null | undefined,
+  note: string | null | undefined,
+  rows: readonly SupplyRowKey[],
+  code: ReasonCode | null,
+): string | undefined {
+  if (code === 'no_document') return detail?.trim() || undefined;
+  const sentences = splitDetailSentences(stripPipelineFilterNote(detail, note));
+  const regexes = rows.map((r) => ROW_SENTENCE[r]).filter((re): re is RegExp => re != null);
+  const picked = sentences.filter((s) => regexes.some((re) => re.test(s)));
+  return picked.length ? picked.join(' ') : undefined;
 }
 
 /** FON-126 — separator for lists of hotel names (a name can contain a comma). */
@@ -1224,40 +1270,13 @@ export function SupplyPipeline({
   const legacyRowReason = tileReason === 'listed_without_counts' ? null : tileReason;
   const rowReason = (own: string | null | undefined): ReasonCode | null =>
     own === undefined ? legacyRowReason : asReasonCode(own);
-  // Review 6 (nit B + pre-existing D): the worker's detail is one or more
-  // sentences, each about a named row ("Under-construction projects are
-  // listed without key counts …", "existing submarket inventory not in the
-  // uploaded reports.", "Planned projects are listed …"). A row's tooltip
-  // carries only the sentence(s) that name it — never the under-construction
-  // story on the inventory or Planned dash; a row no sentence names gets the
-  // ontology text alone. The pipeline-filter note names no row.
-  type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' | 'planned' | 'supply_change';
-  // Review 7 (important A + nit D): `splitDetailSentences` has no regex
-  // lookbehind (Safari < 16.4 cannot parse one) and never splits inside an
-  // abbreviation; the pipeline-filter note — document names, market terms —
-  // is removed BEFORE splitting so none of it is read onto a row.
-  const detailBody = stripPipelineFilterNote(supply?.detail, supply?.pipeline_filter?.note);
-  const detailSentences = splitDetailSentences(detailBody);
-  const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
-    existing: /existing submarket inventory/i,
-    under_construction: /under.construction|^supply pipeline not in/i,
-    final_planning: /final.planning/i,
-    planned: /\bplanned\b/i,
-    supply_change: null,
-  };
-  const detailFor = (key: SupplyRowKey): string | undefined => {
-    const re = ROW_SENTENCE[key];
-    const picked = re ? detailSentences.filter((s) => re.test(s)) : [];
-    return picked.length ? picked.join(' ') : undefined;
-  };
+  // Review 6 (nit B + pre-existing D), review 7 (A, D, F), review 8 (C): each
+  // dash carries the worker sentence(s) about ITS row — `pickSupplyDetail`,
+  // shared with the Supply Growth tile.
   const dash = (own: string | null | undefined, key: SupplyRowKey): ReactNode => {
     const code = rowReason(own);
     if (!code) return '—';
-    // Review 7 (nit F): with no market study at all the worker's one sentence
-    // ("No market study / CoStar submarket report is on the deal.") is about
-    // every row — it passes through unchanged rather than being matched to one.
-    const detail = code === 'no_document' ? supply?.detail?.trim() || undefined : detailFor(key);
-    return <Refused reason={code} detail={detail}>—</Refused>;
+    return <Refused reason={code} detail={pickSupplyDetail(supply?.detail, supply?.pipeline_filter?.note, [key], code)}>—</Refused>;
   };
   const rooms = (
     n: number | null | undefined,
