@@ -3817,11 +3817,12 @@ export const api = {
         'POST',
         `/deals/${dealId}/scenarios/${scenarioId}/run`,
       ),
-    compare: (dealId: string, scenarioIds: string[]) =>
+    compare: (dealId: string, scenarioIds: string[], signal?: AbortSignal) =>
       request<ScenarioCompareResponse>(
         'POST',
         `/deals/${dealId}/scenarios/compare`,
         { scenario_ids: scenarioIds },
+        { signal },
       ),
   },
   /** Wave 4 W4.3 — Activity Feed (per-deal) + Compliance Explorer

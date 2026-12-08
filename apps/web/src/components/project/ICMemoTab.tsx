@@ -2324,14 +2324,41 @@ function pathNum(obj: unknown, path: (string | number)[]): number | null {
   return typeof cur === 'number' ? cur : null;
 }
 
+/**
+ * QA round 5 (Sam, 2026-12-07) — the Scenario summary card said "Loading
+ * scenarios…" and never stopped on the live deal (not reproducible with a
+ * fresh session, where the two reads settle in 4–5 s). The whole load is now
+ * bounded: past this, the card says the scenarios could not be loaded and
+ * offers Retry, and the memo checklist is told the analysis is not available.
+ */
+export const SCENARIO_LOAD_TIMEOUT_MS = 25_000;
+export const SCENARIOS_LOAD_FAILED = 'Scenarios could not be loaded';
+
 function ScenarioSummary({ dealId, isMock, onLoaded }: { dealId: string; isMock: boolean; onLoaded: (v: boolean) => void }) {
   const [rows, setRows] = useState<ScenarioKpi[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  // Retry re-runs the effect; nothing else about the card changes.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (isMock || !isWorkerConnected()) { setRows([]); setLoading(false); onLoaded(false); return; }
+    if (isMock || !isWorkerConnected()) { setRows([]); setLoading(false); setFailed(false); onLoaded(false); return; }
     let alive = true;
     const ac = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    // The bound on the WHOLE load (list + compare). Firing it ends the attempt:
+    // the in-flight request is aborted (both reads carry the one signal), any
+    // later settlement is ignored, and the card shows the failure state.
+    const timer = setTimeout(() => {
+      if (!alive) return;
+      alive = false;
+      ac.abort();
+      setRows(null);
+      setFailed(true);
+      setLoading(false);
+      onLoaded(false);
+    }, SCENARIO_LOAD_TIMEOUT_MS);
     (async () => {
       try {
         const scs = await api.scenarios.list(dealId, ac.signal);
@@ -2340,7 +2367,7 @@ function ScenarioSummary({ dealId, isMock, onLoaded }: { dealId: string; isMock:
         const others = (scs ?? []).filter((s) => !s.is_base).slice(0, 2);
         const ids = [base?.id, ...others.map((s) => s.id)].filter((x): x is string => typeof x === 'string');
         if (ids.length === 0) { setRows([]); onLoaded(false); return; }
-        const cmp = await api.scenarios.compare(dealId, ids);
+        const cmp = await api.scenarios.compare(dealId, ids, ac.signal);
         if (!alive) return;
         const kpis: ScenarioKpi[] = cmp.scenarios.map((c) => {
           const e = c.engines as Record<string, { outputs?: unknown }>;
@@ -2364,13 +2391,17 @@ function ScenarioSummary({ dealId, isMock, onLoaded }: { dealId: string; isMock:
         setRows(kpis);
         onLoaded(kpis.length > 0);
       } catch {
-        if (alive) { setRows(null); onLoaded(false); }
+        // A failed read (or the timeout's abort racing the request) is the
+        // failure state with Retry — never the spinner, never an empty "No
+        // saved scenarios" that would be a claim about the deal.
+        if (alive) { setRows(null); setFailed(true); onLoaded(false); }
       } finally {
+        clearTimeout(timer);
         if (alive) setLoading(false);
       }
     })();
-    return () => { alive = false; ac.abort(); };
-  }, [dealId, isMock, onLoaded]);
+    return () => { alive = false; clearTimeout(timer); ac.abort(); };
+  }, [dealId, isMock, onLoaded, attempt]);
 
   const METRICS: { key: keyof ScenarioKpi; label: string; fmt: (n: number) => string; delta: (d: number) => string }[] = [
     { key: 'irr', label: 'Levered IRR', fmt: (n) => fmtPct(n, 1), delta: (d) => `${d >= 0 ? '+' : '−'}${Math.abs(d * 100).toFixed(1)} pts` },
@@ -2392,6 +2423,17 @@ function ScenarioSummary({ dealId, isMock, onLoaded }: { dealId: string; isMock:
       <div style={{ padding: '2px 16px 10px' }}>
         {loading ? (
           <div style={{ padding: '14px 0', fontSize: 12, color: palette.textMuted }}>Loading scenarios…</div>
+        ) : failed ? (
+          <div data-testid="memo-scenarios-failed" style={{ padding: '10px 0', fontSize: 12, color: palette.textSecondary, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>{SCENARIOS_LOAD_FAILED}. The memo is unaffected; the scenario comparison is on the Scenario Analysis tab.</span>
+            <button
+              type="button"
+              onClick={() => setAttempt((a) => a + 1)}
+              style={{ fontSize: 11, fontWeight: 600, color: LINK, background: 'none', border: `1px solid ${palette.border}`, borderRadius: 6, padding: '3px 9px', cursor: 'pointer' }}
+            >
+              Retry
+            </button>
+          </div>
         ) : cols.length === 0 ? (
           <p style={{ fontSize: 12, color: palette.textSecondary, padding: '10px 0' }}>
             No saved scenarios yet. Build a downside / upside case in{' '}
