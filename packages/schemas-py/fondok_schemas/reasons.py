@@ -69,7 +69,7 @@ class ReasonCode(str, Enum):
     # states 0 for) without any key counts: nothing to sum, not "no matching field".
     LISTED_WITHOUT_COUNTS = "listed_without_counts"
     # QA round 5 (review 5) — a trailing-twelve figure with fewer than twelve
-    # monthly rows on file: not averaged over a shorter window.
+    # monthly rows with both occupancy and ADR: not averaged over a shorter window.
     SHORT_HISTORY = "short_history"
 
 

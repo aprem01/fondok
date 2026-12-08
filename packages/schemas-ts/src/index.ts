@@ -339,7 +339,7 @@ export const ReasonCode = z.enum([
   "reextract_needed",
   "calendar_unknown",
   "listed_without_counts",   // QA round 5 (review 4) — pipeline stage listed without key counts
-  "short_history",           // QA round 5 (review 5) — fewer than twelve monthly rows; no shorter-window average
+  "short_history",           // QA round 5 (review 5) — fewer than twelve monthly rows with both occupancy and ADR; no shorter-window average
 ]);
 export type ReasonCode = z.infer<typeof ReasonCode>;
 

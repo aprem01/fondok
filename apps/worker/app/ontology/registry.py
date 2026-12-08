@@ -96,7 +96,7 @@ REASON_CODES: tuple[str, ...] = (
     "calendar_unknown",
     # QA round 5 (review 4) — a pipeline stage listed in the report without key counts.
     "listed_without_counts",
-    # QA round 5 (review 5) — fewer than twelve monthly rows; no shorter-window average.
+    # QA round 5 (review 5) — fewer than twelve monthly rows with both occupancy and ADR; no shorter-window average.
     "short_history",
 )
 
