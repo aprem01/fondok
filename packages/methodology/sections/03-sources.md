@@ -691,9 +691,11 @@ totals across those hotels, so larger hotels weigh more; Fondok applies no weigh
 a metric whose index is missing shows a dash rather than a substitute. The Overview's single
 “Trailing-12 Occupancy / ADR” row reads the same stated subject TTM line of the STR report
 (`ttm_performance.subject.occupancy_pct` / `adr_usd` — the figures Index Analysis prints) and
-names that basis (“STR TTM”); only a deal whose STR history has monthly rows but no stated TTM
-line falls back to the unweighted 12-month average of those rows, and the row then says so
-(“12-month average”). The two are never mixed: a half-stated line (occupancy without ADR, or the
+names that basis (“STR TTM”); only a deal whose STR history has at least twelve monthly rows but
+no stated TTM line falls back to the unweighted average of the latest twelve, and the row then says
+so (“12-month average”). Fewer than twelve monthly rows and no stated line give a dash that names
+the count (“5 monthly STR rows on file”) — a shorter average is never printed under a
+trailing-twelve heading. The two are never mixed: a half-stated line (occupancy without ADR, or the
 reverse) prints the stated metric and a dash for the missing one — exactly as Index Analysis prints
 each stated metric on its own — and never substitutes the monthly average for the missing half; a
 deal with neither shows a dash.

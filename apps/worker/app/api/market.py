@@ -596,10 +596,30 @@ def resolve_trailing_12(
         return occ, (float(adr_usd) if adr_stated else None), "str_ttm"  # type: ignore[arg-type]
     from ..engines.str_forecast import trailing_12_occ_adr
 
-    trailing = trailing_12_occ_adr(history) if history else None
+    # Review 4 (important B): ``_trailing_avg`` averages whatever rows exist
+    # (down to one month). A row headed "Trailing-12" never prints a shorter
+    # average: fewer than twelve monthly rows → None (the dash), and
+    # ``trailing_12_month_count`` lets the Overview say how many there were.
+    months = trailing_12_month_count(history)
+    if months is None or months < TRAILING_12_MONTHS:
+        return None, None, None
+    trailing = trailing_12_occ_adr(history)
     if trailing is None:
         return None, None, None
     return trailing[0], trailing[1], "monthly_average"
+
+
+#: The window a "trailing-twelve" needs — the STR forecast's ``_TRAILING_WINDOW``.
+TRAILING_12_MONTHS = 12
+
+
+def trailing_12_month_count(history: list[Any] | None) -> int | None:
+    """Distinct monthly STR rows on file (by ``period``); None with no history."""
+    if not history:
+        return None
+    periods = {getattr(m, "period", None) for m in history}
+    periods.discard(None)
+    return len(periods)
 
 
 class PropertyNameOriginal(BaseModel):
@@ -666,6 +686,11 @@ class MarketOverview(BaseModel):
     # mean of the monthly STR rows (only when no TTM line exists). None when
     # the row has no source.
     trailing_12_basis: Trailing12Basis | None = None
+    # Review 4 — distinct monthly STR rows on file. Fewer than twelve (and no
+    # stated TTM line) leave the pair None, and this count lets the Overview
+    # say so ("5 monthly STR rows on file") instead of a bare dash. None when
+    # the deal has no STR monthly history.
+    trailing_12_months: int | None = None
     occupancy_index: float | None = None
     adr_index: float | None = None
     revpar_index: float | None = None
@@ -907,12 +932,14 @@ async def market_overview(
     trailing_12_occupancy: float | None = None
     trailing_12_adr: float | None = None
     trailing_12_basis: Trailing12Basis | None = None
+    trailing_12_months: int | None = None
     try:
         from ..services.str_forecast_loader import load_str_history_for_deal
 
         history = await load_str_history_for_deal(
             session, deal_id=str(deal_id), tenant_id=str(tenant_id)
         )
+        trailing_12_months = trailing_12_month_count(history)
         trailing_12_occupancy, trailing_12_adr, trailing_12_basis = resolve_trailing_12(
             blocks["ttm_blend"], history
         )
@@ -953,6 +980,7 @@ async def market_overview(
         trailing_12_occupancy=trailing_12_occupancy,
         trailing_12_adr=trailing_12_adr,
         trailing_12_basis=trailing_12_basis,
+        trailing_12_months=trailing_12_months,
         comp_set=blocks["comp_set"],
         ttm_blend=blocks["ttm_blend"],
         demand_growth=blocks["demand_growth"],

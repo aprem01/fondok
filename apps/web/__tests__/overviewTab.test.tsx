@@ -211,7 +211,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
 }));
 
 import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
-import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL } from '@/components/project/OverviewTab';
+import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL, trailing12ShortHistoryLabel } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
 import { calDealYears, calExitYear } from './fixtures/dealYears';
@@ -2375,6 +2375,23 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
     render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('— / $233'));
+  });
+
+  it('fewer than twelve monthly STR rows (and no stated line) print a dash that names the count — never a shorter average (review-4 important B)', async () => {
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: 5 };
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    await waitFor(() => expect(trailingSub()).toBe(trailing12ShortHistoryLabel(5)));
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    expect(trailing12ShortHistoryLabel(5)).toBe('5 monthly STR rows on file — no twelve-month window to average, and no stated TTM line');
+    expect(trailing12ShortHistoryLabel(1)).toBe('1 monthly STR row on file — no twelve-month window to average, and no stated TTM line');
+    unmount();
+
+    // A stated line with a short history is the report's own figure — the stated basis, not the short-history line.
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm', trailing_12_months: 5 };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / $233'));
+    expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
   });
 
   it('an older worker (figures, no basis) and a deal with no STR source carry no basis line', async () => {

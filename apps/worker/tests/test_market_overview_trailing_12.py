@@ -21,7 +21,7 @@ from dataclasses import replace
 
 from fondok_schemas.str_forecast import STRMonth
 
-from app.api.market import MarketOverview, MarketTtmBlendBlock, resolve_trailing_12
+from app.api.market import MarketOverview, MarketTtmBlendBlock, resolve_trailing_12, trailing_12_month_count
 from app.services.market_comp_set import TtmBlend
 
 
@@ -102,6 +102,29 @@ def test_a_blend_with_neither_metric_stated_falls_back_to_the_mean() -> None:
     assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
 
 
+def test_fewer_than_twelve_monthly_rows_give_a_dash_not_a_shorter_average() -> None:
+    """Review-4 important B: ``str_forecast._trailing_avg`` averages whatever
+    rows exist (down to one month) and the label said "12-month average". A
+    row headed Trailing-12 never prints a 5-month figure: five rows and no
+    stated line → (None, None, None); the month count is reported separately
+    so the Overview can say how short the history is."""
+    five = KIMPTON_MONTHS[:5]
+    assert resolve_trailing_12(None, five) == (None, None, None)
+    assert resolve_trailing_12(_blend(subject_occupancy_pct=None, subject_adr_usd=None), five) == (None, None, None)
+    assert trailing_12_month_count(five) == 5
+    assert trailing_12_month_count(KIMPTON_MONTHS) == 12
+    assert trailing_12_month_count([]) is None and trailing_12_month_count(None) is None
+    # Eleven rows are still short; twelve are the window.
+    assert resolve_trailing_12(None, KIMPTON_MONTHS[:11]) == (None, None, None)
+    occ, adr, basis = resolve_trailing_12(None, KIMPTON_MONTHS)
+    assert (round(occ, 3), round(adr), basis) == (0.830, 229, "monthly_average")
+    # A stated TTM line is the report's own figure and does not need the rows.
+    occ, adr, basis = resolve_trailing_12(_blend(), five)
+    assert (round(occ, 4), round(adr, 2), basis) == (0.829, 233.45, "str_ttm")
+    # Duplicate periods are one month, not two.
+    assert trailing_12_month_count(five + five) == 5
+
+
 def test_no_source_at_all_renders_nothing() -> None:
     assert resolve_trailing_12(None, []) == (None, None, None)
     assert resolve_trailing_12(_blend(subject_occupancy_pct=None, subject_adr_usd=None), []) == (None, None, None)
@@ -133,3 +156,5 @@ def test_overview_model_carries_the_basis_additively() -> None:
     assert MarketOverview(
         deal_id="00000000-0000-0000-0000-000000000001", trailing_12_basis="str_ttm"
     ).trailing_12_basis == "str_ttm"
+    assert m.trailing_12_months is None
+    assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_months=5).trailing_12_months == 5

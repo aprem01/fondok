@@ -308,9 +308,11 @@ interface PropertyMeta {
   trailingAdr: number | null;
   /** QA round 5 — which trailing-twelve the pair is (see `TRAILING_12_BASIS_LABEL`); null on an older worker / no source. */
   trailingBasis: Trailing12Basis | null;
+  /** Review 4 — distinct monthly STR rows on file (null: unknown / none). */
+  trailingMonths: number | null;
 }
 const EMPTY_META: PropertyMeta = {
-  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null,
+  name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null, trailingMonths: null,
 };
 
 type Trailing12Basis = NonNullable<MarketOverviewResult['trailing_12_basis']>;
@@ -326,6 +328,15 @@ export const TRAILING_12_BASIS_LABEL: Record<Trailing12Basis, string> = {
   str_ttm: 'STR TTM — the report\'s stated trailing-twelve-month subject line',
   monthly_average: '12-month average of the STR monthly rows (no stated TTM line)',
 };
+
+/**
+ * Review 4 (important B) — the worker never prints a shorter average under a
+ * "Trailing-12" heading: fewer than twelve monthly STR rows and no stated TTM
+ * line give a dash, and this line says how many rows there were.
+ */
+export function trailing12ShortHistoryLabel(months: number): string {
+  return `${months} monthly STR ${months === 1 ? 'row' : 'rows'} on file — no twelve-month window to average, and no stated TTM line`;
+}
 
 /**
  * FON-59 R-054 — why the Floors row is a dash. The extraction catalog
@@ -462,6 +473,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           property_type: o.property_type?.trim() || null,
           trailingOcc: o.trailing_12_occupancy ?? null, trailingAdr: o.trailing_12_adr ?? null,
           trailingBasis: o.trailing_12_basis === 'str_ttm' || o.trailing_12_basis === 'monthly_average' ? o.trailing_12_basis : null,
+          trailingMonths: typeof o.trailing_12_months === 'number' && Number.isFinite(o.trailing_12_months) ? o.trailing_12_months : null,
         });
       })
       .catch(() => { /* best-effort */ });
@@ -1033,7 +1045,12 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           ? `${meta.trailingOcc != null && Number.isFinite(meta.trailingOcc) ? fmtPct(meta.trailingOcc, 1) : '—'} / ${meta.trailingAdr != null && Number.isFinite(meta.trailingAdr) ? fmtCurrency(meta.trailingAdr) : '—'}`
           : '—',
         '→ Historical P&L', 'pl',
-        meta.trailingBasis ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] } : undefined),
+        meta.trailingBasis
+          ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] }
+          // Review 4: no figure because the STR history is shorter than twelve months — say how short.
+          : meta.trailingOcc == null && meta.trailingAdr == null && meta.trailingMonths != null && meta.trailingMonths < 12
+            ? { labelSub: trailing12ShortHistoryLabel(meta.trailingMonths), sub: trailing12ShortHistoryLabel(meta.trailingMonths) }
+            : undefined),
       ...brandRows(),
       lnk('positioning', 'Positioning', positioningTiers.find((p) => p.id === positioningId)?.label ?? '—', '→ Investment Profile', ''),
     ];
