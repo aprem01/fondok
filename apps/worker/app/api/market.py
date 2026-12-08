@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -704,6 +704,10 @@ class MarketOverview(BaseModel):
     # say so ("5 monthly STR rows on file") instead of a bare dash. None when
     # the deal has no STR monthly history.
     trailing_12_months: int | None = None
+    # Review 7/8 (important A/B) — True when the STR read RAISED. The web
+    # claims "no STR report on the deal" only on an ANSWER (basis None, read
+    # not failed); a failed read keeps the plain dash. Additive, default False.
+    trailing_12_read_failed: bool = False
     occupancy_index: float | None = None
     adr_index: float | None = None
     revpar_index: float | None = None
@@ -891,6 +895,51 @@ def _property_name_override(overrides: dict[str, Any]) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class Trailing12Read:
+    """The Overview's trailing-twelve read: figures + basis + row count, or a failure.
+
+    Review 8 (important A): ``read_failed`` separates "the worker answered
+    (no STR source → basis None)" from "the STR read raised". On a failure
+    every figure is None — including ``months``, which the loader may have
+    produced before ``resolve_trailing_12`` raised — so the web can neither
+    claim "no STR report" nor "short history" on an error.
+    """
+
+    occupancy: float | None = None
+    adr: float | None = None
+    basis: Trailing12Basis | None = None
+    months: int | None = None
+    read_failed: bool = False
+
+
+async def read_trailing_12(
+    session: AsyncSession,
+    *,
+    deal_id: UUID | str,
+    tenant_id: UUID | str,
+    blend: TtmBlend | MarketTtmBlendBlock | None,
+) -> Trailing12Read:
+    """Load the deal's STR history and resolve its trailing-twelve, best-effort.
+
+    Any exception in the load or the resolve is logged and reported as
+    ``read_failed=True`` with every figure None; the overview endpoint never
+    500s on the STR read.
+    """
+    try:
+        from ..services import str_forecast_loader
+
+        history = await str_forecast_loader.load_str_history_for_deal(
+            session, deal_id=str(deal_id), tenant_id=str(tenant_id)
+        )
+        months = trailing_12_month_count(history)
+        occ, adr, basis = resolve_trailing_12(blend, history)
+    except Exception:  # noqa: BLE001 — overview must never fail on the STR read
+        logger.exception("market_overview: trailing-12 STR read failed")
+        return Trailing12Read(read_failed=True)
+    return Trailing12Read(occupancy=occ, adr=adr, basis=basis, months=months)
+
+
 @router.get("/{deal_id}/overview", response_model=MarketOverview)
 async def market_overview(
     deal_id: UUID,
@@ -942,22 +991,11 @@ async def market_overview(
     # forward-forecast baseline). Best-effort: a deal with no STR source (or
     # any read failure) leaves all three None so the Overview row renders "—"
     # rather than the endpoint 500-ing.
-    trailing_12_occupancy: float | None = None
-    trailing_12_adr: float | None = None
-    trailing_12_basis: Trailing12Basis | None = None
-    trailing_12_months: int | None = None
-    try:
-        from ..services.str_forecast_loader import load_str_history_for_deal
-
-        history = await load_str_history_for_deal(
-            session, deal_id=str(deal_id), tenant_id=str(tenant_id)
-        )
-        trailing_12_months = trailing_12_month_count(history)
-        trailing_12_occupancy, trailing_12_adr, trailing_12_basis = resolve_trailing_12(
-            blocks["ttm_blend"], history
-        )
-    except Exception:  # noqa: BLE001 — overview must never fail on the STR read
-        logger.exception("market_overview: trailing-12 STR read failed")
+    # Review 8 (important A): a failed read is reported as such
+    # (``trailing_12_read_failed``), never as an answer.
+    trailing = await read_trailing_12(
+        session, deal_id=deal_id, tenant_id=tenant_id, blend=blocks["ttm_blend"]
+    )
     # FON-59 — Property Name resolution: analyst override > extracted (OM
     # first) > null. The deal row's ``name`` (the confidential project name)
     # is deliberately NOT a fallback here.
@@ -990,10 +1028,11 @@ async def market_overview(
         gba_sf=meta.get("gba_sf"),
         labor_type=meta.get("labor_type"),
         property_type=meta.get("property_type"),
-        trailing_12_occupancy=trailing_12_occupancy,
-        trailing_12_adr=trailing_12_adr,
-        trailing_12_basis=trailing_12_basis,
-        trailing_12_months=trailing_12_months,
+        trailing_12_occupancy=trailing.occupancy,
+        trailing_12_adr=trailing.adr,
+        trailing_12_basis=trailing.basis,
+        trailing_12_months=trailing.months,
+        trailing_12_read_failed=trailing.read_failed,
         comp_set=blocks["comp_set"],
         ttm_blend=blocks["ttm_blend"],
         demand_growth=blocks["demand_growth"],

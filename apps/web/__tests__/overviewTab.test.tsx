@@ -2462,6 +2462,19 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
   });
 
+  it('a failed STR read on the worker (`trailing_12_read_failed: true`) keeps the plain dash — neither "no STR report" nor "short history" (review-8 important A)', async () => {
+    // The worker serializes basis null and may carry a month count from before the failure.
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: 5, trailing_12_read_failed: true };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    const row = rowFor('Trailing-12 Occupancy / ADR');
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    expect(row.querySelector('[data-refused]')).toBeNull();
+    expect(trailingSub()).toBeNull();
+    expect(document.body.textContent).not.toContain(TRAILING_12_NO_STR_SOURCE);
+    expect(document.body.textContent).not.toContain(trailing12ShortHistoryLabel(5));
+  });
+
   it('no STR source at all: the dash is a reasoned Refused glyph (`no_source`) whose tooltip says there is no trailing-twelve to read — like the Floors row (review-6 nit C)', async () => {
     // Review 7 (important B): the worker ANSWERED — `trailing_12_basis` is present and null.
     overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: null };

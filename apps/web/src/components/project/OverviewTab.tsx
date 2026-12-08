@@ -314,7 +314,8 @@ interface PropertyMeta {
    * Review 7 (important B) — the worker ANSWERED the trailing-twelve question
    * (its response carries the `trailing_12_basis` key, null included). False
    * while the fetch is pending or failed, in mock mode, and on an older worker
-   * — states in which "no STR source" would be an invented claim.
+   * — states in which "no STR source" would be an invented claim. Review 8:
+   * also false when the worker says its STR read failed (`trailing_12_read_failed`).
    */
   trailingAnswered: boolean;
 }
@@ -493,8 +494,13 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           property_type: o.property_type?.trim() || null,
           trailingOcc: o.trailing_12_occupancy ?? null, trailingAdr: o.trailing_12_adr ?? null,
           trailingBasis: o.trailing_12_basis === 'str_ttm' || o.trailing_12_basis === 'monthly_average' ? o.trailing_12_basis : null,
-          trailingMonths: typeof o.trailing_12_months === 'number' && Number.isFinite(o.trailing_12_months) ? o.trailing_12_months : null,
-          trailingAnswered: Object.prototype.hasOwnProperty.call(o, 'trailing_12_basis'),
+          // Review 8 (important A): a failed STR read is not an answer — no
+          // reason, no short-history count; the row keeps its plain dash.
+          trailingMonths:
+            o.trailing_12_read_failed !== true && typeof o.trailing_12_months === 'number' && Number.isFinite(o.trailing_12_months)
+              ? o.trailing_12_months
+              : null,
+          trailingAnswered: Object.prototype.hasOwnProperty.call(o, 'trailing_12_basis') && o.trailing_12_read_failed !== true,
         });
       })
       .catch(() => { /* best-effort */ });

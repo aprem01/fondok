@@ -158,3 +158,67 @@ def test_overview_model_carries_the_basis_additively() -> None:
     ).trailing_12_basis == "str_ttm"
     assert m.trailing_12_months is None
     assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_months=5).trailing_12_months == 5
+
+
+# ── Review 8 (important A): a failed STR read is not an answer ───────────────
+
+
+async def test_a_raising_str_read_is_reported_as_failed_with_every_figure_none(monkeypatch) -> None:
+    """``read_failed=True`` and no basis / months — the web keeps a plain dash."""
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    async def boom(session, *, deal_id, tenant_id):  # noqa: ARG001
+        raise RuntimeError("STR table unreachable")
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", boom)
+    read = await market_api.read_trailing_12(None, deal_id="deal-1", tenant_id="tenant-1", blend=_blend())  # type: ignore[arg-type]
+    assert read == market_api.Trailing12Read(read_failed=True)
+    assert read.occupancy is None and read.adr is None and read.basis is None and read.months is None
+
+
+async def test_a_resolve_failure_after_the_load_also_clears_the_month_count(monkeypatch) -> None:
+    """The loader produced rows (so ``months`` existed) and the resolve raised — months is still None."""
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    async def five_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return KIMPTON_MONTHS[:5]
+
+    def raise_resolve(blend, history):  # noqa: ARG001
+        raise ValueError("bad blend")
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", five_rows)
+    monkeypatch.setattr(market_api, "resolve_trailing_12", raise_resolve)
+    read = await market_api.read_trailing_12(None, deal_id="deal-1", tenant_id="tenant-1", blend=None)  # type: ignore[arg-type]
+    assert read.read_failed is True
+    assert read.months is None
+
+
+async def test_a_successful_read_answers_with_the_basis_and_count_and_is_not_failed(monkeypatch) -> None:
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    async def twelve_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return KIMPTON_MONTHS
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", twelve_rows)
+    read = await market_api.read_trailing_12(None, deal_id="deal-1", tenant_id="tenant-1", blend=None)  # type: ignore[arg-type]
+    assert read.read_failed is False
+    assert read.basis == "monthly_average" and read.months == 12
+    assert read.occupancy is not None and read.adr is not None
+
+    async def no_rows(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return []
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", no_rows)
+    answered = await market_api.read_trailing_12(None, deal_id="deal-1", tenant_id="tenant-1", blend=None)  # type: ignore[arg-type]
+    # No STR source at all is an ANSWER: basis None, not failed — the only shape the web reads as "no STR report".
+    assert answered == market_api.Trailing12Read()
+
+
+def test_overview_model_carries_the_read_failed_flag_additively() -> None:
+    m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
+    assert m.trailing_12_read_failed is False
+    assert "trailing_12_read_failed" in m.model_dump()
+    assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_read_failed=True).trailing_12_read_failed is True
