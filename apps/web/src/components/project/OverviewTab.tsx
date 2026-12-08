@@ -310,9 +310,17 @@ interface PropertyMeta {
   trailingBasis: Trailing12Basis | null;
   /** Review 4 — distinct monthly STR rows on file (null: unknown / none). */
   trailingMonths: number | null;
+  /**
+   * Review 7 (important B) — the worker ANSWERED the trailing-twelve question
+   * (its response carries the `trailing_12_basis` key, null included). False
+   * while the fetch is pending or failed, in mock mode, and on an older worker
+   * — states in which "no STR source" would be an invented claim.
+   */
+  trailingAnswered: boolean;
 }
 const EMPTY_META: PropertyMeta = {
   name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null, trailingMonths: null,
+  trailingAnswered: false,
 };
 
 type Trailing12Basis = NonNullable<MarketOverviewResult['trailing_12_basis']>;
@@ -483,6 +491,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           trailingOcc: o.trailing_12_occupancy ?? null, trailingAdr: o.trailing_12_adr ?? null,
           trailingBasis: o.trailing_12_basis === 'str_ttm' || o.trailing_12_basis === 'monthly_average' ? o.trailing_12_basis : null,
           trailingMonths: typeof o.trailing_12_months === 'number' && Number.isFinite(o.trailing_12_months) ? o.trailing_12_months : null,
+          trailingAnswered: Object.prototype.hasOwnProperty.call(o, 'trailing_12_basis'),
         });
       })
       .catch(() => { /* best-effort */ });
@@ -1074,7 +1083,9 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
                 reasonDetail: trailing12ShortHistoryLabel(meta.trailingMonths),
               }
             // Review 6 (nit C): no STR source at all — a reasoned dash like the Floors row.
-            : meta.trailingOcc == null && meta.trailingAdr == null
+            // Review 7 (important B): only when the worker ANSWERED with a null basis;
+            // a pending / failed fetch, mock mode or an older worker keep the plain dash.
+            : meta.trailingAnswered && meta.trailingOcc == null && meta.trailingAdr == null
               ? { reason: 'no_source', reasonDetail: TRAILING_12_NO_STR_SOURCE }
               : undefined),
       ...brandRows(),

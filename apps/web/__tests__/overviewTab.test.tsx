@@ -2431,10 +2431,38 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
     expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
     expect(trailingSub()).toBeNull();
+    // Review 7 (important B): no `trailing_12_basis` key = the worker did not answer; a plain dash, no reason.
+    expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')).toBeNull();
+  });
+
+  it('a pending or failed overview fetch keeps the plain dash — "no STR source" is claimed only when the worker answered with a null basis (review-7 important B)', async () => {
+    // The overview call never resolves (the state until the worker answers).
+    overviewRef.value = new Promise<never>(() => {}) as unknown as Record<string, unknown>;
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')).toBeNull();
+    expect(document.body.textContent).not.toContain(TRAILING_12_NO_STR_SOURCE);
+    unmount();
+
+    // A null response body (older worker / empty payload) is not an answer either.
+    overviewRef.value = null as unknown as Record<string, unknown>;
+    const second = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')).toBeNull();
+    second.unmount();
+
+    // The explicit answer is the only shape that carries the reason.
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')).not.toBeNull());
+    expect(rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
   });
 
   it('no STR source at all: the dash is a reasoned Refused glyph (`no_source`) whose tooltip says there is no trailing-twelve to read — like the Floors row (review-6 nit C)', async () => {
-    overviewRef.value = {};
+    // Review 7 (important B): the worker ANSWERED — `trailing_12_basis` is present and null.
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: null };
     render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
     const row = rowFor('Trailing-12 Occupancy / ADR');
