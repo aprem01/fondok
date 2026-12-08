@@ -664,9 +664,12 @@ TRAILING_12_BASIS_LABEL: dict[str, str] = {
 #: value box on one line; the full sentence above travels in the slide notes.
 #: Review 14 (important B): the short form is a ROW count like the long one —
 #: never "12-month", the twelve-month-window claim review 7 (nit E) dropped.
+#: Review 15 (nit B): and it keeps the long form's qualifier — the twelve are
+#: the COMPLETE rows (occupancy and ADR both extracted), so a deal with 14
+#: rows on file (2 RevPAR-only) cannot read as disagreeing with the Overview.
 TRAILING_12_BASIS_DECK_LABEL: dict[str, str] = {
     "str_ttm": "STR TTM (stated line)",
-    "monthly_average": "mean of 12 STR rows (no TTM line)",
+    "monthly_average": "mean of 12 complete STR rows",
 }
 
 

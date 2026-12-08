@@ -45,6 +45,8 @@ describe('Trailing-12 basis label — the web fallback mirrors the worker dict',
       expect(long[key]).not.toMatch(/\d+-month/i);
       expect(short).not.toBe(long[key]);
     }
-    expect(deck.monthly_average).toBe('mean of 12 STR rows (no TTM line)');
+    // Review 15 (nit B): the short form keeps the "complete rows" qualifier.
+    expect(deck.monthly_average).toBe('mean of 12 complete STR rows');
+    expect(deck.monthly_average).toMatch(/complete|both/);
   });
 });

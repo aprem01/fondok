@@ -288,7 +288,12 @@ def test_kpi_panel_geometry_rows_times_step_stay_inside_the_panel() -> None:
 
     for label in (*market_api.TRAILING_12_BASIS_DECK_LABEL.values(), *market_api.TRAILING_12_BASIS_LABEL.values()):
         assert not re.search(r"\d+-month", label), label
-    assert market_api.TRAILING_12_BASIS_DECK_LABEL["monthly_average"] == "mean of 12 STR rows (no TTM line)"
+    # Review 15 (nit B): the short form keeps the "complete rows" qualifier the
+    # long label, the web label and the methodology carry.
+    short_mean = market_api.TRAILING_12_BASIS_DECK_LABEL["monthly_average"]
+    assert short_mean == "mean of 12 complete STR rows"
+    assert re.search(r"complete|both", short_mean)
+    assert short_mean != market_api.TRAILING_12_BASIS_LABEL["monthly_average"]
     assert set(market_api.TRAILING_12_BASIS_DECK_LABEL) == set(market_api.TRAILING_12_BASIS_LABEL)
     fits = {f"K{i}": "v" for i in range(pp.KPI_PANEL_MAX_ROWS)}
     assert pp.kpi_panel_overflow(fits) == []
