@@ -34,6 +34,13 @@ def test_reason_vocabulary_is_closed_and_described() -> None:
     assert len(ReasonCode) == 31
     assert set(REASON_META) == set(ReasonCode)
     assert all(m["ui"] == "—" for m in REASON_META.values())
+    # Review 14 (pre-existing C): the short-history explanation counts the rows
+    # the gate counts — those with BOTH occupancy and ADR — so it cannot
+    # contradict a detail of "10 of 14 monthly STR rows carry both …".
+    assert REASON_META[ReasonCode.SHORT_HISTORY]["explanation"] == (
+        "Fewer than twelve monthly rows with both occupancy and ADR are on file, "
+        "and the figure is not averaged over a shorter window."
+    )
 
 
 def test_value_trace_round_trips_with_and_without_reason() -> None:

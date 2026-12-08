@@ -352,8 +352,11 @@ REASON_META: dict[ReasonCode, ReasonMeta] = {
     ReasonCode.SHORT_HISTORY: {
         "label": "Short history",
         "ui": REFUSAL_GLYPH,
+        # Review 14 (pre-existing C): a row counts only with BOTH occupancy and
+        # ADR — the detail says "N of M rows carry both" with M >= 12, so the
+        # explanation must count the same rows, not the rows on file.
         "explanation": (
-            "Fewer than twelve monthly rows are on file, and the figure is not averaged over a shorter window."
+            "Fewer than twelve monthly rows with both occupancy and ADR are on file, and the figure is not averaged over a shorter window."
         ),
     },
 }

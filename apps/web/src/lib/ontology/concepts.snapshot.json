@@ -8549,7 +8549,7 @@
     "short_history": {
       "label": "Short history",
       "ui": "—",
-      "explanation": "Fewer than twelve monthly rows are on file, and the figure is not averaged over a shorter window."
+      "explanation": "Fewer than twelve monthly rows with both occupancy and ADR are on file, and the figure is not averaged over a shorter window."
     }
   }
 }

@@ -48,8 +48,12 @@ describe('Methodology — Section 7 "What a dash means"', () => {
 
   it('keeps the vocabulary at 31 codes with one glyph today', () => {
     // 30 since QA round 5 review 4: `listed_without_counts` (Supply Pipeline stage listed without key counts);
-    // 31 since review 5: `short_history` (a trailing-twelve with fewer than twelve monthly rows on file).
+    // 31 since review 5: `short_history` (a trailing-twelve with fewer than twelve monthly rows that
+    // carry both occupancy and ADR — review-14 pre-existing C: the rows the gate counts, not the rows on file).
     expect(REASON_CODES).toHaveLength(31);
+    expect(REASONS.short_history.explanation).toBe(
+      'Fewer than twelve monthly rows with both occupancy and ADR are on file, and the figure is not averaged over a shorter window.',
+    );
     expect(Object.keys(REASONS)).toHaveLength(31);
     expect(new Set(Object.keys(REASONS))).toEqual(new Set(REASON_CODES));
     for (const code of REASON_CODES) expect(REASONS[code].ui).toBe(REFUSAL_GLYPH);

@@ -541,7 +541,7 @@ export const REASON_META: Record<ReasonCode, ReasonMeta> = {
     label: "Short history",
     ui: REFUSAL_GLYPH,
     explanation:
-      "Fewer than twelve monthly rows are on file, and the figure is not averaged over a shorter window.",
+      "Fewer than twelve monthly rows with both occupancy and ADR are on file, and the figure is not averaged over a shorter window.",
   },
 };
 

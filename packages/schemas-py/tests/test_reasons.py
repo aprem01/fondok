@@ -122,3 +122,16 @@ def test_refusal_rejects_unknown_code_and_extra_fields() -> None:
         Refusal.model_validate({"code": "missing"})
     with pytest.raises(ValidationError):
         Refusal.model_validate({"code": "no_document", "message": "nope"})
+
+
+def test_short_history_explanation_counts_complete_rows() -> None:
+    """Review 14 (pre-existing C): the trailing-twelve gate counts rows with BOTH
+    occupancy and ADR; a detail of "10 of 14 monthly STR rows carry both …" (14 on
+    file) must not sit under an explanation that says fewer than twelve rows are
+    on file. The TS mirrors carry the same sentence (web test pins the generated one)."""
+    text = REASON_META[ReasonCode.SHORT_HISTORY]["explanation"]
+    assert text == (
+        "Fewer than twelve monthly rows with both occupancy and ADR are on file, "
+        "and the figure is not averaged over a shorter window."
+    )
+    assert "with both occupancy and ADR" in text
