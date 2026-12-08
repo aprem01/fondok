@@ -760,9 +760,10 @@ still wins over the list (Under construction 1,326 stated beside four listed pro
 keys stays 1,326 `reported`), and a stated 0 with no listed project in that status is the report's
 0. The same blank rule governs the submarket's existing inventory, which is never 0: a stated
 inventory of 0 is treated as not stated — the row shows a dash (reason `no_source`), no share is
-computed against it, the detail reads “existing submarket inventory is stated as 0 in \<document> —
-treated as not stated”, and the stated 0 stays among the figure's inputs so the reading is
-traceable.
+computed against it, the detail reads “Submarket inventory: stated as 0 in \<document> — treated as
+not stated” (leading with the row's key, so the Market tab routes the sentence to the inventory
+row by its key — never by the words of the document's name), and the stated 0 stays among the
+figure's inputs so the reading is traceable.
 
 :::
 

@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, supplySentenceKey, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -582,7 +582,7 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
   });
 
   it('a stated inventory of 0 is a dash whose tooltip and the footer say it is treated as not stated — never "0 rooms" (review-9 pre-existing C)', () => {
-    const sentence = `existing submarket inventory is stated as 0 in ${DOC} — treated as not stated.`;
+    const sentence = `Submarket inventory: stated as 0 in ${DOC} — treated as not stated.`;
     const shape: MarketSupplyGrowthBlock = {
       ...LIVE,
       existing_rooms: null,
@@ -617,6 +617,79 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     expect(legacy.container.textContent).not.toMatch(/\b0 rooms/);
     const legacyRow = within(legacy.container).getByText('Submarket inventory').parentElement as HTMLElement;
     expect(legacyRow.querySelector('[data-refused]')?.getAttribute('data-refused')).toBe('no_source');
+  });
+
+  it('the inventory sentence routes by its leading key — a document called "CoStar Planned & Under Construction Pipeline.xlsx" never lands on the Planned or Under construction dash (review-10 nit F)', () => {
+    const PIPE_DOC = 'CoStar Planned & Under Construction Pipeline.xlsx';
+    const inventory = `Submarket inventory: stated as 0 in ${PIPE_DOC} — treated as not stated.`;
+    const planned = 'Planned projects are listed without key counts — no room total can be summed for them.';
+    expect(supplySentenceKey(inventory)).toBe('existing');
+    expect(supplySentenceKey(planned)).toBeNull();
+    expect(supplySentenceKey('  Under construction: anything')).toBe('under_construction');
+    // Pure routing: the keyed sentence goes to its row only; the planned sentence still routes by words.
+    const detail = `${inventory} ${planned}`;
+    expect(pickSupplyDetail(detail, null, ['existing'], 'no_source')).toBe(inventory);
+    expect(pickSupplyDetail(detail, null, ['planned'], 'listed_without_counts')).toBe(planned);
+    expect(pickSupplyDetail(detail, null, ['under_construction'], 'no_source')).toBeUndefined();
+    expect(pickSupplyDetail(detail, null, ['final_planning'], 'no_source')).toBeUndefined();
+    expect(pickSupplyDetail(detail, null, ['existing', 'under_construction'], 'no_source')).toBe(inventory);
+    // The same words WITHOUT the key would have routed by words — the key is what protects the row.
+    const unkeyed = `inventory is stated as 0 in ${PIPE_DOC} — treated as not stated.`;
+    expect(pickSupplyDetail(unkeyed, null, ['planned'], 'no_source')).toBe(unkeyed);
+
+    // Rendered: the Planned / Under construction dashes never carry the inventory sentence.
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      existing_rooms: null,
+      existing_period_label: null,
+      under_construction_rooms: null,
+      under_construction_rooms_basis: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      inputs: [{ field_name: 'property_overview.existing_inventory_rooms', value: 0, doc_name: PIPE_DOC, doc_id: 'doc-p', page: 3 }],
+      pipeline_hotels: (LIVE.pipeline_hotels ?? []).map((h) => ({ ...h, doc_name: PIPE_DOC, doc_id: 'doc-p' })),
+      reason: 'listed_without_counts',
+      detail,
+      existing_reason: 'no_source',
+      under_construction_reason: 'no_source',
+      final_planning_reason: null,
+      planned_reason: 'listed_without_counts',
+      supply_change_reason: 'no_source',
+    };
+    vi.useFakeTimers();
+    const { container } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+    const tooltipFor = (label: string) => {
+      // The hotel table's status cells also read "Planned" / "Under construction": take the summary-row label.
+      const labelEl = within(container).getAllByText(label).filter((el) => !el.closest('[data-testid="pipeline-hotel-table"]'))[0];
+      const rowEl = labelEl.parentElement as HTMLElement;
+      const trigger = rowEl.querySelector('[data-refused]') as HTMLElement | null;
+      expect(trigger).not.toBeNull();
+      hover(trigger!);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      fireEvent.mouseLeave(trigger!);
+      act(() => { vi.advanceTimersByTime(400); });
+      return text;
+    };
+    expect(tooltipFor('Submarket inventory')).toContain(inventory);
+    const plannedTip = tooltipFor('Planned');
+    expect(plannedTip).toContain(planned);
+    expect(plannedTip).not.toContain('Submarket inventory:');
+    expect(plannedTip).not.toContain('stated as 0');
+    const ucTip = tooltipFor('Under construction');
+    expect(ucTip).not.toContain('stated as 0');
+    expect(ucTip).not.toContain(planned);
+    cleanup();
+    // The tile (inventory + under-construction rows) carries the inventory sentence, not the planned one.
+    const tile = supplyGrowthTile(shape);
+    const tileRender = render(<span>{tile.value}</span>);
+    const tileTrigger = tileRender.container.querySelector('[data-refused]') as HTMLElement;
+    expect(tileTrigger).toBeTruthy();
+    hover(tileTrigger);
+    const tileTip = screen.getByRole('tooltip').textContent ?? '';
+    expect(tileTip).toContain(inventory);
+    expect(tileTip).not.toContain('Planned projects');
+    cleanup();
+    vi.useRealTimers();
   });
 
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {

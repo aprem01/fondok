@@ -533,12 +533,36 @@ export type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' 
 // the inventory or Planned dash; a row no sentence names gets the ontology
 // text alone. The pipeline-filter note names no row.
 const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
-  existing: /existing submarket inventory/i,
+  existing: /^submarket inventory:|existing submarket inventory/i,
   under_construction: /under.construction|^supply pipeline not in/i,
   final_planning: /final.planning/i,
   planned: /\bplanned\b/i,
   supply_change: null,
 };
+
+// Review 10 (nit F): a sentence that LEADS with a row's stable key belongs to
+// that row alone — the words after the key (a document name such as "CoStar
+// Planned & Under Construction Pipeline.xlsx") never route it to another row.
+// The worker writes the inventory sentence this way ("Submarket inventory:
+// stated as 0 in <document> — treated as not stated."); the stage sentences
+// still route by their words (ROW_SENTENCE) until they carry a key too.
+const ROW_KEY: Record<SupplyRowKey, RegExp | null> = {
+  existing: /^submarket inventory:/i,
+  under_construction: /^under construction:/i,
+  final_planning: /^final planning:/i,
+  planned: /^planned:/i,
+  supply_change: null,
+};
+
+/** The row a detail sentence is keyed to, or null when it has no leading key. */
+export function supplySentenceKey(sentence: string): SupplyRowKey | null {
+  const s = sentence.trimStart();
+  for (const key of Object.keys(ROW_KEY) as SupplyRowKey[]) {
+    const re = ROW_KEY[key];
+    if (re && re.test(s)) return key;
+  }
+  return null;
+}
 
 /**
  * The worker detail sentences about the given rows, in the worker's order;
@@ -556,7 +580,11 @@ export function pickSupplyDetail(
   if (code === 'no_document') return detail?.trim() || undefined;
   const sentences = splitDetailSentences(stripPipelineFilterNote(detail, note));
   const regexes = rows.map((r) => ROW_SENTENCE[r]).filter((re): re is RegExp => re != null);
-  const picked = sentences.filter((s) => regexes.some((re) => re.test(s)));
+  const picked = sentences.filter((s) => {
+    const keyed = supplySentenceKey(s);
+    if (keyed) return rows.includes(keyed); // keyed sentence: the key decides, the words do not
+    return regexes.some((re) => re.test(s));
+  });
   return picked.length ? picked.join(' ') : undefined;
 }
 

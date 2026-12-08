@@ -896,7 +896,7 @@ def test_qa5_r9_a_stated_inventory_of_zero_is_a_blank_not_zero_rooms() -> None:
     assert s.under_construction_rooms == 1326 and s.under_construction_reason is None
     assert s.under_construction_pct is None and s.under_construction_pct_basis is None
     assert s.reason == REASON_NO_SOURCE
-    assert s.detail == f"existing submarket inventory is stated as 0 in {DOC_A} — treated as not stated."
+    assert s.detail == f"Submarket inventory: stated as 0 in {DOC_A} — treated as not stated."
     assert any(r.field_name == "property_overview.existing_inventory_rooms" and r.value == 0 for r in s.inputs)
 
 
@@ -913,7 +913,7 @@ def test_qa5_r9_a_stated_inventory_of_zero_beside_an_unsummable_stage_keeps_both
     assert s.under_construction_rooms is None and s.under_construction_reason == REASON_LISTED_WITHOUT_COUNTS
     assert s.reason == REASON_LISTED_WITHOUT_COUNTS
     assert s.detail is not None
-    assert "existing submarket inventory is stated as 0" in s.detail
+    assert "Submarket inventory: stated as 0" in s.detail
     assert "Under-construction projects are listed without key counts" in s.detail
     assert "not in the uploaded reports" not in s.detail
 
@@ -973,3 +973,20 @@ def test_qa5_r10_only_zero_candidates_still_take_the_stated_zero_rule() -> None:
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.existing_rooms is None and s.existing_reason == REASON_NO_SOURCE
     assert s.detail is not None and "stated as 0" in s.detail
+
+
+def test_qa5_r10_f_stated_zero_sentence_leads_with_the_row_key_whatever_the_document_is_called() -> None:
+    """Review 10 (nit F): the inventory sentence starts with "Submarket
+    inventory:" and the document name sits after it, so a report called
+    "CoStar Planned & Under Construction Pipeline.xlsx" cannot be mistaken for
+    a Planned / Under-construction sentence by the web's router."""
+    doc = "CoStar Planned & Under Construction Pipeline.xlsx"
+    rows = [
+        _row("property_overview.submarket", "Miami Beach", page=1),
+        _row("property_overview.existing_inventory_rooms", 0, page=3, doc=doc),
+        _row("property_overview.rooms_under_construction_count", 1326, page=3, doc=doc),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.existing_rooms is None and s.existing_reason == REASON_NO_SOURCE
+    assert s.detail == f"Submarket inventory: stated as 0 in {doc} — treated as not stated."
+    assert s.detail.startswith("Submarket inventory:")

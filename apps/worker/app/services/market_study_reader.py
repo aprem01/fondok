@@ -1167,8 +1167,13 @@ def read_supply_growth(
             + " — no room total can be summed for them."
         )
     if inventory_stated_zero and existing is not None:
+        # Review 10 (nit F): the sentence leads with the row's stable key
+        # ("Submarket inventory:") so the web routes it to that row by the key,
+        # not by words — a document named "CoStar Planned & Under Construction
+        # Pipeline.xlsx" must not drag it onto the Planned / Under construction
+        # dashes.
         details.append(
-            f"existing submarket inventory is stated as 0 in {existing[2].doc_name or 'the market study'}"
+            f"Submarket inventory: stated as 0 in {existing[2].doc_name or 'the market study'}"
             " — treated as not stated."
         )
     if uc_pct is None:
