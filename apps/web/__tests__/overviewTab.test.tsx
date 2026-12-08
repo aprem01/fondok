@@ -2368,7 +2368,9 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('83.0% / $229'));
     expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.monthly_average);
-    expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('12-month average of the STR monthly rows (no stated TTM line)');
+    // Review 7 (nit E): a count of rows, never a "12-month window" claim the worker does not check.
+    expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('mean of the latest 12 monthly STR rows (no stated TTM line)');
+    expect(TRAILING_12_BASIS_LABEL.monthly_average).not.toMatch(/window|12-month average/);
   });
 
   it('a half-stated STR TTM line prints the stated metric and a dash for the other — as Index Analysis does (review-2 nit E)', async () => {

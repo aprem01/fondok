@@ -692,8 +692,11 @@ a metric whose index is missing shows a dash rather than a substitute. The Overv
 “Trailing-12 Occupancy / ADR” row reads the same stated subject TTM line of the STR report
 (`ttm_performance.subject.occupancy_pct` / `adr_usd` — the figures Index Analysis prints) and
 names that basis (“STR TTM”); only a deal whose STR history has at least twelve monthly rows but
-no stated TTM line falls back to the unweighted average of the latest twelve, and the row then says
-so (“12-month average”). Fewer than twelve monthly rows and no stated line give a dash that names
+no stated TTM line falls back to the unweighted mean of the latest twelve monthly rows on file, and
+the row then says so (“mean of the latest 12 monthly STR rows”). That is a count of rows, not a
+checked calendar window: the gate counts twelve distinct monthly periods and the mean takes the
+latest twelve rows as filed, without verifying that they are consecutive months, so the label makes
+no window claim. Fewer than twelve monthly rows and no stated line give a dash that names
 the count (“5 monthly STR rows on file”) — a shorter average is never printed under a
 trailing-twelve heading. The two are never mixed: a half-stated line (occupancy without ADR, or the
 reverse) prints the stated metric and a dash for the missing one — exactly as Index Analysis prints
