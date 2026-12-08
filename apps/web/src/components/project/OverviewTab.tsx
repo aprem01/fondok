@@ -334,6 +334,15 @@ export const TRAILING_12_BASIS_LABEL: Record<Trailing12Basis, string> = {
  * "Trailing-12" heading: fewer than twelve monthly STR rows and no stated TTM
  * line give a dash, and this line says how many rows there were.
  */
+/** Review 6 (nit C) — a half-stated STR TTM line: the row's sub names the metric the line lacks. */
+export function trailing12HalfStatedNote(missing: 'occupancy' | 'adr'): string {
+  return missing === 'adr' ? 'ADR not stated on the TTM line' : 'Occupancy not stated on the TTM line';
+}
+
+/** Review 6 (nit C) — the Trailing-12 dash when the deal has no STR source at all. */
+export const TRAILING_12_NO_STR_SOURCE =
+  'No STR report with a stated TTM subject line or a monthly series is on the deal, so there is no trailing-twelve to read.';
+
 export function trailing12ShortHistoryLabel(months: number): string {
   return `${months} monthly STR ${months === 1 ? 'row' : 'rows'} on file — no twelve-month window to average, and no stated TTM line`;
 }
@@ -1046,7 +1055,14 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           : '—',
         '→ Historical P&L', 'pl',
         meta.trailingBasis
-          ? { labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis], sub: TRAILING_12_BASIS_LABEL[meta.trailingBasis] }
+          ? {
+              labelSub: TRAILING_12_BASIS_LABEL[meta.trailingBasis],
+              // Review 6 (nit C): a half-stated STR TTM line names the metric it lacks.
+              sub:
+                meta.trailingBasis === 'str_ttm' && (meta.trailingOcc == null) !== (meta.trailingAdr == null)
+                  ? trailing12HalfStatedNote(meta.trailingOcc == null ? 'occupancy' : 'adr')
+                  : TRAILING_12_BASIS_LABEL[meta.trailingBasis],
+            }
           // Review 4: no figure because the STR history is shorter than twelve months — say how short.
           : meta.trailingOcc == null && meta.trailingAdr == null && meta.trailingMonths != null && meta.trailingMonths < 12
             // Review 5 (nit D): the dash carries a reason too, so the row's Refused
@@ -1057,7 +1073,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
                 reason: 'short_history',
                 reasonDetail: trailing12ShortHistoryLabel(meta.trailingMonths),
               }
-            : undefined),
+            // Review 6 (nit C): no STR source at all — a reasoned dash like the Floors row.
+            : meta.trailingOcc == null && meta.trailingAdr == null
+              ? { reason: 'no_source', reasonDetail: TRAILING_12_NO_STR_SOURCE }
+              : undefined),
       ...brandRows(),
       lnk('positioning', 'Positioning', positioningTiers.find((p) => p.id === positioningId)?.label ?? '—', '→ Investment Profile', ''),
     ];

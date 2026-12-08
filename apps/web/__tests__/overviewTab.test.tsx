@@ -39,7 +39,7 @@
  *     R-058 Exit NOI on the Exit section (`terminal_noi_usd` ?? `terminal_noi`).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import type { EngineOutputsResponse, TimelineResponse } from '@/lib/api';
 
@@ -211,7 +211,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
 }));
 
 import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
-import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL, trailing12ShortHistoryLabel } from '@/components/project/OverviewTab';
+import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL, TRAILING_12_NO_STR_SOURCE, trailing12HalfStatedNote, trailing12ShortHistoryLabel } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
 import { calDealYears, calExitYear } from './fixtures/dealYears';
@@ -2348,6 +2348,12 @@ describe('OverviewTab — Capitalization states each leverage basis (R2-I-1)', (
 describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
   const trailingSub = () =>
     rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-testid="overview-row-label-sub"]')?.textContent ?? null;
+  // The row's `sub` is the popover line: click the row label, read the dialog.
+  const trailingPopover = () => {
+    const row = rowFor('Trailing-12 Occupancy / ADR');
+    fireEvent.click(within(row).getByText('Trailing-12 Occupancy / ADR'));
+    return screen.getByRole('dialog', { name: /Where Trailing-12 Occupancy \/ ADR came from/i }).textContent ?? '';
+  };
 
   it('prints the STR report\'s stated TTM line (82.9% / $233) with the "STR TTM" basis', async () => {
     overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
@@ -2370,11 +2376,26 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / —'));
     expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
+    // Review-6 nit C: the popover names the metric the TTM line lacks; the basis stays under the label.
+    expect(trailingPopover()).toContain(trailing12HalfStatedNote('adr'));
+    expect(trailing12HalfStatedNote('adr')).toBe('ADR not stated on the TTM line');
     unmount();
 
     overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
     render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('— / $233'));
+    expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
+    expect(trailingPopover()).toContain(trailing12HalfStatedNote('occupancy'));
+    expect(trailing12HalfStatedNote('occupancy')).toBe('Occupancy not stated on the TTM line');
+  });
+
+  it('a fully stated TTM line keeps the basis as its popover line — no missing-metric note (review-6 nit C)', async () => {
+    overviewRef.value = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.45, trailing_12_basis: 'str_ttm' };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('82.9% / $233'));
+    const popover = trailingPopover();
+    expect(popover).toContain(TRAILING_12_BASIS_LABEL.str_ttm);
+    expect(popover).not.toContain('not stated on the TTM line');
   });
 
   it('fewer than twelve monthly STR rows (and no stated line) print a dash that names the count — never a shorter average (review-4 important B)', async () => {
@@ -2410,5 +2431,27 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
     expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
     expect(trailingSub()).toBeNull();
+  });
+
+  it('no STR source at all: the dash is a reasoned Refused glyph (`no_source`) whose tooltip says there is no trailing-twelve to read — like the Floors row (review-6 nit C)', async () => {
+    overviewRef.value = {};
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    const row = rowFor('Trailing-12 Occupancy / ADR');
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    const trigger = row.querySelector('[data-refused]') as HTMLElement | null;
+    expect(trigger?.getAttribute('data-refused')).toBe('no_source');
+    expect(trigger?.getAttribute('aria-label')).toBe(REASONS.no_source.label);
+    expect(REASONS.no_source.label).toBe('No matching field');
+    vi.useFakeTimers();
+    try {
+      fireEvent.mouseEnter(trigger!);
+      act(() => { vi.advanceTimersByTime(400); });
+      const tip = screen.getByRole('tooltip').textContent ?? '';
+      expect(tip).toContain(TRAILING_12_NO_STR_SOURCE);
+      expect(TRAILING_12_NO_STR_SOURCE).toBe('No STR report with a stated TTM subject line or a monthly series is on the deal, so there is no trailing-twelve to read.');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
