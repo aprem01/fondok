@@ -660,6 +660,13 @@ TRAILING_12_BASIS_LABEL: dict[str, str] = {
     "monthly_average": "mean of the latest 12 monthly STR rows (no stated TTM line)",
 }
 
+#: Review 13 (nit B) — the basis in a form that fits the IC deck's 3.0in KPI
+#: value box on one line; the full sentence above travels in the slide notes.
+TRAILING_12_BASIS_DECK_LABEL: dict[str, str] = {
+    "str_ttm": "STR TTM (stated line)",
+    "monthly_average": "12-month mean (no TTM line)",
+}
+
 
 def resolve_trailing_12(
     blend: TtmBlend | MarketTtmBlendBlock | None,
@@ -1048,6 +1055,11 @@ class Trailing12Read:
         """Review 11 (nit D): the basis worded for a reader — the ONE source the
         Overview row and the IC deck print (``TRAILING_12_BASIS_LABEL``)."""
         return TRAILING_12_BASIS_LABEL[self.basis] if self.basis else None
+
+    @property
+    def basis_deck_label(self) -> str | None:
+        """Review 13 (nit B): the one-line deck form (``TRAILING_12_BASIS_DECK_LABEL``)."""
+        return TRAILING_12_BASIS_DECK_LABEL[self.basis] if self.basis else None
 
 
 async def read_trailing_12(

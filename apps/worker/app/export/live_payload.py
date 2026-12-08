@@ -954,7 +954,8 @@ async def _documents_reviewed(session: AsyncSession, deal_id: str, tenant_id: st
 
 
 async def _market_kpis(
-    session: AsyncSession, deal_id: str, tenant_id: str, *, city: str | None
+    session: AsyncSession, deal_id: str, tenant_id: str, *, city: str | None,
+    notes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """A small, real submarket-KPI dict for the deck.
 
@@ -973,6 +974,10 @@ async def _market_kpis(
     (the stated TTM line) and ``read_trailing_12`` — never the whole Market
     tab (no pipeline / demand / comp-set derivation, no market-study reader),
     and their log lines carry this caller's label, not ``market_overview``.
+
+    Review 13 (nit B): the slide's "Trailing-12 basis" is the one-line deck
+    form; the full basis sentence is written into ``notes`` (when a dict is
+    passed) and the builder puts it in the slide notes.
     """
     kpis: dict[str, Any] = {
         "Submarket": city
@@ -1007,8 +1012,10 @@ async def _market_kpis(
                 kpis["Trailing-12 ADR"] = unavailable(
                     ReasonCode.NO_SOURCE, TRAILING_12_HALF_STATED["adr"], "market.trailing_12_adr"
                 )
-            if trailing.basis_label:
-                kpis["Trailing-12 basis"] = trailing.basis_label
+            if trailing.basis_deck_label:
+                kpis["Trailing-12 basis"] = trailing.basis_deck_label
+                if notes is not None and trailing.basis_label:
+                    notes["Trailing-12 basis"] = trailing.basis_label
         elif trailing.months is not None and trailing.months < 12:
             # Review 13 (nit A): a short history is a REASONED refusal — on the
             # slide and in the Refusals sheet — not a silent omission.
@@ -2131,7 +2138,12 @@ async def _assemble_live_payload(
     if segments:
         model["segments_by_year"] = segments
 
-    model["market"] = {"kpis": await _market_kpis(session, deal_id, tenant_id, city=city)}
+    kpi_notes: dict[str, str] = {}
+    model["market"] = {
+        "kpis": await _market_kpis(session, deal_id, tenant_id, city=city, notes=kpi_notes),
+        # Review 13 (nit B): the full basis sentence for the slide notes.
+        "kpi_notes": kpi_notes,
+    }
 
     # ── Wave 2/3 conditional sheets + PPTX scenario cards. Each key is set
     # ── only when the live deal has data for it (see the helper block above);

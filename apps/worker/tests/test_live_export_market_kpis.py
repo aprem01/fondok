@@ -62,7 +62,7 @@ async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpa
     assert basis == "str_ttm"
     assert kpis["Trailing-12 Occupancy"] == f"{occ * 100:.1f}%" == "82.9%"  # type: ignore[operator]
     assert kpis["Trailing-12 ADR"] == f"${adr:,.0f}" == "$233"
-    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_LABEL["str_ttm"]
+    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
     # The old raw mean (eleven real months + one zero-filled) was a different figure.
     raw = trailing_12_occ_adr(rows)
     assert raw is not None and f"{raw[0] * 100:.1f}%" != kpis["Trailing-12 Occupancy"]
@@ -76,7 +76,7 @@ async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monk
     assert basis == "monthly_average"
     assert kpis["Trailing-12 Occupancy"] == f"{occ * 100:.1f}%" == "83.0%"  # type: ignore[operator]
     assert kpis["Trailing-12 ADR"] == f"${adr:,.0f}" == "$229"
-    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_LABEL["monthly_average"]
+    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["monthly_average"]
 
 
 async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(monkeypatch) -> None:
@@ -150,18 +150,27 @@ async def test_deck_kpis_run_only_the_two_str_reads_not_the_market_tab(monkeypat
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=blend)
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     assert kpis["Trailing-12 Occupancy"] == "82.9%" and kpis["Trailing-12 ADR"] == "$233"
-    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_label
+    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
 
 
-def _kpi_slide_text(path: Path) -> str:
+def _kpi_slide(path: Path):
     from pptx import Presentation
 
     prs = Presentation(str(path))
     for slide in prs.slides:
         texts = [sh.text_frame.text for sh in slide.shapes if sh.has_text_frame]
         if any("Submarket KPIs" in t for t in texts):
-            return "\n".join(texts)
+            return slide, "\n".join(texts)
     raise AssertionError("no Submarket KPIs slide in the deck")
+
+
+def _kpi_slide_text(path: Path) -> str:
+    return _kpi_slide(path)[1]
+
+
+def _kpi_slide_notes(path: Path) -> str:
+    slide, _ = _kpi_slide(path)
+    return slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else ""
 
 
 TRAILING_12_KEYS = ("Trailing-12 Occupancy", "Trailing-12 ADR", "Trailing-12 basis")
@@ -179,20 +188,31 @@ async def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(monkey
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=market_api.MarketTtmBlendBlock.of(_blend()))
     model = kimpton_model()
     fixture_kpis = dict(model["market"]["kpis"])
-    live = await live_payload._market_kpis(None, DEAL, TENANT, city=fixture_kpis["Submarket"])  # type: ignore[arg-type]
+    fixture_notes = dict(model["market"]["kpi_notes"])
+    live_notes: dict[str, str] = {}
+    live = await live_payload._market_kpis(None, DEAL, TENANT, city=fixture_kpis["Submarket"], notes=live_notes)  # type: ignore[arg-type]
 
-    # The live payload's trailing-twelve: the stated line, the worker's label dict.
+    # The live payload's trailing-twelve: the stated line; the slide form of the
+    # basis on the row, the worker's full sentence in the notes (review 13, nit B).
     assert live["Trailing-12 Occupancy"] == "82.9%" and live["Trailing-12 ADR"] == "$233"
-    assert live["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_LABEL["str_ttm"]
-    # The fixture mirrors it exactly (keys and values).
+    assert live["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
+    assert live_notes == {"Trailing-12 basis": market_api.TRAILING_12_BASIS_LABEL["str_ttm"]}
+    # The fixture mirrors both exactly (keys and values).
     assert {k: fixture_kpis[k] for k in TRAILING_12_KEYS} == {k: live[k] for k in TRAILING_12_KEYS}
+    assert fixture_notes == live_notes
 
     model["market"]["kpis"] = {**live, **{k: v for k, v in fixture_kpis.items() if k not in live}}
+    model["market"]["kpi_notes"] = live_notes
+    from app.export.presentation import kpi_panel_overflow
+
+    assert kpi_panel_overflow(model["market"]["kpis"]) == []
     out = build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "presentation.pptx")
     text = _kpi_slide_text(Path(out))
     assert "Trailing-12 Occupancy" in text and "82.9%" in text
     assert "Trailing-12 ADR" in text and "$233" in text
-    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
+    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
+    assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] not in text  # the long sentence is not on the slide
+    assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in _kpi_slide_notes(Path(out))
     assert "RGI" in text and "112.2" in text  # the fixture's other KPIs still ride along
     assert "76.2%" not in text and "$312" not in text and "$238" not in text
 
@@ -207,7 +227,48 @@ def test_kimpton_fixture_deck_renders_its_kpi_slide(tmp_path: Path) -> None:
     text = _kpi_slide_text(Path(out))
     assert "Trailing-12 Occupancy" in text and "82.9%" in text
     assert "Trailing-12 ADR" in text and "$233" in text
-    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
+    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
+    assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in _kpi_slide_notes(Path(out))
+
+
+# ── Review 13 (nit B): the KPI panel's geometry is checked, not assumed ──────
+
+
+def test_kpi_panel_geometry_rows_times_step_stay_inside_the_panel() -> None:
+    from app.export import presentation as pp
+
+    bottom = pp.KPI_PANEL_TOP + pp.KPI_PANEL_HEIGHT
+    last_row_bottom = pp.KPI_ROW_TOP + (pp.KPI_PANEL_MAX_ROWS - 1) * pp.KPI_ROW_STEP + pp.KPI_ROW_HEIGHT
+    assert last_row_bottom <= bottom < last_row_bottom + pp.KPI_ROW_STEP  # max rows is the most that fit
+    assert pp.KPI_PANEL_MAX_ROWS == 11
+    # The deck forms fit one line; the full sentences would not.
+    for short in market_api.TRAILING_12_BASIS_DECK_LABEL.values():
+        assert len(short) <= pp.KPI_VALUE_MAX_CHARS
+    for long in market_api.TRAILING_12_BASIS_LABEL.values():
+        assert len(long) > pp.KPI_VALUE_MAX_CHARS
+    assert set(market_api.TRAILING_12_BASIS_DECK_LABEL) == set(market_api.TRAILING_12_BASIS_LABEL)
+    fits = {f"K{i}": "v" for i in range(pp.KPI_PANEL_MAX_ROWS)}
+    assert pp.kpi_panel_overflow(fits) == []
+    assert pp.kpi_panel_overflow({**fits, "one more": "v"}) == [f"{pp.KPI_PANEL_MAX_ROWS + 1} KPI rows; the panel holds {pp.KPI_PANEL_MAX_ROWS}"]
+    assert pp.kpi_panel_overflow({"K": "x" * (pp.KPI_VALUE_MAX_CHARS_SMALL + 1)})[0].startswith("'K': value of")
+
+
+def test_kpi_panel_overflow_rows_and_overlong_values_go_to_the_notes(tmp_path: Path) -> None:
+    from app.export import build_pptx
+    from app.export import presentation as pp
+    from tests.fixtures.kimpton_export_payload import kimpton_deal, kimpton_memo, kimpton_model
+
+    model = kimpton_model()
+    long_value = "L" * (pp.KPI_VALUE_MAX_CHARS_SMALL + 20)
+    kpis = {f"Row {i}": f"v{i}" for i in range(pp.KPI_PANEL_MAX_ROWS)}
+    kpis["Row long"] = long_value  # the 12th row — past the panel
+    kpis["Row 0"] = long_value  # an overlong value on a visible row
+    model["market"] = {"kpis": kpis, "kpi_notes": {}}
+    out = build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "presentation.pptx")
+    text, notes = _kpi_slide_text(Path(out)), _kpi_slide_notes(Path(out))
+    assert "Row long" not in text and f"Not shown on the slide (panel full) — Row long: {long_value}" in notes
+    assert long_value not in text and f"Row 0: {long_value}" in notes
+    assert "L" * (pp.KPI_VALUE_MAX_CHARS_SMALL - 1) + "…" in text
     assert "76.2%" not in text and "$312" not in text and "RevPAR (TTM)" not in text
 
 
@@ -220,7 +281,7 @@ async def test_deck_kpis_on_a_half_stated_line_refuse_the_missing_metric_with_it
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     assert kpis["Trailing-12 Occupancy"] == "82.9%"
     assert kpis["Trailing-12 ADR"] == f"not available: {live_payload.TRAILING_12_HALF_STATED['adr']}" == "not available: the TTM line states no ADR"
-    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_label
+    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
     assert "$229" not in str(kpis)  # never the monthly mean for the missing half
 
     no_occ = market_api.MarketTtmBlendBlock.of(_blend(subject_occupancy_pct=None))
@@ -249,5 +310,5 @@ async def test_deck_slide_prints_the_half_stated_note(monkeypatch, tmp_path: Pat
     text = _kpi_slide_text(Path(out))
     assert "82.9%" in text
     assert "not available: the TTM line states no ADR" in text
-    assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in text
+    assert market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
     assert "$233" not in text and "$229" not in text

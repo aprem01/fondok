@@ -21,6 +21,7 @@ saying why there is none.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,8 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.slide import Slide
 from pptx.util import Inches, Pt
+
+logger = logging.getLogger(__name__)
 
 from .readiness import readiness_footer
 from .refusals import (
@@ -344,6 +347,37 @@ def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str
     )
 
 
+# ── Review 13 (nit B): the Submarket KPI panel's geometry, in inches ─────────
+# The panel is a filled box; rows start KPI_ROW_TOP below the slide top and
+# step KPI_ROW_STEP; each value box is KPI_VALUE_WIDTH × KPI_ROW_HEIGHT at
+# 11pt bold. A value longer than one line (≈ KPI_VALUE_MAX_CHARS) would wrap
+# into the next row, so it is printed smaller (9pt, two lines fit in the
+# step); a value no two lines can hold is cut with an ellipsis and its full
+# text goes to the slide notes, as does any row past KPI_PANEL_MAX_ROWS.
+KPI_PANEL_TOP = 1.3
+KPI_PANEL_HEIGHT = 5.6
+KPI_ROW_TOP = 2.1
+KPI_ROW_STEP = 0.42
+KPI_ROW_HEIGHT = 0.32
+KPI_VALUE_WIDTH = 3.0
+KPI_VALUE_MAX_CHARS = 34  # one line at 11pt bold in 3.0in
+KPI_VALUE_MAX_CHARS_SMALL = 84  # two lines at 9pt in 3.0in
+KPI_PANEL_MAX_ROWS = int((KPI_PANEL_TOP + KPI_PANEL_HEIGHT - KPI_ROW_TOP - KPI_ROW_HEIGHT) // KPI_ROW_STEP) + 1
+
+
+def kpi_panel_overflow(kpis: dict[str, Any]) -> list[str]:
+    """What would not fit the Submarket KPI panel as laid out: rows past
+    ``KPI_PANEL_MAX_ROWS`` and values no two 9pt lines can hold. Empty when the
+    panel fits — the tests pin the live payload and the fixture to empty."""
+    problems: list[str] = []
+    if len(kpis) > KPI_PANEL_MAX_ROWS:
+        problems.append(f"{len(kpis)} KPI rows; the panel holds {KPI_PANEL_MAX_ROWS}")
+    for k, v in kpis.items():
+        if len(str(v)) > KPI_VALUE_MAX_CHARS_SMALL:
+            problems.append(f"{k!r}: value of {len(str(v))} chars exceeds {KPI_VALUE_MAX_CHARS_SMALL}")
+    return problems
+
+
 def _slide_property_market(prs: Presentation, deal: dict[str, Any], model: dict[str, Any]) -> None:
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
@@ -379,7 +413,7 @@ def _slide_property_market(prs: Presentation, deal: dict[str, Any], model: dict[
         y += 0.42
 
     # Right column — submarket KPIs
-    _add_filled_box(slide, 6.85, 1.3, 6.0, 5.6, GRAY_50)
+    _add_filled_box(slide, 6.85, KPI_PANEL_TOP, 6.0, KPI_PANEL_HEIGHT, GRAY_50)
     _add_textbox(slide, 7.15, 1.5, 5.5, 0.4, "Submarket KPIs", 14, True, INK)
     # Only what the payload states — never a sample submarket.
     kpis = market.get("kpis") or {
@@ -387,11 +421,29 @@ def _slide_property_market(prs: Presentation, deal: dict[str, Any], model: dict[
             ReasonCode.NO_SOURCE, "no market data on the deal", "market.kpis"
         )
     }
-    y = 2.1
-    for k, v in kpis.items():
-        _add_textbox(slide, 7.15, y, 2.8, 0.32, str(k), 10, False, INK_500)
-        _add_textbox(slide, 9.95, y, 3.0, 0.32, str(v), 11, True, INK)
-        y += 0.42
+    # Review 13 (nit B): the full-sentence companions of short slide values
+    # (the trailing-12 basis), plus anything the panel could not hold.
+    notes: list[str] = [f"{k}: {v}" for k, v in (market.get("kpi_notes") or {}).items()]
+    overflow = kpi_panel_overflow(kpis)
+    if overflow:
+        logger.warning("deck Submarket KPIs: %s", "; ".join(overflow))
+    y = KPI_ROW_TOP
+    for i, (k, v) in enumerate(kpis.items()):
+        text = str(v)
+        if i >= KPI_PANEL_MAX_ROWS:
+            notes.append(f"Not shown on the slide (panel full) — {k}: {text}")
+            continue
+        _add_textbox(slide, 7.15, y, 2.8, KPI_ROW_HEIGHT, str(k), 10, False, INK_500)
+        if len(text) <= KPI_VALUE_MAX_CHARS:
+            _add_textbox(slide, 9.95, y, KPI_VALUE_WIDTH, KPI_ROW_HEIGHT, text, 11, True, INK)
+        else:
+            if len(text) > KPI_VALUE_MAX_CHARS_SMALL:
+                notes.append(f"{k}: {text}")
+                text = text[: KPI_VALUE_MAX_CHARS_SMALL - 1] + "…"
+            _add_textbox(slide, 9.95, y, KPI_VALUE_WIDTH, KPI_ROW_STEP - 0.04, text, 9, False, INK)
+        y += KPI_ROW_STEP
+    if notes:
+        slide.notes_slide.notes_text_frame.text = "\n".join(notes)
 
 
 def _slide_operating(prs: Presentation, model: dict[str, Any]) -> None:

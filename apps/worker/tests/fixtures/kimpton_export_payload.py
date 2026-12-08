@@ -332,12 +332,16 @@ def kimpton_model() -> dict[str, Any]:
                 # with its basis, never a raw mean of the monthly rows.
                 "Trailing-12 Occupancy": "82.9%",
                 "Trailing-12 ADR": "$233",
-                "Trailing-12 basis": "STR TTM — the report's stated trailing-twelve-month subject line",
+                # Review 13 (nit B): the one-line deck form; the full sentence is in kpi_notes.
+                "Trailing-12 basis": "STR TTM (stated line)",
                 "RGI": "112.2",
                 "Supply Pipeline": "414 rooms (2.2%)",
                 "Demand Growth": "4.8%",
                 "Supply Growth": "1.2%",
                 "Comp Set Avg Cap": "6.1%",
+            },
+            "kpi_notes": {
+                "Trailing-12 basis": "STR TTM — the report's stated trailing-twelve-month subject line",
             },
         },
         # ────────────── Wave 2 artifacts (W3.4 memo refresh) ─────────────
