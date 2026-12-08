@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -303,6 +303,75 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     const plannedText = tooltipFor('Planned');
     expect(plannedText).toContain('Planned projects are listed');
     expect(plannedText).not.toContain('Under-construction projects');
+  });
+
+  it('the pipeline-filter note (document names, market terms) is removed before the detail is split, and a period inside "St. Louis" is not a sentence end (review-7 nit D)', () => {
+    const uc = 'under-construction rooms not in the uploaded reports.';
+    const note =
+      'no pipeline rows for St. Louis in St. Louis Pipeline Export.xlsx. The 2 projects listed are from Under Construction Export.xlsx, not from St. Louis Pipeline Export.xlsx.';
+    const shape: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      under_construction_rooms: null,
+      under_construction_pct: null,
+      under_construction_pct_basis: null,
+      under_construction_rooms_basis: null,
+      planned_rooms: null,
+      planned_rooms_basis: null,
+      pipeline_hotels: [hotel(5, null, 'planned'), hotel(6, null, 'planned')],
+      pipeline_filter: { terms: ['St. Louis'], matched: 0, total: 7, doc_name: 'St. Louis Pipeline Export.xlsx', note },
+      reason: 'no_source',
+      detail: `${PLANNED_DETAIL} ${uc} ${note}`,
+      existing_reason: null,
+      under_construction_reason: 'no_source',
+      final_planning_reason: null,
+      planned_reason: 'listed_without_counts',
+      supply_change_reason: 'no_source',
+    };
+    const tooltipFor = (label: string): string => {
+      vi.useFakeTimers();
+      const { container, unmount } = render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+      const rowEl = within(container)
+        .getAllByText(label)
+        .find((el) => !el.closest('[data-testid="pipeline-hotels"]'))!.parentElement as HTMLElement;
+      hover(rowEl.querySelector('[data-refused]') as HTMLElement);
+      const text = screen.getByRole('tooltip').textContent ?? '';
+      unmount();
+      cleanup();
+      vi.useRealTimers();
+      return text;
+    };
+    const planned = tooltipFor('Planned');
+    expect(planned).toContain(PLANNED_DETAIL);
+    expect(planned).not.toContain('St. Louis');
+    expect(planned).not.toContain('Export.xlsx');
+    const ucText = tooltipFor('Under construction');
+    expect(ucText).toContain(uc);
+    expect(ucText).not.toContain('Under Construction Export');
+    expect(ucText).not.toContain('St. Louis');
+    // The note itself is on its own line, once, and not in the footer.
+    render(<SupplyPipeline compKeyCount={344} supply={shape} />);
+    expect(screen.getByTestId('pipeline-filter')).toHaveTextContent('St. Louis Pipeline Export.xlsx');
+    expect(screen.getByTestId('pipeline-footer')).not.toHaveTextContent('Export.xlsx');
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(PLANNED_DETAIL);
+  });
+
+  it('splitDetailSentences / stripPipelineFilterNote: ". " is a boundary, an abbreviation\'s period and " — " are not (review-7 nit D)', () => {
+    expect(splitDetailSentences(`St. Louis stock is listed in the report. ${PLANNED_DETAIL}`)).toEqual([
+      'St. Louis stock is listed in the report.',
+      PLANNED_DETAIL,
+    ]);
+    expect(splitDetailSentences('Ft. Lauderdale rows were not counted. existing submarket inventory not in the uploaded reports.')).toEqual([
+      'Ft. Lauderdale rows were not counted.',
+      'existing submarket inventory not in the uploaded reports.',
+    ]);
+    expect(splitDetailSentences(PLANNED_DETAIL)).toEqual([PLANNED_DETAIL]);
+    expect(splitDetailSentences('')).toEqual([]);
+    expect(splitDetailSentences(null)).toEqual([]);
+    const note = 'no pipeline rows for St. Louis in St. Louis Pipeline Export.xlsx';
+    expect(stripPipelineFilterNote(`${PLANNED_DETAIL} ${note}`, note)).toBe(PLANNED_DETAIL);
+    expect(stripPipelineFilterNote(`${note} ${PLANNED_DETAIL}`, note)).toBe(PLANNED_DETAIL);
+    expect(stripPipelineFilterNote(PLANNED_DETAIL, null)).toBe(PLANNED_DETAIL);
+    expect(stripPipelineFilterNote(null, note)).toBe('');
   });
 
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {

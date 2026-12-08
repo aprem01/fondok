@@ -470,6 +470,45 @@ export function plainPipelineNote(note: string): string {
   return stripped ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : stripped;
 }
 
+/**
+ * Review 7 (nit D) — the worker's supply detail minus the pipeline-filter
+ * note. The note has its own line on the card, and it embeds document names
+ * and market terms ("St. Louis Pipeline Export.xlsx", "Under Construction
+ * Export.xlsx") that must never be read as a sentence about a pipeline row.
+ */
+export function stripPipelineFilterNote(detail: string | null | undefined, note: string | null | undefined): string {
+  const d = detail?.trim() ?? '';
+  const n = note?.trim();
+  if (!d || !n) return d;
+  return d.split(n).join(' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Review 7 (nit D) — the worker-authored detail as sentences. A boundary is a
+ * period followed by whitespace, except after a short capitalized token
+ * ("St. Louis", "Ft. Lauderdale", "Mt. Pleasant"), which is an abbreviation,
+ * not a sentence end. " — " is never a boundary: the worker's own sentences
+ * carry one mid-sentence ("… listed without key counts (…) — no room total
+ * can be summed for them."). No regex lookbehind (review-7 important A).
+ */
+export function splitDetailSentences(detail: string | null | undefined): string[] {
+  const text = detail?.trim() ?? '';
+  if (!text) return [];
+  const out: string[] = [];
+  const boundary = /\.\s+/g;
+  let start = 0;
+  let m: RegExpExecArray | null;
+  while ((m = boundary.exec(text)) !== null) {
+    const before = text.slice(start, m.index);
+    if (/(^|[\s(])[A-Z][a-z]{0,2}$/.test(before)) continue;
+    out.push(text.slice(start, m.index + 1));
+    start = m.index + m[0].length;
+  }
+  const rest = text.slice(start).trim();
+  if (rest) out.push(rest);
+  return out;
+}
+
 /** FON-126 — separator for lists of hotel names (a name can contain a comma). */
 export const HOTEL_NAME_SEP = ' · ';
 
@@ -1188,10 +1227,12 @@ export function SupplyPipeline({
   // story on the inventory or Planned dash; a row no sentence names gets the
   // ontology text alone. The pipeline-filter note names no row.
   type SupplyRowKey = 'existing' | 'under_construction' | 'final_planning' | 'planned' | 'supply_change';
-  // Review 7 (important A): no regex lookbehind here — SWC cannot downlevel it
-  // and the Safari < 16.4 in Next 14's browserslist fails to PARSE the whole
-  // Market chunk on one. Mark each ". " boundary, then split on the mark.
-  const detailSentences = (supply?.detail ?? '').replace(/\.\s+/g, '.\u0000').split('\u0000').filter(Boolean);
+  // Review 7 (important A + nit D): `splitDetailSentences` has no regex
+  // lookbehind (Safari < 16.4 cannot parse one) and never splits inside an
+  // abbreviation; the pipeline-filter note — document names, market terms —
+  // is removed BEFORE splitting so none of it is read onto a row.
+  const detailBody = stripPipelineFilterNote(supply?.detail, supply?.pipeline_filter?.note);
+  const detailSentences = splitDetailSentences(detailBody);
   const ROW_SENTENCE: Record<SupplyRowKey, RegExp | null> = {
     existing: /existing submarket inventory/i,
     under_construction: /under.construction|^supply pipeline not in/i,
@@ -1308,13 +1349,7 @@ export function SupplyPipeline({
   // Planned unsummable → bare "—"): it joins the footer whenever it is sent.
   // The pipeline-filter note has its own line under the table, so that
   // sentence is not repeated here.
-  const footerDetail = (() => {
-    const d = supply?.detail?.trim();
-    if (!d) return null;
-    const fnote = filter?.note?.trim();
-    const rest = fnote ? d.replace(fnote, '').replace(/\s{2,}/g, ' ').trim() : d;
-    return rest || null;
-  })();
+  const footerDetail = stripPipelineFilterNote(supply?.detail, filter?.note) || null;
   const footer =
     [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||
     'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).';
