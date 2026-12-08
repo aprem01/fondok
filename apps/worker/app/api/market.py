@@ -657,7 +657,7 @@ Trailing12Basis = Literal["str_ttm", "monthly_average"]
 #: Overview row prints under its label.
 TRAILING_12_BASIS_LABEL: dict[str, str] = {
     "str_ttm": "STR TTM — the report's stated trailing-twelve-month subject line",
-    "monthly_average": "mean of the latest 12 monthly STR rows (no stated TTM line)",
+    "monthly_average": "mean of the latest 12 monthly STR rows with both occupancy and ADR (no stated TTM line)",
 }
 
 #: Review 13 (nit B) — the basis in a form that fits the IC deck's 3.0in KPI

@@ -2383,7 +2383,8 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     await waitFor(() => expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('83.0% / $229'));
     expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.monthly_average);
     // Review 7 (nit E): a count of rows, never a "12-month window" claim the worker does not check.
-    expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('mean of the latest 12 monthly STR rows (no stated TTM line)');
+    expect(TRAILING_12_BASIS_LABEL.monthly_average).toBe('mean of the latest 12 monthly STR rows with both occupancy and ADR (no stated TTM line)');
+    expect(TRAILING_12_BASIS_LABEL.monthly_average).toContain('with both occupancy and ADR'); // review-13 nit C: complete rows, not rows on file
     expect(TRAILING_12_BASIS_LABEL.monthly_average).not.toMatch(/window|12-month average/);
   });
 

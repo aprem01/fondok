@@ -349,7 +349,9 @@ export const TRAILING_12_BASIS_LABEL: Record<Trailing12Basis, string> = {
   // Review 7 (nit E): the worker gates on twelve distinct monthly rows and
   // averages the latest twelve — it does not check that they are consecutive
   // months, so the label claims a count of rows, not a twelve-month window.
-  monthly_average: 'mean of the latest 12 monthly STR rows (no stated TTM line)',
+  // Review 13 (nit C): the twelve are the latest COMPLETE rows (occupancy and
+  // ADR both extracted), not the latest twelve on file — the label says so.
+  monthly_average: 'mean of the latest 12 monthly STR rows with both occupancy and ADR (no stated TTM line)',
 };
 
 /**

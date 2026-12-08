@@ -529,3 +529,26 @@ async def test_r12d_one_str_inputs_failure_logs_exactly_once(monkeypatch, caplog
     failures = [r for r in caplog.records if r.levelno >= logging.WARNING and r.name == "app.api.market"]
     assert len(failures) == 1, [r.getMessage() for r in failures]
     assert "STR inputs could not be built" in failures[0].getMessage()
+
+
+# ── Review 13 (nit C): the mean is of the latest 12 COMPLETE rows ─────────────
+
+
+def test_r13c_the_two_newest_rows_revpar_only_do_not_enter_or_displace_the_mean() -> None:
+    """Fourteen rows on file, the two NEWEST RevPAR-only: the mean is of the twelve
+    complete rows (the older ones), not of the latest twelve on file — and the label
+    says exactly that."""
+    from app.api.market import TRAILING_12_BASIS_LABEL
+    from app.engines.str_forecast import trailing_12_occ_adr
+
+    rows = KIMPTON_MONTHS + [_revpar_only("2025-11", 170.0), _revpar_only("2025-12", 180.0)]
+    assert trailing_12_month_count(rows) == 12 and trailing_12_rows_on_file(rows) == 14
+    occ, adr, basis = resolve_trailing_12(None, rows)
+    full_occ, full_adr, _ = resolve_trailing_12(None, KIMPTON_MONTHS)
+    assert basis == "monthly_average" and (occ, adr) == (full_occ, full_adr)
+    # The latest twelve ON FILE (two zero-filled) would have been a different, wrong figure.
+    latest_on_file = trailing_12_occ_adr(rows)
+    assert latest_on_file is not None and latest_on_file[0] != occ
+    assert TRAILING_12_BASIS_LABEL["monthly_average"] == (
+        "mean of the latest 12 monthly STR rows with both occupancy and ADR (no stated TTM line)"
+    )
