@@ -420,6 +420,40 @@ describe('SupplyPipeline — the worker detail is on the screen (review-3 import
     }
   });
 
+  it('a filter built from other-market rows alone (total 0, nothing listed) still prints its note on the card, once (review-7 important C)', () => {
+    const note = '4 projects name another market (Fort Lauderdale); none was counted as Miami Beach supply.';
+    const { container } = render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{
+          ...LIVE,
+          pipeline_hotels: [],
+          pipeline_filter: { terms: ['miami beach'], matched: 0, total: 0, doc_name: null, note, other_market_rows: 4 },
+          detail: `${PLANNED_DETAIL} ${note}`,
+        }}
+      />,
+    );
+    // No table (nothing listed, no export rows) …
+    expect(screen.queryByTestId('pipeline-hotels')).not.toBeInTheDocument();
+    // … but the note is on the card, on its own line, and not repeated in the footer.
+    expect(screen.getByTestId('pipeline-filter')).toHaveTextContent(note);
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(PLANNED_DETAIL);
+    expect(screen.getByTestId('pipeline-footer')).not.toHaveTextContent('Fort Lauderdale');
+    expect((container.textContent ?? '').split('Fort Lauderdale').length - 1).toBe(1);
+  });
+
+  it('a filter with neither a note nor rows prints no "0 of 0 rows" line (review-7 important C)', () => {
+    render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{ ...LIVE, pipeline_hotels: [], pipeline_filter: { terms: ['miami beach'], matched: 0, total: 0, doc_name: null, note: null } }}
+      />,
+    );
+    expect(screen.queryByTestId('pipeline-hotels')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pipeline-filter')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pipeline-footer')).toHaveTextContent(PLANNED_DETAIL);
+  });
+
   it('a stated share with no room count prints the share on the row, as the tile does (review-4 pre-existing D)', () => {
     render(
       <SupplyPipeline

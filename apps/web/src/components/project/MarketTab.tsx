@@ -1353,7 +1353,12 @@ export function SupplyPipeline({
   // Planned unsummable → bare "—"): it joins the footer whenever it is sent.
   // The pipeline-filter note has its own line under the table, so that
   // sentence is not repeated here.
-  const footerDetail = stripPipelineFilterNote(supply?.detail, filter?.note) || null;
+  // Review 7 (important C): the note leaves the footer only because the filter
+  // line prints it — `showFilterLine` is true whenever a note exists, so the
+  // note is on the card exactly once, table or no table.
+  const showHotels = hotels.length > 0 || (filter != null && filter.total > 0);
+  const showFilterLine = filter != null && (showHotels || !!filter.note?.trim());
+  const footerDetail = (showFilterLine ? stripPipelineFilterNote(supply?.detail, filter?.note) : supply?.detail?.trim() ?? '') || null;
   const footer =
     [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||
     'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).';
@@ -1387,7 +1392,7 @@ export function SupplyPipeline({
           multi-market export is filtered to the deal's market / submarket
           before anything is listed or summed; the filter line says how many
           of its rows matched, or that none did. */}
-      {(hotels.length > 0 || (filter && filter.total > 0)) && (
+      {showHotels && (
         <div data-testid="pipeline-hotels" style={{ marginTop: 10 }}>
           {listedCaption && (
             <div
@@ -1448,15 +1453,19 @@ export function SupplyPipeline({
               <span style={{ minWidth: 0, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>
           ))}
-          {filter && (
-            <div data-testid="pipeline-filter" style={{ fontSize: 11, color: palette.textMuted, marginTop: 6, lineHeight: 1.45 }}>
-              {filter.note
-                ? plainPipelineNote(filter.note)
-                : `${filter.matched} of ${filter.total} rows in ${filter.doc_name ?? 'the pipeline export'} are in ${
-                    filter.terms.length ? filter.terms.join(' / ') : 'the deal market'
-                  }; the rest were not counted.`}
-            </div>
-          )}
+        </div>
+      )}
+      {/* Review 7 (important C): the filter line is a sibling of the table, not
+          a child — a filter built from other-market rows alone has total 0 and
+          no listed hotel, so inside the table block its note vanished from the
+          card. It renders whenever the table does, or whenever a note exists. */}
+      {filter && showFilterLine && (
+        <div data-testid="pipeline-filter" style={{ fontSize: 11, color: palette.textMuted, marginTop: 6, lineHeight: 1.45 }}>
+          {filter.note
+            ? plainPipelineNote(filter.note)
+            : `${filter.matched} of ${filter.total} rows in ${filter.doc_name ?? 'the pipeline export'} are in ${
+                filter.terms.length ? filter.terms.join(' / ') : 'the deal market'
+              }; the rest were not counted.`}
         </div>
       )}
     </SectionCard>
