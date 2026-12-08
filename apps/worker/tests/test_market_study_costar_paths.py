@@ -568,6 +568,62 @@ def test_fon126_b67bfdee_shape_buckets_from_raw_status_and_keeps_the_report_tota
     assert "property_overview.final_planning_projects_count" not in names
 
 
+# ────── QA round 5 — a reported 0 never beats a non-empty list (Sam, 2026-12-07) ──────
+#
+# The live deal (run a9ff1b5d) read "Under construction 1,326 · Final planning
+# 1,300 · Planned 0 rooms" beside a list of five Planned projects
+# (193 + 140 + 103 + 308 + 393 = 1,137 keys) and four Under construction
+# (147 + 289 + 147 + 90 = 673 keys). The report's planned total had been
+# extracted as 0 and a reported figure always beat the listed projects. A
+# reported 0 with a non-empty bucket is the extractor's blank, not a count:
+# the bucket's listed keys are summed and the basis says so. A NON-ZERO
+# reported figure still wins (1,326 stays "reported" with 673 listed), and a
+# reported 0 with an EMPTY bucket is still the report's 0.
+
+A9FF_ROWS: list[FieldRow] = [
+    _row("property_overview.submarket", "Miami Beach", page=1),
+    _row("property_overview.market", "Miami, FL", page=1),
+    _row("ttm_performance.subject.rooms_under_construction", 1326, page=4),
+    _row("property_overview.final_planning_rooms", 1300, page=3),
+    _row("property_overview.planned_rooms", 0, page=3),
+    *_report_hotel(1, name="Project A", keys=147, status="under_construction"),
+    *_report_hotel(2, name="Project B", keys=289, status="under_construction"),
+    *_report_hotel(3, name="Project C", keys=147, status="under_construction"),
+    *_report_hotel(4, name="Project D", keys=90, status="under_construction"),
+    *_report_hotel(5, name="Project E", keys=193, status="planned"),
+    *_report_hotel(6, name="Project F", keys=140, status="planned"),
+    *_report_hotel(7, name="Project G", keys=103, status="planned"),
+    *_report_hotel(8, name="Project H", keys=308, status="planned"),
+    *_report_hotel(9, name="Project I", keys=393, status="planned"),
+]
+
+
+def test_qa5_reported_zero_does_not_beat_a_listed_bucket() -> None:
+    s = read_supply_growth(A9FF_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    hotels = s.pipeline_hotels or []
+    assert len([h for h in hotels if h.bucket == "under_construction"]) == 4
+    assert len([h for h in hotels if h.bucket == "planned"]) == 5
+    # A non-zero reported total still wins over the list (1,326 stated vs 673 listed).
+    assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
+    assert s.final_planning_rooms == 1300 and s.final_planning_rooms_basis == "reported"
+    # The reported 0 yields to the five listed Planned projects, summed.
+    assert s.planned_rooms == 193 + 140 + 103 + 308 + 393 == 1137
+    assert s.planned_rooms_basis == "summed"
+    names = [r.field_name for r in s.inputs]
+    assert "property_overview.planned_rooms" not in names
+    assert "property_overview.pipeline_hotel_5_keys" in names and "property_overview.pipeline_hotel_9_keys" in names
+    assert "ttm_performance.subject.rooms_under_construction" in names
+    assert "property_overview.pipeline_hotel_1_keys" not in names  # under construction stayed reported
+
+
+def test_qa5_reported_zero_with_an_empty_bucket_is_still_the_reports_zero() -> None:
+    rows = [r for r in A9FF_ROWS if not r.field_name.startswith("property_overview.pipeline_hotel_")]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.pipeline_hotels == []
+    assert s.planned_rooms == 0 and s.planned_rooms_basis == "reported"
+    assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
+
+
 def test_fon126_snake_case_statuses_map_like_the_printed_ones() -> None:
     from app.services.market_study_reader import _bucket_for
 

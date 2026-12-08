@@ -893,6 +893,31 @@ def is_spreadsheet_doc(doc_name: str | None) -> bool:
     return isinstance(doc_name, str) and doc_name.strip().lower().endswith(_SPREADSHEET_SUFFIXES)
 
 
+def _stage_rooms(
+    reported: tuple[int, str | None, FieldRef] | None,
+    summed: tuple[int, list[FieldRef]] | None,
+    inputs: list[FieldRef],
+) -> tuple[int | None, RoomsBasis | None]:
+    """One pipeline stage's room count and its basis; appends the rows read.
+
+    The report's own stated total wins over the listed projects (``reported``);
+    without one, the bucket's listed keys are summed (``summed``). QA round 5
+    (Sam, 2026-12-07, run a9ff1b5d): a stated total of 0 beside a NON-EMPTY
+    bucket — "Planned 0 rooms" over five listed Planned projects — is the
+    extractor's blank, not a count, so the listed keys are summed instead. A
+    stated 0 with an empty bucket is still the report's 0, and any non-zero
+    stated figure still wins (1,326 under construction stays reported with
+    673 listed).
+    """
+    if reported is not None and not (reported[0] == 0 and summed is not None and summed[0] > 0):
+        inputs.append(reported[2])
+        return reported[0], "reported"
+    if summed is not None:
+        inputs.extend(summed[1])
+        return summed[0], "summed"
+    return None, None
+
+
 def _sum_by_bucket(hotels: Sequence[PipelineHotel]) -> dict[str, tuple[int, list[FieldRef]]]:
     out: dict[str, tuple[int, list[FieldRef]]] = {}
     for h in hotels:
@@ -987,50 +1012,20 @@ def read_supply_growth(
             forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
         )
     )
-    uc_rooms_basis: RoomsBasis | None = None
-    if uc is not None:
-        uc_rooms: int | None = uc[0]
-        uc_rooms_basis = "reported"
-        inputs.append(uc[2])
-    elif "under_construction" in sums:
-        uc_rooms, refs = sums["under_construction"]
-        uc_rooms_basis = "summed"
-        inputs.extend(refs)
-    else:
-        uc_rooms = None
+    uc_rooms, uc_rooms_basis = _stage_rooms(uc, sums.get("under_construction"), inputs)
 
     fp = _pick_rooms(
         rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
         require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS, as_of_year=as_of,
     )
-    fp_rooms_basis: RoomsBasis | None = None
-    if fp is not None:
-        fp_rooms: int | None = fp[0]
-        fp_rooms_basis = "reported"
-        inputs.append(fp[2])
-    elif "final_planning" in sums:
-        fp_rooms, refs = sums["final_planning"]
-        fp_rooms_basis = "summed"
-        inputs.extend(refs)
-    else:
-        fp_rooms = None
+    fp_rooms, fp_rooms_basis = _stage_rooms(fp, sums.get("final_planning"), inputs)
 
     planned = _pick_rooms(
         [r for r in rows if set(_path_tokens(r.field_name)) & PLANNED_TOKENS],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
         forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}), as_of_year=as_of,
     )
-    planned_rooms_basis: RoomsBasis | None = None
-    if planned is not None:
-        planned_rooms: int | None = planned[0]
-        planned_rooms_basis = "reported"
-        inputs.append(planned[2])
-    elif "planned" in sums:
-        planned_rooms, refs = sums["planned"]
-        planned_rooms_basis = "summed"
-        inputs.extend(refs)
-    else:
-        planned_rooms = None
+    planned_rooms, planned_rooms_basis = _stage_rooms(planned, sums.get("planned"), inputs)
 
     def share(n: int | None) -> float | None:
         if n is None or not existing_rooms or existing_rooms <= 0:

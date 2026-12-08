@@ -487,6 +487,17 @@ export const HOTEL_NAME_SEP = ' · ';
  * used by the summary rows and the table alike, and the status as listed
  * in the document is kept on the row as a tooltip.
  */
+/**
+ * QA round 5 (Sam, 2026-12-07) — the pipeline hotel table's four columns
+ * (Pipeline hotel · Keys · Status · Opens). The old template reserved 434px of
+ * fixed minimum (`minmax(160px,2fr) 60px minmax(110px,1fr) minmax(80px,1fr)` +
+ * gaps) inside a card that can be ~364px wide in the `auto-fit, minmax(400px)`
+ * section grid, so the Opens column was clipped. The fr columns may now shrink
+ * to zero (the name ellipsizes, the status wraps) and the two content-sized
+ * columns take only their text, so the table fits its card at every width.
+ */
+export const PIPELINE_TABLE_COLUMNS = 'minmax(0,2fr) auto minmax(0,1fr) auto';
+
 export const PIPELINE_BUCKET_LABEL: Record<NonNullable<MarketPipelineHotel['bucket']>, string> = {
   under_construction: 'Under construction',
   final_planning: 'Final planning',
@@ -1274,6 +1285,7 @@ export function SupplyPipeline({
             </div>
           )}
           <div
+            data-testid="pipeline-hotel-header"
             style={{
               fontSize: 10,
               fontWeight: 700,
@@ -1283,14 +1295,14 @@ export function SupplyPipeline({
               paddingBottom: 6,
               borderBottom: `1px solid ${palette.border}`,
               display: 'grid',
-              gridTemplateColumns: 'minmax(160px,2fr) 60px minmax(110px,1fr) minmax(80px,1fr)',
+              gridTemplateColumns: PIPELINE_TABLE_COLUMNS,
               gap: 8,
             }}
           >
-            <span>Pipeline hotel</span>
-            <span style={{ textAlign: 'right' }}>Keys</span>
-            <span>Status</span>
-            <span>Opens</span>
+            <span style={{ minWidth: 0 }}>Pipeline hotel</span>
+            <span style={{ minWidth: 0, textAlign: 'right' }}>Keys</span>
+            <span style={{ minWidth: 0 }}>Status</span>
+            <span style={{ minWidth: 0 }}>Opens</span>
           </div>
           {hotels.map((h, i) => (
             <div
@@ -1298,7 +1310,7 @@ export function SupplyPipeline({
               data-testid="pipeline-hotel"
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'minmax(160px,2fr) 60px minmax(110px,1fr) minmax(80px,1fr)',
+                gridTemplateColumns: PIPELINE_TABLE_COLUMNS,
                 gap: 8,
                 fontSize: 12,
                 padding: '5px 0',
@@ -1306,21 +1318,21 @@ export function SupplyPipeline({
                 alignItems: 'center',
               }}
             >
-              <span style={{ color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ minWidth: 0, color: palette.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {h.name ?? '—'}
                 {h.submarket && (
                   <span style={{ color: palette.textFaint, marginLeft: 6, fontSize: 10.5 }}>{h.submarket}</span>
                 )}
               </span>
-              <span style={{ textAlign: 'right', color: '#3a3f47', fontVariantNumeric: 'tabular-nums' }}>{h.keys ?? '—'}</span>
+              <span style={{ minWidth: 0, textAlign: 'right', color: '#3a3f47', fontVariantNumeric: 'tabular-nums' }}>{h.keys ?? '—'}</span>
               <span
-                style={{ color: '#3a3f47' }}
+                style={{ minWidth: 0, color: '#3a3f47', overflowWrap: 'anywhere' }}
                 data-testid="pipeline-hotel-status"
                 title={pipelineStatusTooltip(h.bucket, h.status)}
               >
                 {pipelineBucketLabel(h.bucket, h.status)}
               </span>
-              <span style={{ color: h.expected_open ? '#3a3f47' : palette.textFaint }}>{h.expected_open ?? '—'}</span>
+              <span style={{ minWidth: 0, color: h.expected_open ? '#3a3f47' : palette.textFaint, whiteSpace: 'nowrap' }}>{h.expected_open ?? '—'}</span>
             </div>
           ))}
           {filter && (
