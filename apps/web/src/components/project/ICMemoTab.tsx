@@ -152,10 +152,13 @@ interface DealMetrics {
   adr: number | null;
   occupancy: number | null;
   /**
-   * QA round 5 (Sam, 2026-12-07) — the subject's own T-12 occupancy and ADR
-   * as the run published them (`revenue.topline_by_year[0].t12_*`, the STR
-   * TTM line the topline references); null on a run that carries none. The
-   * run publishes no T-12 RevPAR, so none is derived here.
+   * QA round 5 (Sam, 2026-12-07) — the run's T-12 reference occupancy and
+   * ADR as published (`revenue.topline_by_year[0].t12_*`): the loader's
+   * `_t12_reference`, built from the T-12 P&L revenue actuals (live:
+   * 83.21% / $232.77) — NOT the STR report's `ttm_performance` line
+   * (82.9% / $233.45), which the Overview and Index Analysis print. Null on a
+   * run that carries none. The run publishes no T-12 RevPAR here, so none is
+   * derived.
    */
   t12Occupancy: number | null;
   t12Adr: number | null;
@@ -234,7 +237,7 @@ function extractMetrics(
   const equityMultiple = returnsHead.equityMultiple;
   const revpar = y1rev ? num(y1rev.revpar) : null;
   const totalRevenue = y1rev ? num(y1rev.total_revenue) : null;
-  // The subject's T-12 reference, when the run published it (topline v2+).
+  // The run's T-12 reference (P&L actuals), when the run published it (topline v2+).
   const toplineY1 = ((g<Record<string, unknown>[]>('revenue', 'topline_by_year') ?? []) as Record<string, unknown>[])[0] ?? null;
   const t12Occupancy = toplineY1 ? num(toplineY1.t12_occupancy) : null;
   const t12Adr = toplineY1 ? num(toplineY1.t12_adr) : null;
