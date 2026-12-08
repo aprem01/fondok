@@ -701,8 +701,9 @@ STR loader keeps a month that states only RevPAR (its two missing figures filled
 forecast path, but such a row is neither counted toward the twelve nor averaged into the mean, so
 the mean is a mean of twelve stated figures, never of zeros standing in for missing ones. Fewer
 than twelve complete monthly rows and no stated line give a dash that names
-the count (“5 monthly STR rows on file”) — a shorter average is never printed under a
-trailing-twelve heading. The two are never mixed: a half-stated line (occupancy without ADR, or the
+both counts (“5 of 12 monthly STR rows carry both occupancy and ADR”: the complete rows out of the
+rows on file, so twelve RevPAR-only rows never read as “0 rows on file”) — a shorter average is
+never printed under a trailing-twelve heading. The two are never mixed: a half-stated line (occupancy without ADR, or the
 reverse) prints the stated metric and a dash for the missing one — exactly as Index Analysis prints
 each stated metric on its own — and never substitutes the monthly average for the missing half; a
 deal with neither shows a dash.

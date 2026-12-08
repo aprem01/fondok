@@ -2421,6 +2421,31 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     expect(trailingSub()).toBe(TRAILING_12_BASIS_LABEL.str_ttm);
   });
 
+  it('twelve RevPAR-only rows read "0 of 12 monthly STR rows carry both occupancy and ADR" — never "0 rows on file" (review-10 important C)', async () => {
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: 0, trailing_12_rows_on_file: 12 };
+    const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(timelineSpy).toHaveBeenCalled());
+    await waitFor(() => expect(trailingSub()).toBe(trailing12ShortHistoryLabel(0, 12)));
+    expect(trailing12ShortHistoryLabel(0, 12)).toBe('0 of 12 monthly STR rows carry both occupancy and ADR — no twelve-month window to average, and no stated TTM line');
+    expect(trailingSub()).not.toContain('rows on file');
+    expect(rowValue('Trailing-12 Occupancy / ADR')).toBe('—');
+    const trigger = rowFor('Trailing-12 Occupancy / ADR').querySelector('[data-refused]') as HTMLElement | null;
+    expect(trigger?.getAttribute('data-refused')).toBe('short_history');
+    unmount();
+
+    // Five complete of seven on file.
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: 5, trailing_12_rows_on_file: 7 };
+    const second = render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(trailingSub()).toBe('5 of 7 monthly STR rows carry both occupancy and ADR — no twelve-month window to average, and no stated TTM line'));
+    second.unmount();
+
+    // An older worker sends no on-file count: the plain count line stands.
+    overviewRef.value = { trailing_12_occupancy: null, trailing_12_adr: null, trailing_12_basis: null, trailing_12_months: 5 };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    await waitFor(() => expect(trailingSub()).toBe('5 monthly STR rows on file — no twelve-month window to average, and no stated TTM line'));
+    expect(trailing12ShortHistoryLabel(1, 1)).toBe('1 of 1 monthly STR row carries both occupancy and ADR — no twelve-month window to average, and no stated TTM line');
+  });
+
   it('an older worker (figures, no basis) and a deal with no STR source carry no basis line', async () => {
     overviewRef.value = { trailing_12_occupancy: 0.83, trailing_12_adr: 229 };
     const { unmount } = render(<OverviewTab projectId="deal-uuid-1" />);

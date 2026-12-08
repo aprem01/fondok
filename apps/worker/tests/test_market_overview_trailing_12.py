@@ -21,7 +21,14 @@ from dataclasses import replace
 
 from fondok_schemas.str_forecast import STRMonth
 
-from app.api.market import MarketOverview, MarketTtmBlendBlock, complete_str_months, resolve_trailing_12, trailing_12_month_count
+from app.api.market import (
+    MarketOverview,
+    MarketTtmBlendBlock,
+    complete_str_months,
+    resolve_trailing_12,
+    trailing_12_month_count,
+    trailing_12_rows_on_file,
+)
 from app.services.market_comp_set import TtmBlend
 
 
@@ -268,3 +275,37 @@ def test_b_a_stated_ttm_line_is_unaffected_by_incomplete_months() -> None:
     rows = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
     occ, adr, basis = resolve_trailing_12(_blend(), rows)
     assert basis == "str_ttm" and round(occ, 3) == 0.829 and adr == 233.45  # type: ignore[arg-type]
+
+
+# ── Review 10 (important C): both counts travel — complete AND on file ───────
+
+
+def test_c_twelve_revpar_only_rows_count_zero_complete_but_twelve_on_file() -> None:
+    rows = [_revpar_only(m.period, m.revpar) for m in KIMPTON_MONTHS]
+    assert trailing_12_month_count(rows) == 0
+    assert trailing_12_rows_on_file(rows) == 12
+    assert resolve_trailing_12(None, rows) == (None, None, None)
+    mixed = KIMPTON_MONTHS[:10] + [_revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)]
+    assert (trailing_12_month_count(mixed), trailing_12_rows_on_file(mixed)) == (10, 12)
+    assert trailing_12_rows_on_file([]) is None and trailing_12_rows_on_file(None) is None
+    assert trailing_12_rows_on_file(KIMPTON_MONTHS + KIMPTON_MONTHS[:3]) == 12  # duplicate periods once
+
+
+async def test_c_read_trailing_12_carries_both_counts(monkeypatch) -> None:
+    from app.api import market as market_api
+    from app.services import str_forecast_loader
+
+    rows = [_revpar_only(m.period, m.revpar) for m in KIMPTON_MONTHS]
+
+    async def loader(session, *, deal_id, tenant_id):  # noqa: ARG001
+        return rows
+
+    monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", loader)
+    read = await market_api.read_trailing_12(None, deal_id="deal-1", tenant_id="tenant-1", blend=None)  # type: ignore[arg-type]
+    assert read.months == 0 and read.rows_on_file == 12 and read.basis is None and read.read_failed is False
+
+
+def test_c_overview_model_carries_rows_on_file_additively() -> None:
+    m = MarketOverview(deal_id="00000000-0000-0000-0000-000000000001")
+    assert m.trailing_12_rows_on_file is None
+    assert MarketOverview(deal_id="00000000-0000-0000-0000-000000000001", trailing_12_rows_on_file=12).trailing_12_rows_on_file == 12

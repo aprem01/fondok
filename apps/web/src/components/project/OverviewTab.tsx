@@ -308,8 +308,10 @@ interface PropertyMeta {
   trailingAdr: number | null;
   /** QA round 5 — which trailing-twelve the pair is (see `TRAILING_12_BASIS_LABEL`); null on an older worker / no source. */
   trailingBasis: Trailing12Basis | null;
-  /** Review 4 — distinct monthly STR rows on file (null: unknown / none). */
+  /** Review 4 — distinct monthly STR rows with both occupancy and ADR (null: unknown / none). */
   trailingMonths: number | null;
+  /** Review 10 — monthly STR rows on file, complete or not (null: older worker / none). */
+  trailingRowsOnFile: number | null;
   /**
    * Review 7 (important B) — the worker ANSWERED the trailing-twelve question
    * (its response carries the `trailing_12_basis` key, null included). False
@@ -321,6 +323,7 @@ interface PropertyMeta {
 }
 const EMPTY_META: PropertyMeta = {
   name: null, nameOriginal: null, nameSource: null, year_built: null, gba_sf: null, labor: null, property_type: null, trailingOcc: null, trailingAdr: null, trailingBasis: null, trailingMonths: null,
+  trailingRowsOnFile: null,
   trailingAnswered: false,
 };
 
@@ -355,7 +358,14 @@ export function trailing12HalfStatedNote(missing: 'occupancy' | 'adr'): string {
 export const TRAILING_12_NO_STR_SOURCE =
   'No STR report with a stated TTM subject line or a monthly series is on the deal, so there is no trailing-twelve to read.';
 
-export function trailing12ShortHistoryLabel(months: number): string {
+export function trailing12ShortHistoryLabel(months: number, rowsOnFile?: number | null): string {
+  // Review 10 (important C): `months` counts the rows with BOTH occupancy and
+  // ADR; when the worker also says how many rows are on file the line says
+  // "N of M … carry both", so twelve RevPAR-only rows never read as "0 rows on
+  // file". An older worker (no on-file count) keeps the plain count.
+  if (rowsOnFile != null && Number.isFinite(rowsOnFile) && rowsOnFile >= months) {
+    return `${months} of ${rowsOnFile} monthly STR ${rowsOnFile === 1 ? 'row carries' : 'rows carry'} both occupancy and ADR — no twelve-month window to average, and no stated TTM line`;
+  }
   return `${months} monthly STR ${months === 1 ? 'row' : 'rows'} on file — no twelve-month window to average, and no stated TTM line`;
 }
 
@@ -499,6 +509,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           trailingMonths:
             o.trailing_12_read_failed !== true && typeof o.trailing_12_months === 'number' && Number.isFinite(o.trailing_12_months)
               ? o.trailing_12_months
+              : null,
+          trailingRowsOnFile:
+            o.trailing_12_read_failed !== true && typeof o.trailing_12_rows_on_file === 'number' && Number.isFinite(o.trailing_12_rows_on_file)
+              ? o.trailing_12_rows_on_file
               : null,
           trailingAnswered: Object.prototype.hasOwnProperty.call(o, 'trailing_12_basis') && o.trailing_12_read_failed !== true,
         });
@@ -1086,10 +1100,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
             // Review 5 (nit D): the dash carries a reason too, so the row's Refused
             // tooltip prints like the Floors row — `short_history` + the count sentence.
             ? {
-                labelSub: trailing12ShortHistoryLabel(meta.trailingMonths),
-                sub: trailing12ShortHistoryLabel(meta.trailingMonths),
+                labelSub: trailing12ShortHistoryLabel(meta.trailingMonths, meta.trailingRowsOnFile),
+                sub: trailing12ShortHistoryLabel(meta.trailingMonths, meta.trailingRowsOnFile),
                 reason: 'short_history',
-                reasonDetail: trailing12ShortHistoryLabel(meta.trailingMonths),
+                reasonDetail: trailing12ShortHistoryLabel(meta.trailingMonths, meta.trailingRowsOnFile),
               }
             // Review 6 (nit C): no STR source at all — a reasoned dash like the Floors row.
             // Review 7 (important B): only when the worker ANSWERED with a null basis;

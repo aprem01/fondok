@@ -666,6 +666,19 @@ def trailing_12_month_count(history: list[Any] | None) -> int | None:
     return len(periods)
 
 
+def trailing_12_rows_on_file(history: list[Any] | None) -> int | None:
+    """Distinct monthly STR rows on file, complete or not (by ``period``); None
+    with no history. Review 10 (important C): carried beside the complete
+    count so the Overview can say "0 of 12 monthly STR rows carry both
+    occupancy and ADR" instead of "0 monthly STR rows on file" when twelve
+    RevPAR-only rows are on file."""
+    if not history:
+        return None
+    periods = {getattr(m, "period", None) for m in history}
+    periods.discard(None)
+    return len(periods)
+
+
 class PropertyNameOriginal(BaseModel):
     """The document-extracted property name + where it came from (FON-59)."""
 
@@ -736,6 +749,10 @@ class MarketOverview(BaseModel):
     # monthly STR rows on file") instead of a bare dash. None when the deal
     # has no STR monthly history.
     trailing_12_months: int | None = None
+    # Review 10 (important C) — monthly STR rows on file, complete or not, so
+    # the short-history line can say "N of M rows carry both occupancy and
+    # ADR". None when the deal has no STR monthly history. Additive.
+    trailing_12_rows_on_file: int | None = None
     # Review 7/8 (important A/B) — True when the STR read RAISED. The web
     # claims "no STR report on the deal" only on an ANSWER (basis None, read
     # not failed); a failed read keeps the plain dash. Additive, default False.
@@ -942,6 +959,8 @@ class Trailing12Read:
     adr: float | None = None
     basis: Trailing12Basis | None = None
     months: int | None = None
+    #: Review 10 (important C) — rows on file, complete or not.
+    rows_on_file: int | None = None
     read_failed: bool = False
 
 
@@ -965,11 +984,12 @@ async def read_trailing_12(
             session, deal_id=str(deal_id), tenant_id=str(tenant_id)
         )
         months = trailing_12_month_count(history)
+        rows_on_file = trailing_12_rows_on_file(history)
         occ, adr, basis = resolve_trailing_12(blend, history)
     except Exception:  # noqa: BLE001 — overview must never fail on the STR read
         logger.exception("market_overview: trailing-12 STR read failed")
         return Trailing12Read(read_failed=True)
-    return Trailing12Read(occupancy=occ, adr=adr, basis=basis, months=months)
+    return Trailing12Read(occupancy=occ, adr=adr, basis=basis, months=months, rows_on_file=rows_on_file)
 
 
 @router.get("/{deal_id}/overview", response_model=MarketOverview)
@@ -1064,6 +1084,7 @@ async def market_overview(
         trailing_12_adr=trailing.adr,
         trailing_12_basis=trailing.basis,
         trailing_12_months=trailing.months,
+        trailing_12_rows_on_file=trailing.rows_on_file,
         trailing_12_read_failed=trailing.read_failed,
         comp_set=blocks["comp_set"],
         ttm_blend=blocks["ttm_blend"],

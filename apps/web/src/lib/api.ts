@@ -2482,6 +2482,9 @@ export interface MarketOverviewResult {
    *  stated TTM line) leave the pair null; the row then says how many rows
    *  there were instead of printing a shorter average under "Trailing-12". */
   trailing_12_months?: number | null;
+  /** Review 10 — monthly STR rows on file, complete or not, so the short-history
+   *  line can say "N of M rows carry both occupancy and ADR". */
+  trailing_12_rows_on_file?: number | null;
   /** Review 8 — true when the worker's STR read RAISED: not an answer, so the
    *  row keeps a plain dash (never "no STR report" / "short history"). */
   trailing_12_read_failed?: boolean | null;
