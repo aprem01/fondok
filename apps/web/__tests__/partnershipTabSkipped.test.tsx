@@ -164,8 +164,28 @@ const AWAITING_ANALYST = {
   },
 } as unknown as EngineOutputsResponse;
 
+/** Review 4 (important A): Skipped, and the capital engine published no equity_amount. */
+const SKIPPED_NO_CAPITAL = {
+  ...(SKIPPED as { deal_id: string; engines: Record<string, unknown> }),
+  engines: {
+    ...(SKIPPED as { engines: Record<string, unknown> }).engines,
+    capital: row('capital', { sources: [{ label: 'Senior Loan', amount: 27_000_000 }] }),
+  },
+} as unknown as EngineOutputsResponse;
+
+/** Review 4 (nit E): the worker marked the engine not_applicable but sent no payload. */
+const SKIPPED_NO_PAYLOAD = {
+  deal_id: 'deal-b67bfdee',
+  engines: {
+    partnership: row('partnership', {}, { status: 'not_applicable', inputs: null, run_id: null, not_applicable: null }),
+    capital: CAPITAL,
+    returns: RETURNS,
+  },
+} as unknown as EngineOutputsResponse;
+
 import PartnershipTab, {
   ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS,
+  PARTNERSHIP_SKIPPED_GENERIC,
   TOTAL_INVESTED_EQUITY_AWAITING_TERMS,
 } from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
@@ -271,6 +291,19 @@ describe('PartnershipTab — one predicate gates every Skipped fallback; awaitin
     expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
   });
 
+  it('a not_applicable row WITHOUT a payload still shows the empty-state card, in generic words, and takes the fallbacks (review-4 nit E)', () => {
+    fx.outputs = SKIPPED_NO_PAYLOAD;
+    render(<PartnershipTab />);
+    const card = screen.getByTestId('partnership-not-applicable');
+    expect(card).toHaveTextContent('The Partnership engine was skipped');
+    expect(card).toHaveTextContent(PARTNERSHIP_SKIPPED_GENERIC);
+    expect(card).not.toHaveTextContent('No partnership terms on this deal');
+    expect(screen.queryByTestId('partnership-terms-incomplete')).not.toBeInTheDocument();
+    expect(within(summaryRow('Initial Equity Required')).getByText('$20,622,900')).toBeInTheDocument();
+    expect(within(metricLine('Total profit')).getByText('$7,389,625')).toBeInTheDocument();
+    expect(screen.getAllByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).length).toBeGreaterThan(0);
+  });
+
   it('a complete run takes none of the fallbacks, whatever it lacks (the predicate is the engine status, not the payload)', () => {
     fx.outputs = WITH_TERMS_NO_EQUITY;
     render(<PartnershipTab />);
@@ -303,6 +336,20 @@ describe('PartnershipTab — Total invested equity under a known Initial equity 
     expect(within(total).getByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).toBeInTheDocument();
     // The deficit-period deal cash flow is real (year 1 is −$696,369), so the total is unknown, never the initial equity.
     expect(within(total).queryByText('$20,622,900')).not.toBeInTheDocument();
+  });
+
+  it('with no capital equity_amount the Initial equity is "—" too, and the "Initial equity is known" note is NOT shown (review-4 important A)', () => {
+    fx.outputs = SKIPPED_NO_CAPITAL;
+    render(<PartnershipTab />);
+    expect(within(summaryRow('Initial Equity Required')).getByText('—')).toBeInTheDocument();
+    expect(within(summaryRow('Total Invested Equity')).getByText('—')).toBeInTheDocument();
+    expect(screen.queryByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).not.toBeInTheDocument();
+    expect(screen.queryByText('$20,622,900')).not.toBeInTheDocument();
+    openCashFlows();
+    const invested = reconCard('Invested equity');
+    expect(within(reconRow(invested, 'Initial equity required')).getByText('—')).toBeInTheDocument();
+    expect(within(reconRow(invested, 'Total invested equity')).getByText('—')).toBeInTheDocument();
+    expect(within(invested).queryByText(TOTAL_INVESTED_EQUITY_AWAITING_TERMS)).not.toBeInTheDocument();
   });
 
   it('a complete run that predates additional-contribution tracking keeps the legacy sentence and no "not yet struck" note', () => {

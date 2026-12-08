@@ -153,6 +153,12 @@ const pctv = (v: number | undefined, d = 1): string => (has(v) ? fmtPct(v, d) : 
  * sentence told the analyst to "re-run the Partnership engine"; there is
  * nothing to re-run until terms exist, so the note says what unlocks the row.
  */
+/** Review 4 (nit E) — the empty-state sentence when the worker marked the
+ *  engine `not_applicable` but sent no payload to quote: say only what the
+ *  status says. */
+export const PARTNERSHIP_SKIPPED_GENERIC =
+  'This run published no partnership split. Enter the partnership terms on the Waterfall sub-tab and run the model to report one.';
+
 /** QA round 5 (review 3, nit F) — the Total invested equity dash beneath a
  *  known Initial equity on a Skipped engine. The total is initial equity plus
  *  the deficit-period calls, and those are the engine's to report: the dash is
@@ -644,7 +650,9 @@ export default function PartnershipTab() {
   // adds to are the engine's to report (the deal cash flow already shows
   // deficit periods, so they are not "none"). The total stays "—" with a note
   // saying so, never the initial equity dressed up as the total.
-  const totalInvestedPending = engineSkipped && !hasAdditional && !has(totalContributions);
+  // Review 4 (important A): the note says "Initial equity is known", so it is
+  // shown only when it is — with no capital equity_amount both rows are plain dashes.
+  const totalInvestedPending = engineSkipped && !hasAdditional && !has(totalContributions) && has(initialEquity);
   const gpInitialEquity = (has(gpEquity) && has(gpAdditional)) ? gpEquity - gpAdditional : gpEquity;
   const lpInitialEquity = (has(lpEquity) && has(lpAdditional)) ? lpEquity - lpAdditional : lpEquity;
 
@@ -819,12 +827,17 @@ export default function PartnershipTab() {
         {/* No partnership terms on the deal at all: the neutral empty state
             (the same card the Future P&L uses for "No projections yet"). The
             sub-tabs stay below so the terms can be entered on Waterfall. */}
-        {notApplicable && !termsIncomplete && (
+        {/* Review 4 (nit E): the card follows `engineSkipped` — the same predicate
+            every fallback above takes — so a not_applicable row that carries no
+            payload still says the engine was skipped, in generic words. */}
+        {engineSkipped && !termsIncomplete && (
           <Card className="p-12 text-center mb-4" data-testid="partnership-not-applicable">
             <Handshake size={22} className="mx-auto text-ink-400 mb-3" aria-hidden="true" />
-            <div className="text-[14px] font-semibold text-ink-900">No partnership terms on this deal</div>
+            <div className="text-[14px] font-semibold text-ink-900">
+              {notApplicable ? 'No partnership terms on this deal' : 'The Partnership engine was skipped'}
+            </div>
             <p className="text-[12.5px] text-ink-500 mt-1.5 max-w-md mx-auto leading-relaxed">
-              {notApplicable.message}
+              {notApplicable?.message ?? PARTNERSHIP_SKIPPED_GENERIC}
             </p>
           </Card>
         )}
