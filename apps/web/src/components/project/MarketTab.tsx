@@ -400,8 +400,9 @@ export function supplyGrowthTile(block: MarketSupplyGrowthBlock | null | undefin
   if (!block) return refusedTile(null, null);
   if (block.under_construction_pct == null) return refusedTile(block.reason, block.detail);
   const uc = block.under_construction_rooms?.toLocaleString('en-US') ?? null;
+  // Review 6 (important A): a share of inventory is never signed — "final planning 2.5%".
   const fp =
-    block.final_planning_pct != null ? ` · final planning ${signedPct1(block.final_planning_pct)}` : '';
+    block.final_planning_pct != null ? ` · final planning ${sharePct1(block.final_planning_pct)}` : '';
   const share = sharePct1(block.under_construction_pct);
   // The report's own "% of inventory" row vs. rooms ÷ existing inventory —
   // the sub-line says which, because the two are different claims.

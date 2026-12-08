@@ -247,7 +247,7 @@ describe('SubmarketSnapshot — one derivation feeds the count and the keys', ()
     expect(within(demand).getByText(`TTM · ${MS_DOC}`)).toBeInTheDocument();
     const supply = screen.getByText('Under Construction').parentElement as HTMLElement;
     expect(within(supply).getByText('5.0%')).toBeInTheDocument();
-    expect(within(supply).getByText('600 rooms under construction ÷ 12,000 existing · final planning +2.5%')).toBeInTheDocument();
+    expect(within(supply).getByText('600 rooms under construction ÷ 12,000 existing · final planning 2.5%')).toBeInTheDocument();
   });
 
   it('a missing series is a dash with the worker reason, and no methodology line without a blend', () => {
