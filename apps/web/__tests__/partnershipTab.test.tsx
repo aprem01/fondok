@@ -220,6 +220,9 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 
 import PartnershipTab, {
   DISTRIBUTIONS_RECONCILE_NOTE,
+  PARTNER_RETURNS_AWAITING_RUN_NOTE,
+  PARTNER_RETURNS_NOTE,
+  gpShareAwaitingRun,
   gpShareKnownAwaitingWaterfall,
   lpShareKnownAwaitingWaterfall,
 } from '@/components/project/PartnershipTab';
@@ -333,10 +336,48 @@ describe('PartnershipTab — dollar waterfall from tier_allocations', () => {
 describe('PartnershipTab — partner returns + cash flows', () => {
   it('a complete run keeps the headers that describe what is on screen: "Calculated from the tiers above…" over the allocation table and the reconciliation footer under Distributions (walk-fix 3)', () => {
     render(<PartnershipTab />);
+    expect(screen.getByText(PARTNER_RETURNS_NOTE)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
     expect(screen.getByText('Calculated from the tiers above and the modeled deal cash flow')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
     expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+  });
+
+  it('the Distributions reconciliation footer follows the engine flag, else a dollar tie-out against the schedule on screen (walk-fix 6)', () => {
+    // flag false → no claim
+    activeOutputs = withPartnershipOutputs({ reconciles: false });
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
+    cleanup();
+    // no flag, GP + LP = total and the schedule sums to the same → claim
+    activeOutputs = withPartnershipOutputs({ reconciles: undefined });
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+    cleanup();
+    // no flag, total off by a dollar → no claim
+    activeOutputs = withPartnershipOutputs({ reconciles: undefined, total_distributable: 31_336_677 });
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
+    cleanup();
+    // no flag, envelope ties but the schedule on screen does not → no claim
+    activeOutputs = withPartnershipOutputs({ reconciles: undefined, gp_cash_flows: [100_000, 200_000, 300_000, 400_000, 2_583_668] });
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
+  });
+
+  it('the allocation footnote drops the hold clause when Returns published no hold_years — never "—-year hold" (walk-fix 6)', () => {
+    const base = OUTPUTS as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    activeOutputs = {
+      ...base,
+      engines: { ...base.engines, returns: { ...base.engines.returns, outputs: { ...base.engines.returns.outputs, hold_years: undefined } } },
+    } as unknown as EngineOutputsResponse;
+    const { container } = render(<PartnershipTab />);
+    expect(container.textContent).not.toContain('—-year hold');
+    expect(container.textContent).toContain('Allocation of all projected distributions. The promote applies');
   });
 
   it('renders the Deal / LP / GP partner-returns cards with promote', () => {
@@ -950,6 +991,16 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(screen.getByText(lpShareKnownAwaitingWaterfall('88%'))).toBeInTheDocument();
     expect(container.textContent).not.toContain('plus promote earned through the waterfall');
     expect(container.textContent).not.toContain('receives pref before any promote');
+  });
+
+  it('a FAILED run on a deal carrying a 12 / 88 split claims nothing about the waterfall: header and card notes say the engine has not completed (walk-fix 6)', async () => {
+    activeOutputs = withPartnershipRow({ status: 'failed', error: { message: 'boom' }, not_applicable: null });
+    const { container } = renderWithSources();
+    expect(await screen.findByText(gpShareAwaitingRun('12%'))).toBeInTheDocument();
+    expect(screen.getByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('plus promote earned through the waterfall');
+    expect(container.textContent).not.toContain('receives pref before any promote');
+    expect(container.textContent).not.toContain('after the waterfall');
   });
 
   it('a complete run shows neither state', () => {

@@ -194,6 +194,13 @@ export const lpShareKnownAwaitingWaterfall = (pct: string): string => `${pct} of
 export const gpShareKnownAwaitingWaterfall = (pct: string): string => `Co-invest of ${pct} · promote is reported once the waterfall runs.`;
 export const PARTNER_RETURNS_NOTE = 'Deal-level economics, then what each partner receives after the waterfall';
 export const PARTNER_RETURNS_AWAITING_TERMS_NOTE = 'Deal-level economics · partner returns are reported once partnership terms are entered';
+/** The engine is not Skipped and has not completed (failed, queued, running,
+ *  or no row yet): nothing about the waterfall is known. */
+export const PARTNER_RETURNS_AWAITING_RUN_NOTE = 'Deal-level economics · partner returns are reported once the Partnership engine completes';
+export const lpShareAwaitingRun = (pct: string | undefined): string =>
+  pct ? `${pct} of the equity · pref and promote are reported once the Partnership engine completes.` : 'LP share of the equity is reported once the Partnership engine completes.';
+export const gpShareAwaitingRun = (pct: string | undefined): string =>
+  pct ? `Co-invest of ${pct} · promote is reported once the Partnership engine completes.` : 'GP co-invest and promote are reported once the Partnership engine completes.';
 export const GP_SHARE_AWAITING_TERMS_NOTE = 'GP co-invest and promote are reported once partnership terms are entered and the waterfall runs.';
 /** A complete run that published no ownership split — terms exist and the
  *  waterfall ran, so "enter terms" would be the wrong advice. */
@@ -204,6 +211,8 @@ const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : 
  *  its card header and the Distributions footer all read this. */
 export const partnerFlowsAreUsable = (gpFlows: number[] | undefined, lpFlows: number[] | undefined): boolean =>
   Array.isArray(gpFlows) && Array.isArray(lpFlows) && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
+const sumFlows = (flows: number[] | undefined): number =>
+  Array.isArray(flows) ? flows.reduce((acc, v) => acc + (has(v) ? v : 0), 0) : NaN;
 
 function round6(n: number): number {
   return Math.round(n * 1e6) / 1e6;
@@ -646,6 +655,10 @@ export default function PartnershipTab() {
   // half-entered terms, so every fallback is as honest there as with no terms.
   const partnershipRow = outputs?.engines?.partnership;
   const engineSkipped = partnershipRow?.status === 'not_applicable';
+  // Walk-fix 6 — copy that asserts a result ("plus promote earned", "after the
+  // waterfall") is only right for a COMPLETE run; a failed / queued / running
+  // row has outputs null while the deal's carried split still supplies gpPct.
+  const engineComplete = partnershipRow?.status === 'complete';
   const notApplicable = engineSkipped ? partnershipRow?.not_applicable ?? null : null;
   const termsIncomplete = notApplicable?.reason === 'awaiting_analyst';
 
@@ -661,7 +674,10 @@ export default function PartnershipTab() {
   // flag when it carries one, else GP + LP = total within a dollar.
   const distributionsReconcile = has(gpDist) && has(lpDist) && partnerFlowsUsable && (
     reconcilesFlag === true
-    || (reconcilesFlag === undefined && has(totalDistributableFlat) && Math.abs(gpDist + lpDist - totalDistributableFlat) < 1)
+    || (reconcilesFlag === undefined && has(totalDistributableFlat)
+      && Math.abs(gpDist + lpDist - totalDistributableFlat) < 1
+      // "… to the deal cash flow above": the schedule on screen must sum to the same figures.
+      && Math.abs(sumFlows(wGpFlows) - gpDist) < 1 && Math.abs(sumFlows(wLpFlows) - lpDist) < 1)
   );
   const dealMoic = has(dealMoicEngine)
     ? dealMoicEngine
@@ -1114,7 +1130,7 @@ export default function PartnershipTab() {
               </SectionCard>
 
               {/* Partner Returns — deal, LP, GP cards */}
-              <SectionCard title="Partner Returns" note={engineSkipped ? PARTNER_RETURNS_AWAITING_TERMS_NOTE : PARTNER_RETURNS_NOTE}>
+              <SectionCard title="Partner Returns" note={engineSkipped ? PARTNER_RETURNS_AWAITING_TERMS_NOTE : engineComplete ? PARTNER_RETURNS_NOTE : PARTNER_RETURNS_AWAITING_RUN_NOTE}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(250px,1fr))', gap: 12, marginTop: 4 }}>
                   <MetricCard
                     title="Deal level"
@@ -1129,6 +1145,7 @@ export default function PartnershipTab() {
                     title="LP investors"
                     note={engineSkipped
                       ? (has(lpPct) ? lpShareKnownAwaitingWaterfall(pctv(lpPct, 0)) : LP_SHARE_AWAITING_TERMS_NOTE)
+                      : !engineComplete ? lpShareAwaitingRun(has(lpPct) ? pctv(lpPct, 0) : undefined)
                       : has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'LP IRR', value: pctv(lpIrr), size: 18 },
@@ -1141,6 +1158,7 @@ export default function PartnershipTab() {
                     accent
                     note={engineSkipped
                       ? (has(gpPct) ? gpShareKnownAwaitingWaterfall(pctv(gpPct, 0)) : GP_SHARE_AWAITING_TERMS_NOTE)
+                      : !engineComplete ? gpShareAwaitingRun(has(gpPct) ? pctv(gpPct, 0) : undefined)
                       : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'GP IRR', value: pctv(gpIrr), size: 18 },
@@ -1182,7 +1200,7 @@ export default function PartnershipTab() {
                   reconciles={reconcilesFlag === true}
                   // Sam QA 2026-11-27 — name a catch-up only when the
                   // waterfall has one (deal b67bfdee has none).
-                  footnote={`Allocation of all projected distributions across the ${has(holdYears) ? holdYears : '—'}-year hold. The promote applies only to residual proceeds above the preferred return${hasCatchUp ? ' and catch-up' : ''}.`}
+                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return${hasCatchUp ? ' and catch-up' : ''}.`}
                 />
               </SectionCard>
             </div>
