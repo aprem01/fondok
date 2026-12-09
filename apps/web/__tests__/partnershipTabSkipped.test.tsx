@@ -197,6 +197,8 @@ import PartnershipTab, {
   LP_SHARE_NOT_PUBLISHED_NOTE,
   PARTNER_CASH_FLOWS_AWAITING_TERMS,
   PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE,
+  PARTNER_RETURNS_AWAITING_TERMS_NOTE,
+  PARTNER_RETURNS_NOTE,
 } from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -252,6 +254,10 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(screen.getByText(GP_SHARE_AWAITING_TERMS_NOTE)).toBeInTheDocument();
     expect(container.textContent).not.toContain('— of the equity');
     expect(container.textContent).not.toContain('Co-invest of —');
+    // No pref or waterfall is claimed anywhere on the Summary of a Skipped engine.
+    expect(container.textContent).not.toContain('receives pref before any promote');
+    expect(screen.getByText(PARTNER_RETURNS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(PARTNER_RETURNS_NOTE)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
     expect(container.textContent).not.toMatch(RUN);
     expect(screen.getByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).toBeInTheDocument();
@@ -279,6 +285,7 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(screen.queryByText(GP_SHARE_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
     expect(screen.getByText(LP_SHARE_NOT_PUBLISHED_NOTE)).toBeInTheDocument();
     expect(screen.getByText(GP_SHARE_NOT_PUBLISHED_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(PARTNER_RETURNS_NOTE)).toBeInTheDocument();
     expect(container.textContent).not.toContain('— of the equity');
     expect(container.textContent).not.toContain('Co-invest of —');
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));

@@ -187,13 +187,23 @@ export const DISTRIBUTIONS_AWAITING_TERMS_NOTE = 'Reported once partnership term
 export const DISTRIBUTIONS_RECONCILE_NOTE = 'GP and LP distributions reconcile to the deal cash flow above.';
 /** Summary partner cards when the split is unknown — no dash inside prose
  *  ("— of the equity"), no promote claimed before a waterfall ran. */
-export const LP_SHARE_AWAITING_TERMS_NOTE = 'LP share of the equity is reported once partnership terms are entered · receives pref before any promote is paid.';
+export const LP_SHARE_AWAITING_TERMS_NOTE = 'LP share of the equity is reported once partnership terms are entered.';
+/** A Skipped engine whose deal already carries a split: the share is known
+ *  (the metric above prints it), only the pref / promote are not. */
+export const lpShareKnownAwaitingWaterfall = (pct: string): string => `${pct} of the equity · pref and promote are reported once the waterfall runs.`;
+export const gpShareKnownAwaitingWaterfall = (pct: string): string => `Co-invest of ${pct} · promote is reported once the waterfall runs.`;
+export const PARTNER_RETURNS_NOTE = 'Deal-level economics, then what each partner receives after the waterfall';
+export const PARTNER_RETURNS_AWAITING_TERMS_NOTE = 'Deal-level economics · partner returns are reported once partnership terms are entered';
 export const GP_SHARE_AWAITING_TERMS_NOTE = 'GP co-invest and promote are reported once partnership terms are entered and the waterfall runs.';
 /** A complete run that published no ownership split — terms exist and the
  *  waterfall ran, so "enter terms" would be the wrong advice. */
 export const LP_SHARE_NOT_PUBLISHED_NOTE = 'LP share of the equity was not published by this run · receives pref before any promote is paid.';
 export const GP_SHARE_NOT_PUBLISHED_NOTE = 'GP co-invest share was not published by this run — re-run the Partnership engine to name it.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
+/** ONE test for "the partner cash-flow schedule can be drawn": the table body,
+ *  its card header and the Distributions footer all read this. */
+export const partnerFlowsAreUsable = (gpFlows: number[] | undefined, lpFlows: number[] | undefined): boolean =>
+  Array.isArray(gpFlows) && Array.isArray(lpFlows) && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
 
 function round6(n: number): number {
   return Math.round(n * 1e6) / 1e6;
@@ -578,8 +588,7 @@ export default function PartnershipTab() {
   const wLpFlows = getEngineField<number[]>(outputs, 'partnership', 'lp_cash_flows');
   // The same test `PartnerCashFlows` applies before it draws a row — the card
   // header may only describe a schedule that is on screen.
-  const partnerFlowsUsable = Array.isArray(wGpFlows) && Array.isArray(wLpFlows)
-    && wGpFlows.length > 0 && wGpFlows.length === wLpFlows.length;
+  const partnerFlowsUsable = partnerFlowsAreUsable(wGpFlows, wLpFlows);
   const promote = getEngineField<number>(outputs, 'partnership', 'promote_amount')
     ?? getEngineField<number>(outputs, 'partnership', 'promote_earned');
 
@@ -647,6 +656,13 @@ export default function PartnershipTab() {
   const totalDist = has(totalDistributableFlat)
     ? totalDistributableFlat
     : (has(gpDist) && has(lpDist) ? gpDist + lpDist : undefined);
+  // Walk-fix 5 — the Distributions footer may claim reconciliation only when
+  // the schedule it points at is on screen and the figures tie: the engine's
+  // flag when it carries one, else GP + LP = total within a dollar.
+  const distributionsReconcile = has(gpDist) && has(lpDist) && partnerFlowsUsable && (
+    reconcilesFlag === true
+    || (reconcilesFlag === undefined && has(totalDistributableFlat) && Math.abs(gpDist + lpDist - totalDistributableFlat) < 1)
+  );
   const dealMoic = has(dealMoicEngine)
     ? dealMoicEngine
     : (has(totalDist) && has(totalEquity) && totalEquity > 0 ? totalDist / totalEquity : undefined);
@@ -1098,7 +1114,7 @@ export default function PartnershipTab() {
               </SectionCard>
 
               {/* Partner Returns — deal, LP, GP cards */}
-              <SectionCard title="Partner Returns" note="Deal-level economics, then what each partner receives after the waterfall">
+              <SectionCard title="Partner Returns" note={engineSkipped ? PARTNER_RETURNS_AWAITING_TERMS_NOTE : PARTNER_RETURNS_NOTE}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(250px,1fr))', gap: 12, marginTop: 4 }}>
                   <MetricCard
                     title="Deal level"
@@ -1111,7 +1127,9 @@ export default function PartnershipTab() {
                   />
                   <MetricCard
                     title="LP investors"
-                    note={engineSkipped ? LP_SHARE_AWAITING_TERMS_NOTE : has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_NOT_PUBLISHED_NOTE}
+                    note={engineSkipped
+                      ? (has(lpPct) ? lpShareKnownAwaitingWaterfall(pctv(lpPct, 0)) : LP_SHARE_AWAITING_TERMS_NOTE)
+                      : has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'LP IRR', value: pctv(lpIrr), size: 18 },
                       { label: 'LP MOIC', value: multv(lpMultiple), size: 18 },
@@ -1121,7 +1139,9 @@ export default function PartnershipTab() {
                   <MetricCard
                     title="GP / sponsor"
                     accent
-                    note={engineSkipped ? GP_SHARE_AWAITING_TERMS_NOTE : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
+                    note={engineSkipped
+                      ? (has(gpPct) ? gpShareKnownAwaitingWaterfall(pctv(gpPct, 0)) : GP_SHARE_AWAITING_TERMS_NOTE)
+                      : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'GP IRR', value: pctv(gpIrr), size: 18 },
                       { label: 'GP MOIC', value: multv(gpMultiple), size: 18 },
@@ -1320,8 +1340,10 @@ export default function PartnershipTab() {
                 />
                 <ReconCard
                   title="Distributions"
-                  // The reconciliation claim needs the table it points at on screen and the engine's own flag not false.
-                  note={engineSkipped ? DISTRIBUTIONS_AWAITING_TERMS_NOTE : (has(gpDist) && has(lpDist) && partnerFlowsUsable && reconcilesFlag !== false) ? DISTRIBUTIONS_RECONCILE_NOTE : undefined}
+                  // The reconciliation claim needs the table it points at on screen and
+                  // the engine's own flag; an envelope without the flag earns it only by
+                  // a local tie-out (GP + LP = total, to the dollar).
+                  note={engineSkipped ? DISTRIBUTIONS_AWAITING_TERMS_NOTE : distributionsReconcile ? DISTRIBUTIONS_RECONCILE_NOTE : undefined}
                   rows={[
                     { label: 'Operating distributions', value: (has(totalDist) && has(exitDist)) ? money(totalDist - exitDist) : '—' },
                     { label: 'Exit distributions', value: money(exitDist) },
@@ -2134,8 +2156,7 @@ function PartnerCashFlows({
   lpDist: number | undefined;
   totalDist: number | undefined;
 }) {
-  const usable = Array.isArray(gpFlows) && Array.isArray(lpFlows)
-    && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
+  const usable = partnerFlowsAreUsable(gpFlows, lpFlows);
 
   if (!usable) {
     return (

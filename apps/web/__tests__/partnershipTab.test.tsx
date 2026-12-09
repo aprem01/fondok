@@ -218,7 +218,11 @@ vi.mock('@/components/project/WhatJustHappened', () => ({ default: () => null })
 vi.mock('@/components/help/IntroCard', () => ({ IntroCard: () => null }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
-import PartnershipTab, { DISTRIBUTIONS_RECONCILE_NOTE } from '@/components/project/PartnershipTab';
+import PartnershipTab, {
+  DISTRIBUTIONS_RECONCILE_NOTE,
+  gpShareKnownAwaitingWaterfall,
+  lpShareKnownAwaitingWaterfall,
+} from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -929,6 +933,23 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(notice).toHaveTextContent(message);
     expect(notice.getAttribute('role')).toBe('status');
     expect(screen.queryByTestId('partnership-not-applicable')).toBeNull();
+  });
+
+  it('a Skipped engine on a deal that already carries a 12 / 88 split: the LP / GP card notes keep the share and claim no pref or promote (walk-fix 5)', async () => {
+    activeOutputs = withPartnershipRow({
+      status: 'not_applicable',
+      error: null,
+      not_applicable: {
+        engine: 'partnership', reason: 'awaiting_analyst', message: 'partnership terms incomplete on this deal: the preferred return is not entered',
+        missing: ['pref_rate'], incomplete: [],
+      },
+    });
+    // The carried split reaches the tab through the ProvenanceProvider.
+    const { container } = renderWithSources();
+    expect(await screen.findByText(gpShareKnownAwaitingWaterfall('12%'))).toBeInTheDocument();
+    expect(screen.getByText(lpShareKnownAwaitingWaterfall('88%'))).toBeInTheDocument();
+    expect(container.textContent).not.toContain('plus promote earned through the waterfall');
+    expect(container.textContent).not.toContain('receives pref before any promote');
   });
 
   it('a complete run shows neither state', () => {
