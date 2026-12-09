@@ -208,8 +208,9 @@ export const lpShareRunFailed = (pct: string | undefined): string =>
   pct ? `${pct} of the equity · the last Partnership run failed — re-run the engine for pref and promote.` : 'The last Partnership run failed — re-run the engine for the LP share, pref and promote.';
 export const gpShareRunFailed = (pct: string | undefined): string =>
   pct ? `Co-invest of ${pct} · the last Partnership run failed — re-run the engine for the promote.` : 'The last Partnership run failed — re-run the engine for the GP co-invest and promote.';
-/** Additional Contributions note while the engine is queued / running, or after a failed run. */
+/** Additional Contributions note while the engine is queued / running. */
 export const ADDITIONAL_CONTRIBUTIONS_AWAITING_RUN = 'Deficit-period capital calls are reported once the Partnership engine completes.';
+/** Additional Contributions note after a failed run (terminal — names the action). */
 export const ADDITIONAL_CONTRIBUTIONS_RUN_FAILED = 'The last Partnership run failed — re-run the Partnership engine to report deficit-period capital calls.';
 export const ADDITIONAL_CONTRIBUTIONS_LEGACY_RUN =
   'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).';
@@ -681,9 +682,10 @@ export default function PartnershipTab() {
   // waterfall") is only right for a COMPLETE run; a failed / queued / running
   // row has outputs null while the deal's carried split still supplies gpPct.
   const engineComplete = partnershipRow?.status === 'complete';
-  // No row in hand (first paint, failed GET, no worker): nothing is known, so
-  // nothing is claimed — not even "awaiting run". A queued / running row gets
-  // the awaiting-run copy in the empty tables too.
+  // No row in hand (first paint, failed GET): nothing is known about the
+  // engine, so the header and card notes claim nothing; the empty tables say
+  // only why nothing is on screen (loading / could not be read — see
+  // `unknownEmptyCopy`). A queued / running row gets the awaiting-run copy.
   const engineUnknown = !partnershipRow;
   const engineInFlight = partnershipRow?.status === 'queued' || partnershipRow?.status === 'running';
   const engineFailed = partnershipRow?.status === 'failed';
@@ -1711,7 +1713,8 @@ function AllocationTable({
   /** Empty-state copy by engine state — Skipped (any not_applicable row: no
    *  terms, or terms half-entered), queued / running, failed, envelope still
    *  loading, envelope unreadable. Absent, the default "run the engine" line
-   *  prints — right only for a complete run that published no rows. */
+   *  prints: a complete run that published no rows, or a settled envelope
+   *  with no partnership row at all. */
   emptyMessage?: string;
   /** FON-66 — every configured tier (see `allocationPreviewRows`), not only
    *  the rows the engine reported dollars for. */

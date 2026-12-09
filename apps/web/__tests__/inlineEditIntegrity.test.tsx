@@ -162,7 +162,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   return {
     ...actual,
     useEngineOutputs: () => ({
-      outputs: OUTPUTS, previous: null, loading: false, lastRunAt: null, refresh: vi.fn(async () => {}),
+      outputs: OUTPUTS, previous: null, loading: false, settled: true, error: null, lastRunAt: null, refresh: vi.fn(async () => {}),
     }),
   };
 });
