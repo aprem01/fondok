@@ -197,6 +197,10 @@ export const PARTNER_RETURNS_AWAITING_TERMS_NOTE = 'Deal-level economics · part
 /** The engine is not Skipped and has not completed (failed, queued, running,
  *  or no row yet): nothing about the waterfall is known. */
 export const PARTNER_RETURNS_AWAITING_RUN_NOTE = 'Deal-level economics · partner returns are reported once the Partnership engine completes';
+/** Empty-table body while the engine is queued / running — "run the engine" would be wrong advice. */
+export const EMPTY_TABLE_AWAITING_RUN = 'Reported once the Partnership engine completes.';
+export const ADDITIONAL_CONTRIBUTIONS_LEGACY_RUN =
+  'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).';
 export const lpShareAwaitingRun = (pct: string | undefined): string =>
   pct ? `${pct} of the equity · pref and promote are reported once the Partnership engine completes.` : 'LP share of the equity is reported once the Partnership engine completes.';
 export const gpShareAwaitingRun = (pct: string | undefined): string =>
@@ -659,6 +663,11 @@ export default function PartnershipTab() {
   // waterfall") is only right for a COMPLETE run; a failed / queued / running
   // row has outputs null while the deal's carried split still supplies gpPct.
   const engineComplete = partnershipRow?.status === 'complete';
+  // No row in hand (first paint, failed GET, no worker): nothing is known, so
+  // nothing is claimed — not even "awaiting run". A queued / running row gets
+  // the awaiting-run copy in the empty tables too.
+  const engineUnknown = !partnershipRow;
+  const engineInFlight = partnershipRow?.status === 'queued' || partnershipRow?.status === 'running';
   const notApplicable = engineSkipped ? partnershipRow?.not_applicable ?? null : null;
   const termsIncomplete = notApplicable?.reason === 'awaiting_analyst';
 
@@ -962,7 +971,11 @@ export default function PartnershipTab() {
                         : engineSkipped
                           // QA round 5 — Skipped: nothing to re-run until terms exist.
                           ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
-                          : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
+                          // Walk-fix 7 — "re-run" is advice for a COMPLETE run that predates
+                          // the tracking; a queued / running / failed / unknown row gets none.
+                          : engineInFlight ? EMPTY_TABLE_AWAITING_RUN
+                          : engineComplete ? ADDITIONAL_CONTRIBUTIONS_LEGACY_RUN
+                          : undefined
                     }
                   />
                   <KeyRow
@@ -1130,7 +1143,7 @@ export default function PartnershipTab() {
               </SectionCard>
 
               {/* Partner Returns — deal, LP, GP cards */}
-              <SectionCard title="Partner Returns" note={engineSkipped ? PARTNER_RETURNS_AWAITING_TERMS_NOTE : engineComplete ? PARTNER_RETURNS_NOTE : PARTNER_RETURNS_AWAITING_RUN_NOTE}>
+              <SectionCard title="Partner Returns" note={engineSkipped ? PARTNER_RETURNS_AWAITING_TERMS_NOTE : engineComplete ? PARTNER_RETURNS_NOTE : engineUnknown ? undefined : PARTNER_RETURNS_AWAITING_RUN_NOTE}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(250px,1fr))', gap: 12, marginTop: 4 }}>
                   <MetricCard
                     title="Deal level"
@@ -1145,6 +1158,7 @@ export default function PartnershipTab() {
                     title="LP investors"
                     note={engineSkipped
                       ? (has(lpPct) ? lpShareKnownAwaitingWaterfall(pctv(lpPct, 0)) : LP_SHARE_AWAITING_TERMS_NOTE)
+                      : engineUnknown ? undefined
                       : !engineComplete ? lpShareAwaitingRun(has(lpPct) ? pctv(lpPct, 0) : undefined)
                       : has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
@@ -1158,6 +1172,7 @@ export default function PartnershipTab() {
                     accent
                     note={engineSkipped
                       ? (has(gpPct) ? gpShareKnownAwaitingWaterfall(pctv(gpPct, 0)) : GP_SHARE_AWAITING_TERMS_NOTE)
+                      : engineUnknown ? undefined
                       : !engineComplete ? gpShareAwaitingRun(has(gpPct) ? pctv(gpPct, 0) : undefined)
                       : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
@@ -1192,7 +1207,7 @@ export default function PartnershipTab() {
                 }
               >
                 <AllocationTable
-                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
+                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : engineInFlight ? EMPTY_TABLE_AWAITING_RUN : undefined}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
                   gpTotal={gpAllocTotal}
@@ -1283,7 +1298,7 @@ export default function PartnershipTab() {
                 note={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE : allocationRows.length > 0 ? 'Calculated from the tiers above and the modeled deal cash flow' : undefined}
               >
                 <AllocationTable
-                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
+                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : engineInFlight ? EMPTY_TABLE_AWAITING_RUN : undefined}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
                   gpTotal={gpAllocTotal}
@@ -1302,7 +1317,7 @@ export default function PartnershipTab() {
                 note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : partnerFlowsUsable ? scheduleNote : undefined}
               >
                 <PartnerCashFlows
-                  emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : undefined}
+                  emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : engineInFlight ? EMPTY_TABLE_AWAITING_RUN : undefined}
                   gpEquity={gpEquity}
                   lpEquity={lpEquity}
                   gpInitialEquity={gpInitialEquity}
@@ -1336,7 +1351,9 @@ export default function PartnershipTab() {
                       : engineSkipped
                         // QA round 5 (review, important 1) — Skipped: the same sentence as the Summary row.
                         ? ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS
-                        : 'This run predates additional-contribution tracking — re-run the Partnership engine to report deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them).'
+                        : engineInFlight ? EMPTY_TABLE_AWAITING_RUN
+                        : engineComplete ? ADDITIONAL_CONTRIBUTIONS_LEGACY_RUN
+                        : undefined
                   }
                   rows={[
                     { label: 'Initial equity required', value: money(initialEquity) },
@@ -1608,7 +1625,8 @@ function MetricCard({
   title, note, metrics, accent,
 }: {
   title: string;
-  note: string;
+  /** Omitted while nothing is known about the engine (walk-fix 7). */
+  note?: string;
   metrics: { label: string; value: ReactNode; size: number }[];
   accent?: boolean;
 }) {
@@ -1635,7 +1653,7 @@ function MetricCard({
           </span>
         </div>
       ))}
-      <div style={{ fontSize: 10.5, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>{note}</div>
+      {note && <div style={{ fontSize: 10.5, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>{note}</div>}
     </div>
   );
 }

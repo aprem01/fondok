@@ -220,6 +220,7 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 
 import PartnershipTab, {
   DISTRIBUTIONS_RECONCILE_NOTE,
+  EMPTY_TABLE_AWAITING_RUN,
   PARTNER_RETURNS_AWAITING_RUN_NOTE,
   PARTNER_RETURNS_NOTE,
   gpShareAwaitingRun,
@@ -994,13 +995,36 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
   });
 
   it('a FAILED run on a deal carrying a 12 / 88 split claims nothing about the waterfall: header and card notes say the engine has not completed (walk-fix 6)', async () => {
-    activeOutputs = withPartnershipRow({ status: 'failed', error: { message: 'boom' }, not_applicable: null });
+    activeOutputs = withPartnershipRow({ status: 'failed', error: 'boom', not_applicable: null });
     const { container } = renderWithSources();
     expect(await screen.findByText(gpShareAwaitingRun('12%'))).toBeInTheDocument();
     expect(screen.getByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).toBeInTheDocument();
     expect(container.textContent).not.toContain('plus promote earned through the waterfall');
     expect(container.textContent).not.toContain('receives pref before any promote');
     expect(container.textContent).not.toContain('after the waterfall');
+  });
+
+  it('a QUEUED / RUNNING row: the empty tables say the figures arrive when the engine completes — never "Run the Partnership engine" (walk-fix 7)', () => {
+    for (const status of ['queued', 'running'] as const) {
+      activeOutputs = withPartnershipRow({ status, error: null, not_applicable: null });
+      const { container } = render(<PartnershipTab />);
+      expect(screen.getByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).toBeInTheDocument();
+      expect(screen.getAllByText(EMPTY_TABLE_AWAITING_RUN).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+      expect(screen.getAllByText(EMPTY_TABLE_AWAITING_RUN).length).toBeGreaterThan(0);
+      expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
+      cleanup();
+    }
+  });
+
+  it('no envelope yet (first paint / failed GET): nothing is claimed — no awaiting-run header, no card notes, no "run the engine" advice (walk-fix 7)', () => {
+    activeOutputs = null as unknown as EngineOutputsResponse;
+    const { container } = render(<PartnershipTab />);
+    expect(screen.queryByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(PARTNER_RETURNS_NOTE)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('once the Partnership engine completes');
+    expect(container.textContent).not.toContain('after the waterfall');
+    expect(container.textContent).not.toContain('plus promote earned');
   });
 
   it('a complete run shows neither state', () => {
