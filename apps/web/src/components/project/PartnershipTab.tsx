@@ -2209,7 +2209,8 @@ function ReconCard({
   title, note, rows,
 }: {
   title: string;
-  note: string;
+  /** Footer sentence; omitted when there is nothing true to say (walk-fix 3). */
+  note?: string;
   rows: { label: string; value: ReactNode; total?: boolean; muted?: boolean; note?: string }[];
 }) {
   return (
@@ -2233,7 +2234,7 @@ function ReconCard({
           )}
         </div>
       ))}
-      <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>{note}</div>
+      {note && <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>{note}</div>}
     </SectionCard>
   );
 }
