@@ -188,7 +188,9 @@ import PartnershipTab, {
   PARTNERSHIP_SKIPPED_GENERIC,
   TOTAL_INVESTED_EQUITY_AWAITING_TERMS,
   ALLOCATION_PREVIEW_AWAITING_TERMS,
+  ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE,
   PARTNER_CASH_FLOWS_AWAITING_TERMS,
+  PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE,
 } from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -241,9 +243,15 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(screen.getAllByText(ALLOCATION_PREVIEW_AWAITING_TERMS).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
     expect(container.textContent).not.toMatch(RUN);
+    expect(screen.getByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).toBeInTheDocument();
+    // The card header must not assert a calculation that did not happen.
+    expect(screen.getByText(ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Calculated from the tiers above');
     openCashFlows();
     expect(container.textContent).not.toMatch(RUN);
     expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).toBeInTheDocument();
+    expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('in year —');
     expect(PARTNER_CASH_FLOWS_AWAITING_TERMS).toBe('Partner cash flows are reported once partnership terms are entered and the engine runs.');
     expect(ALLOCATION_PREVIEW_AWAITING_TERMS).toBe('The allocation of projected proceeds is reported once partnership terms are entered and the engine runs.');
   });
@@ -252,8 +260,12 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     fx.outputs = WITH_TERMS_NO_EQUITY;
     render(<PartnershipTab />);
     expect(screen.queryByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).not.toBeInTheDocument();
+    expect(screen.queryByText(ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByText('Run the Partnership engine to populate the allocation of projected proceeds.')).toBeInTheDocument();
     openCashFlows();
     expect(screen.queryByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).not.toBeInTheDocument();
+    expect(screen.queryByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByText('Run the Partnership engine to populate partner cash flows.')).toBeInTheDocument();
   });
 
   it('no "— preferred return" anywhere: the sentence, the Summary tier table and the Waterfall sub-tab drop the unknown rate (review-2 important B)', () => {
@@ -309,7 +321,10 @@ describe('PartnershipTab — one predicate gates every Skipped fallback; awaitin
     expect(within(metricLine('Total profit')).getByText('$7,389,625')).toBeInTheDocument();
     expect(screen.getAllByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).length).toBeGreaterThan(0);
     expect(screen.queryByText(RERUN)).not.toBeInTheDocument();
+    expect(screen.getAllByText(ALLOCATION_PREVIEW_AWAITING_TERMS).length).toBeGreaterThan(0);
     openCashFlows();
+    expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).toBeInTheDocument();
+    expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
     const invested = reconCard('Invested equity');
     expect(within(invested).getByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS)).toBeInTheDocument();
     expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();

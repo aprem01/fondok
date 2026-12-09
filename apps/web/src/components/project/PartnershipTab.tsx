@@ -178,6 +178,11 @@ export const PARTNER_CASH_FLOWS_AWAITING_TERMS =
   'Partner cash flows are reported once partnership terms are entered and the engine runs.';
 export const ALLOCATION_PREVIEW_AWAITING_TERMS =
   'The allocation of projected proceeds is reported once partnership terms are entered and the engine runs.';
+/** Card header notes over those two empty states — the defaults ("Calculated
+ *  from the tiers above …", "By hold year · close through disposition in
+ *  year —") assert a calculation that did not happen. */
+export const ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE = 'Reported once partnership terms are entered';
+export const PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE = 'By hold year · reported once partnership terms are entered';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
 
 function round6(n: number): number {
@@ -1223,7 +1228,7 @@ export default function PartnershipTab() {
               {/* Allocation of Projected Proceeds — the dollar waterfall */}
               <SectionCard
                 title="Allocation of Projected Proceeds"
-                note="Calculated from the tiers above and the modeled deal cash flow"
+                note={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE : 'Calculated from the tiers above and the modeled deal cash flow'}
               >
                 <AllocationTable
                   emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
@@ -1242,7 +1247,7 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={scheduleNote}
+                note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : scheduleNote}
               >
                 <PartnerCashFlows
                   emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : undefined}
@@ -1596,8 +1601,9 @@ const ALLOC_GRID = 'minmax(190px,1.6fr) minmax(110px,1fr) minmax(110px,1fr) minm
 function AllocationTable({
   allocations, lpTotal, gpTotal, total, reconciles, footnote, emptyMessage,
 }: {
-  /** Empty-state copy when the engine was Skipped (no terms) — the default
-   *  "run the engine" line is only right for an engine that could run. */
+  /** Empty-state copy when the engine was Skipped — any not_applicable row:
+   *  no terms, or terms half-entered (awaiting_analyst). The default "run the
+   *  engine" line is only right for an engine that could run. */
   emptyMessage?: string;
   /** FON-66 — every configured tier (see `allocationPreviewRows`), not only
    *  the rows the engine reported dollars for. */
@@ -2086,7 +2092,8 @@ export function partnerExitIndex(
 function PartnerCashFlows({
   gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist, emptyMessage,
 }: {
-  /** Empty-state copy when the engine was Skipped (no terms). */
+  /** Empty-state copy when the engine was Skipped — any not_applicable row:
+   *  no terms, or terms half-entered (awaiting_analyst). */
   emptyMessage?: string;
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
