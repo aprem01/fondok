@@ -194,8 +194,8 @@ export const lpShareKnownAwaitingWaterfall = (pct: string): string => `${pct} of
 export const gpShareKnownAwaitingWaterfall = (pct: string): string => `Co-invest of ${pct} · promote is reported once the waterfall runs.`;
 export const PARTNER_RETURNS_NOTE = 'Deal-level economics, then what each partner receives after the waterfall';
 export const PARTNER_RETURNS_AWAITING_TERMS_NOTE = 'Deal-level economics · partner returns are reported once partnership terms are entered';
-/** The engine is not Skipped and has not completed (failed, queued, running,
- *  or no row yet): nothing about the waterfall is known. */
+/** The engine row is queued or running: nothing about the waterfall is known
+ *  yet. (Failed → *_RUN_FAILED; no row yet → no note at all.) */
 export const PARTNER_RETURNS_AWAITING_RUN_NOTE = 'Deal-level economics · partner returns are reported once the Partnership engine completes';
 /** Empty-table body while the engine is queued / running — "run the engine" would be wrong advice. */
 export const EMPTY_TABLE_AWAITING_RUN = 'Reported once the Partnership engine completes.';
@@ -228,7 +228,11 @@ const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : 
 export const partnerFlowsAreUsable = (gpFlows: number[] | undefined, lpFlows: number[] | undefined): boolean =>
   Array.isArray(gpFlows) && Array.isArray(lpFlows) && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
 /** Distributions only — a negative entry in the same stream is a capital
- *  call (see PartnerCashFlows), which `gp.distributions` never nets. */
+ *  call (see PartnerCashFlows), which `gp.distributions` never nets. The
+ *  worker nets a call against the same month's take before rolling up, so a
+ *  year with both prints net: this check is conservative on such years (the
+ *  footer is withheld, never granted wrongly). Only legacy envelopes without
+ *  the engine's own `reconciles` flag reach it. */
 const sumFlows = (flows: number[] | undefined): number =>
   Array.isArray(flows) ? flows.reduce((acc, v) => acc + (has(v) && v > 0 ? v : 0), 0) : NaN;
 
@@ -1704,9 +1708,10 @@ const ALLOC_GRID = 'minmax(190px,1.6fr) minmax(110px,1fr) minmax(110px,1fr) minm
 function AllocationTable({
   allocations, lpTotal, gpTotal, total, reconciles, footnote, emptyMessage,
 }: {
-  /** Empty-state copy when the engine was Skipped — any not_applicable row:
-   *  no terms, or terms half-entered (awaiting_analyst). The default "run the
-   *  engine" line is only right for an engine that could run. */
+  /** Empty-state copy by engine state — Skipped (any not_applicable row: no
+   *  terms, or terms half-entered), queued / running, failed, envelope still
+   *  loading, envelope unreadable. Absent, the default "run the engine" line
+   *  prints — right only for a complete run that published no rows. */
   emptyMessage?: string;
   /** FON-66 — every configured tier (see `allocationPreviewRows`), not only
    *  the rows the engine reported dollars for. */
@@ -2195,8 +2200,8 @@ export function partnerExitIndex(
 function PartnerCashFlows({
   gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist, emptyMessage,
 }: {
-  /** Empty-state copy when the engine was Skipped — any not_applicable row:
-   *  no terms, or terms half-entered (awaiting_analyst). */
+  /** Empty-state copy by engine state — Skipped, queued / running, failed,
+   *  envelope loading or unreadable; see `emptyTableCopy` in the parent. */
   emptyMessage?: string;
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;

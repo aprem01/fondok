@@ -105,7 +105,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>('@/lib/hooks/useEngineOutputs');
   return {
     ...actual,
-    useEngineOutputs: () => ({ outputs: fx.outputs, previous: null, loading: false, lastRunAt: null, refresh: vi.fn(async () => {}) }),
+    useEngineOutputs: () => ({ outputs: fx.outputs, previous: null, loading: false, settled: true, error: null, lastRunAt: null, refresh: vi.fn(async () => {}) }),
   };
 });
 

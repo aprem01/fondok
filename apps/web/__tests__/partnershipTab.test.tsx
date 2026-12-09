@@ -125,6 +125,9 @@ const INVESTMENT_SU_EQUITY = (
 // additional-contribution fields) while the default fixture stays a run that
 // PREDATES them — the "—, never $0" contract.
 let activeOutputs: EngineOutputsResponse = OUTPUTS;
+/** The hook's read state (walk-fix 9) — the tab reads these only when no
+ *  partnership row is in hand. Defaults mirror a settled, healthy read. */
+const hookState: { settled: boolean; error: string | null } = { settled: true, error: null };
 function withPartnershipOutputs(patch: Record<string, unknown>): EngineOutputsResponse {
   const base = OUTPUTS as unknown as {
     engines: Record<string, unknown> & { partnership: { outputs: Record<string, unknown> } };
@@ -152,6 +155,8 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
       outputs: activeOutputs,
       previous: null,
       loading: false,
+      settled: hookState.settled,
+      error: hookState.error,
       lastRunAt: null,
       refresh: vi.fn(async () => {}),
     }),
@@ -221,6 +226,8 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 import PartnershipTab, {
   DISTRIBUTIONS_RECONCILE_NOTE,
   EMPTY_TABLE_AWAITING_RUN,
+  EMPTY_TABLE_LOADING,
+  EMPTY_TABLE_READ_FAILED,
   EMPTY_TABLE_RUN_FAILED,
   PARTNER_RETURNS_RUN_FAILED_NOTE,
   gpShareRunFailed,
@@ -272,6 +279,8 @@ beforeEach(() => {
   sources.payload = CARRIED_TERMS_PAYLOAD;
   assumptionSourcesSpy.mockClear();
   activeOutputs = OUTPUTS;
+  hookState.settled = true;
+  hookState.error = null;
   updateSpy.mockClear();
   engineRunSpy.mockClear();
   refreshDealSpy.mockClear();
@@ -1031,9 +1040,11 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     }
   });
 
-  it('no envelope yet (first paint / failed GET): nothing is claimed — no awaiting-run header, no card notes, no "run the engine" advice (walk-fix 7)', () => {
+  it('no envelope yet (first paint): nothing is claimed — no awaiting-run header, no card notes; the empty tables say "Loading", never "run the engine" (walk-fix 7 / 9)', () => {
     activeOutputs = null as unknown as EngineOutputsResponse;
+    hookState.settled = false;
     const { container } = render(<PartnershipTab />);
+    expect(screen.getAllByText(EMPTY_TABLE_LOADING).length).toBeGreaterThan(0);
     expect(screen.queryByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).not.toBeInTheDocument();
     expect(screen.queryByText(PARTNER_RETURNS_NOTE)).not.toBeInTheDocument();
     expect(container.textContent).not.toContain('once the Partnership engine completes');
@@ -1041,8 +1052,26 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(container.textContent).not.toContain('plus promote earned');
     // The empty tables say the envelope is loading, not "run the engine".
     expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(screen.getAllByText(EMPTY_TABLE_LOADING).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getAllByText(EMPTY_TABLE_LOADING).length).toBeGreaterThan(0);
     expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
+  });
+
+  it('the envelope could not be read (settled with an error, nothing in hand): the empty tables say so on all three sub-tabs — never "run the engine" (walk-fix 9)', () => {
+    activeOutputs = null as unknown as EngineOutputsResponse;
+    hookState.settled = true;
+    hookState.error = 'HTTP 500';
+    const { container } = render(<PartnershipTab />);
+    expect(screen.getAllByText(EMPTY_TABLE_READ_FAILED).length).toBeGreaterThan(0);
+    expect(screen.queryByText(EMPTY_TABLE_LOADING)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(screen.getAllByText(EMPTY_TABLE_READ_FAILED).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getAllByText(EMPTY_TABLE_READ_FAILED).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
+    expect(container.textContent).not.toContain('once the Partnership engine completes');
   });
 
   it('a complete run shows neither state', () => {
