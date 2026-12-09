@@ -218,7 +218,7 @@ vi.mock('@/components/project/WhatJustHappened', () => ({ default: () => null })
 vi.mock('@/components/help/IntroCard', () => ({ IntroCard: () => null }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
-import PartnershipTab from '@/components/project/PartnershipTab';
+import PartnershipTab, { DISTRIBUTIONS_RECONCILE_NOTE } from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -327,6 +327,14 @@ describe('PartnershipTab — dollar waterfall from tier_allocations', () => {
 });
 
 describe('PartnershipTab — partner returns + cash flows', () => {
+  it('a complete run keeps the headers that describe what is on screen: "Calculated from the tiers above…" over the allocation table and the reconciliation footer under Distributions (walk-fix 3)', () => {
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(screen.getByText('Calculated from the tiers above and the modeled deal cash flow')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+  });
+
   it('renders the Deal / LP / GP partner-returns cards with promote', () => {
     render(<PartnershipTab />);
     expect(screen.getByText('Partner Returns')).toBeInTheDocument();

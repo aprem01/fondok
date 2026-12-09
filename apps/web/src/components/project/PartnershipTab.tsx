@@ -189,6 +189,10 @@ export const DISTRIBUTIONS_RECONCILE_NOTE = 'GP and LP distributions reconcile t
  *  ("— of the equity"), no promote claimed before a waterfall ran. */
 export const LP_SHARE_AWAITING_TERMS_NOTE = 'LP share of the equity is reported once partnership terms are entered · receives pref before any promote is paid.';
 export const GP_SHARE_AWAITING_TERMS_NOTE = 'GP co-invest and promote are reported once partnership terms are entered and the waterfall runs.';
+/** A complete run that published no ownership split — terms exist and the
+ *  waterfall ran, so "enter terms" would be the wrong advice. */
+export const LP_SHARE_NOT_PUBLISHED_NOTE = 'LP share of the equity was not published by this run · receives pref before any promote is paid.';
+export const GP_SHARE_NOT_PUBLISHED_NOTE = 'GP co-invest share was not published by this run — re-run the Partnership engine to name it.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
 
 function round6(n: number): number {
@@ -1107,7 +1111,7 @@ export default function PartnershipTab() {
                   />
                   <MetricCard
                     title="LP investors"
-                    note={has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_AWAITING_TERMS_NOTE}
+                    note={engineSkipped ? LP_SHARE_AWAITING_TERMS_NOTE : has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'LP IRR', value: pctv(lpIrr), size: 18 },
                       { label: 'LP MOIC', value: multv(lpMultiple), size: 18 },
@@ -1117,7 +1121,7 @@ export default function PartnershipTab() {
                   <MetricCard
                     title="GP / sponsor"
                     accent
-                    note={has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_AWAITING_TERMS_NOTE}
+                    note={engineSkipped ? GP_SHARE_AWAITING_TERMS_NOTE : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'GP IRR', value: pctv(gpIrr), size: 18 },
                       { label: 'GP MOIC', value: multv(gpMultiple), size: 18 },
@@ -1257,7 +1261,7 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : partnerFlowsUsable ? scheduleNote : 'By hold year'}
+                note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : partnerFlowsUsable ? scheduleNote : undefined}
               >
                 <PartnerCashFlows
                   emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : undefined}
@@ -1316,7 +1320,8 @@ export default function PartnershipTab() {
                 />
                 <ReconCard
                   title="Distributions"
-                  note={engineSkipped ? DISTRIBUTIONS_AWAITING_TERMS_NOTE : (has(gpDist) && has(lpDist)) ? DISTRIBUTIONS_RECONCILE_NOTE : undefined}
+                  // The reconciliation claim needs the table it points at on screen and the engine's own flag not false.
+                  note={engineSkipped ? DISTRIBUTIONS_AWAITING_TERMS_NOTE : (has(gpDist) && has(lpDist) && partnerFlowsUsable && reconcilesFlag !== false) ? DISTRIBUTIONS_RECONCILE_NOTE : undefined}
                   rows={[
                     { label: 'Operating distributions', value: (has(totalDist) && has(exitDist)) ? money(totalDist - exitDist) : '—' },
                     { label: 'Exit distributions', value: money(exitDist) },

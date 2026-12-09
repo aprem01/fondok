@@ -192,7 +192,9 @@ import PartnershipTab, {
   DISTRIBUTIONS_AWAITING_TERMS_NOTE,
   DISTRIBUTIONS_RECONCILE_NOTE,
   GP_SHARE_AWAITING_TERMS_NOTE,
+  GP_SHARE_NOT_PUBLISHED_NOTE,
   LP_SHARE_AWAITING_TERMS_NOTE,
+  LP_SHARE_NOT_PUBLISHED_NOTE,
   PARTNER_CASH_FLOWS_AWAITING_TERMS,
   PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE,
 } from '@/components/project/PartnershipTab';
@@ -271,8 +273,12 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
   it('a complete run with no partner flows keeps the "Run the Partnership engine" line — the Skipped copy is gated on the engine status', () => {
     fx.outputs = WITH_TERMS_NO_EQUITY;
     const { container } = render(<PartnershipTab />);
-    // The partner-card notes follow the published split, not the engine status:
-    // whichever form prints, a dash never sits inside the prose.
+    // Terms exist and the waterfall ran; the run just published no split —
+    // so the cards say "not published", never "enter partnership terms".
+    expect(screen.queryByText(LP_SHARE_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(GP_SHARE_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByText(LP_SHARE_NOT_PUBLISHED_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(GP_SHARE_NOT_PUBLISHED_NOTE)).toBeInTheDocument();
     expect(container.textContent).not.toContain('— of the equity');
     expect(container.textContent).not.toContain('Co-invest of —');
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
@@ -287,7 +293,7 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(screen.queryByText(DISTRIBUTIONS_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
     expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
     expect(screen.getByText('Run the Partnership engine to populate partner cash flows.')).toBeInTheDocument();
-    expect(screen.getByText('By hold year')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('By hold year');
     expect(container.textContent).not.toContain('in year —');
   });
 
@@ -345,6 +351,9 @@ describe('PartnershipTab — one predicate gates every Skipped fallback; awaitin
     expect(screen.getAllByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS).length).toBeGreaterThan(0);
     expect(screen.queryByText(RERUN)).not.toBeInTheDocument();
     expect(screen.getAllByText(ALLOCATION_PREVIEW_AWAITING_TERMS).length).toBeGreaterThan(0);
+    // No promote or pref is claimed before a waterfall ran, whatever split the deal carries.
+    expect(screen.getByText(LP_SHARE_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(GP_SHARE_AWAITING_TERMS_NOTE)).toBeInTheDocument();
     openCashFlows();
     expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).toBeInTheDocument();
     expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
