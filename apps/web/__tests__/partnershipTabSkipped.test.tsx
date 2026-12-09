@@ -187,6 +187,8 @@ import PartnershipTab, {
   ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS,
   PARTNERSHIP_SKIPPED_GENERIC,
   TOTAL_INVESTED_EQUITY_AWAITING_TERMS,
+  ALLOCATION_PREVIEW_AWAITING_TERMS,
+  PARTNER_CASH_FLOWS_AWAITING_TERMS,
 } from '@/components/project/PartnershipTab';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -230,6 +232,28 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     const invested = reconCard('Invested equity');
     expect(within(invested).getByText(ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS)).toBeInTheDocument();
     expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
+  });
+
+  it('the empty Allocation preview and Partner Cash Flows tables never say "Run the Partnership engine" on a Skipped engine — they say what makes the figures appear (post-deploy walk of 6614c498)', () => {
+    const { container } = render(<PartnershipTab />);
+    const RUN = /Run the Partnership engine/i;
+    expect(container.textContent).not.toMatch(RUN);
+    expect(screen.getAllByText(ALLOCATION_PREVIEW_AWAITING_TERMS).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(container.textContent).not.toMatch(RUN);
+    openCashFlows();
+    expect(container.textContent).not.toMatch(RUN);
+    expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).toBeInTheDocument();
+    expect(PARTNER_CASH_FLOWS_AWAITING_TERMS).toBe('Partner cash flows are reported once partnership terms are entered and the engine runs.');
+    expect(ALLOCATION_PREVIEW_AWAITING_TERMS).toBe('The allocation of projected proceeds is reported once partnership terms are entered and the engine runs.');
+  });
+
+  it('a complete run with no partner flows keeps the "Run the Partnership engine" line — the Skipped copy is gated on the engine status', () => {
+    fx.outputs = WITH_TERMS_NO_EQUITY;
+    render(<PartnershipTab />);
+    expect(screen.queryByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).not.toBeInTheDocument();
+    openCashFlows();
+    expect(screen.queryByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).not.toBeInTheDocument();
   });
 
   it('no "— preferred return" anywhere: the sentence, the Summary tier table and the Waterfall sub-tab drop the unknown rate (review-2 important B)', () => {

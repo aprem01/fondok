@@ -168,6 +168,16 @@ export const TOTAL_INVESTED_EQUITY_AWAITING_TERMS =
 
 export const ADDITIONAL_CONTRIBUTIONS_AWAITING_TERMS =
   'Deficit-period capital calls (funded pro-rata GP/LP; the preferred return accrues on them) are reported once partnership terms are entered and the engine runs.';
+/** Post-deploy walk of 6614c498 (Sam QA round 5, finding 4) — on a Skipped
+ *  engine the two empty tables still said "Run the Partnership engine to
+ *  populate …", which is the same misleading advice the Additional
+ *  Contributions note dropped: the engine was skipped because the deal has
+ *  no partnership terms, so running it changes nothing. Both say what will
+ *  make the figures appear instead. */
+export const PARTNER_CASH_FLOWS_AWAITING_TERMS =
+  'Partner cash flows are reported once partnership terms are entered and the engine runs.';
+export const ALLOCATION_PREVIEW_AWAITING_TERMS =
+  'The allocation of projected proceeds is reported once partnership terms are entered and the engine runs.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
 
 function round6(n: number): number {
@@ -1125,6 +1135,7 @@ export default function PartnershipTab() {
                 }
               >
                 <AllocationTable
+                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
                   gpTotal={gpAllocTotal}
@@ -1215,6 +1226,7 @@ export default function PartnershipTab() {
                 note="Calculated from the tiers above and the modeled deal cash flow"
               >
                 <AllocationTable
+                  emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
                   gpTotal={gpAllocTotal}
@@ -1233,6 +1245,7 @@ export default function PartnershipTab() {
                 note={scheduleNote}
               >
                 <PartnerCashFlows
+                  emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : undefined}
                   gpEquity={gpEquity}
                   lpEquity={lpEquity}
                   gpInitialEquity={gpInitialEquity}
@@ -1581,8 +1594,11 @@ const ALLOC_GRID = 'minmax(190px,1.6fr) minmax(110px,1fr) minmax(110px,1fr) minm
 // "renumber Tier N to visible order" display pass is gone with it: the name
 // carries the hurdle, not a position.
 function AllocationTable({
-  allocations, lpTotal, gpTotal, total, reconciles, footnote,
+  allocations, lpTotal, gpTotal, total, reconciles, footnote, emptyMessage,
 }: {
+  /** Empty-state copy when the engine was Skipped (no terms) — the default
+   *  "run the engine" line is only right for an engine that could run. */
+  emptyMessage?: string;
   /** FON-66 — every configured tier (see `allocationPreviewRows`), not only
    *  the rows the engine reported dollars for. */
   allocations: AllocationPreviewRow[] | undefined;
@@ -1595,7 +1611,7 @@ function AllocationTable({
   if (!allocations || allocations.length === 0) {
     return (
       <div style={{ fontSize: 12.5, color: palette.textMuted, padding: '10px 0' }}>
-        Run the Partnership engine to populate the allocation of projected proceeds.
+        {emptyMessage ?? 'Run the Partnership engine to populate the allocation of projected proceeds.'}
       </div>
     );
   }
@@ -2068,8 +2084,10 @@ export function partnerExitIndex(
 }
 
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist, emptyMessage,
 }: {
+  /** Empty-state copy when the engine was Skipped (no terms). */
+  emptyMessage?: string;
   /** Total contributed (close draw + every additional draw) — the Total row. */
   gpEquity: number | undefined;
   lpEquity: number | undefined;
@@ -2100,7 +2118,7 @@ function PartnerCashFlows({
   if (!usable) {
     return (
       <div style={{ fontSize: 12.5, color: palette.textMuted, padding: '14px 18px' }}>
-        Run the Partnership engine to populate partner cash flows.
+        {emptyMessage ?? 'Run the Partnership engine to populate partner cash flows.'}
       </div>
     );
   }
