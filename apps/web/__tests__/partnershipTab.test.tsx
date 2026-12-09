@@ -221,6 +221,9 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 import PartnershipTab, {
   DISTRIBUTIONS_RECONCILE_NOTE,
   EMPTY_TABLE_AWAITING_RUN,
+  EMPTY_TABLE_RUN_FAILED,
+  PARTNER_RETURNS_RUN_FAILED_NOTE,
+  gpShareRunFailed,
   PARTNER_RETURNS_AWAITING_RUN_NOTE,
   PARTNER_RETURNS_NOTE,
   gpShareAwaitingRun,
@@ -997,8 +1000,16 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
   it('a FAILED run on a deal carrying a 12 / 88 split claims nothing about the waterfall: header and card notes say the engine has not completed (walk-fix 6)', async () => {
     activeOutputs = withPartnershipRow({ status: 'failed', error: 'boom', not_applicable: null });
     const { container } = renderWithSources();
-    expect(await screen.findByText(gpShareAwaitingRun('12%'))).toBeInTheDocument();
-    expect(screen.getByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).toBeInTheDocument();
+    // Failed is terminal: every surface names the failure and the action (re-run), none says "wait".
+    expect(await screen.findByText(gpShareRunFailed('12%'))).toBeInTheDocument();
+    expect(screen.getByText(PARTNER_RETURNS_RUN_FAILED_NOTE)).toBeInTheDocument();
+    expect(screen.getAllByText(EMPTY_TABLE_RUN_FAILED).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain('once the Partnership engine completes');
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+    expect(screen.getAllByText(EMPTY_TABLE_RUN_FAILED).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(screen.getAllByText(EMPTY_TABLE_RUN_FAILED).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/Run the Partnership engine to populate/i);
     expect(container.textContent).not.toContain('plus promote earned through the waterfall');
     expect(container.textContent).not.toContain('receives pref before any promote');
     expect(container.textContent).not.toContain('after the waterfall');
@@ -1010,6 +1021,9 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
       const { container } = render(<PartnershipTab />);
       expect(screen.getByText(PARTNER_RETURNS_AWAITING_RUN_NOTE)).toBeInTheDocument();
       expect(screen.getAllByText(EMPTY_TABLE_AWAITING_RUN).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
+      expect(screen.getAllByText(EMPTY_TABLE_AWAITING_RUN).length).toBeGreaterThan(0);
+      expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
       fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
       expect(screen.getAllByText(EMPTY_TABLE_AWAITING_RUN).length).toBeGreaterThan(0);
       expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
@@ -1025,6 +1039,10 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(container.textContent).not.toContain('once the Partnership engine completes');
     expect(container.textContent).not.toContain('after the waterfall');
     expect(container.textContent).not.toContain('plus promote earned');
+    // The empty tables say the envelope is loading, not "run the engine".
+    expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
+    fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+    expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
   });
 
   it('a complete run shows neither state', () => {
