@@ -189,6 +189,10 @@ import PartnershipTab, {
   TOTAL_INVESTED_EQUITY_AWAITING_TERMS,
   ALLOCATION_PREVIEW_AWAITING_TERMS,
   ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE,
+  DISTRIBUTIONS_AWAITING_TERMS_NOTE,
+  DISTRIBUTIONS_RECONCILE_NOTE,
+  GP_SHARE_AWAITING_TERMS_NOTE,
+  LP_SHARE_AWAITING_TERMS_NOTE,
   PARTNER_CASH_FLOWS_AWAITING_TERMS,
   PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE,
 } from '@/components/project/PartnershipTab';
@@ -241,6 +245,11 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     const RUN = /Run the Partnership engine/i;
     expect(container.textContent).not.toMatch(RUN);
     expect(screen.getAllByText(ALLOCATION_PREVIEW_AWAITING_TERMS).length).toBeGreaterThan(0);
+    // Summary partner cards: no dash inside prose, no promote claimed (review 2 of the walk-fix).
+    expect(screen.getByText(LP_SHARE_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(screen.getByText(GP_SHARE_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('— of the equity');
+    expect(container.textContent).not.toContain('Co-invest of —');
     fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
     expect(container.textContent).not.toMatch(RUN);
     expect(screen.getByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).toBeInTheDocument();
@@ -252,20 +261,34 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
     expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).toBeInTheDocument();
     expect(screen.getByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
     expect(container.textContent).not.toContain('in year —');
+    // The Distributions card cannot claim a reconciliation that never ran.
+    expect(screen.getByText(DISTRIBUTIONS_AWAITING_TERMS_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
     expect(PARTNER_CASH_FLOWS_AWAITING_TERMS).toBe('Partner cash flows are reported once partnership terms are entered and the engine runs.');
     expect(ALLOCATION_PREVIEW_AWAITING_TERMS).toBe('The allocation of projected proceeds is reported once partnership terms are entered and the engine runs.');
   });
 
   it('a complete run with no partner flows keeps the "Run the Partnership engine" line — the Skipped copy is gated on the engine status', () => {
     fx.outputs = WITH_TERMS_NO_EQUITY;
-    render(<PartnershipTab />);
+    const { container } = render(<PartnershipTab />);
+    // The partner-card notes follow the published split, not the engine status:
+    // whichever form prints, a dash never sits inside the prose.
+    expect(container.textContent).not.toContain('— of the equity');
+    expect(container.textContent).not.toContain('Co-invest of —');
+    fireEvent.click(screen.getByRole('tab', { name: 'Waterfall' }));
     expect(screen.queryByText(ALLOCATION_PREVIEW_AWAITING_TERMS)).not.toBeInTheDocument();
     expect(screen.queryByText(ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    // An empty table on a complete run keeps the "run the engine" body but no header claiming a calculation.
     expect(screen.getByText('Run the Partnership engine to populate the allocation of projected proceeds.')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Calculated from the tiers above');
     openCashFlows();
     expect(screen.queryByText(PARTNER_CASH_FLOWS_AWAITING_TERMS)).not.toBeInTheDocument();
     expect(screen.queryByText(PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(DISTRIBUTIONS_AWAITING_TERMS_NOTE)).not.toBeInTheDocument();
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
     expect(screen.getByText('Run the Partnership engine to populate partner cash flows.')).toBeInTheDocument();
+    expect(screen.getByText('By hold year')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('in year —');
   });
 
   it('no "— preferred return" anywhere: the sentence, the Summary tier table and the Waterfall sub-tab drop the unknown rate (review-2 important B)', () => {

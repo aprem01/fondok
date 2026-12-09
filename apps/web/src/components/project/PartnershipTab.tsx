@@ -183,6 +183,12 @@ export const ALLOCATION_PREVIEW_AWAITING_TERMS =
  *  year —") assert a calculation that did not happen. */
 export const ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE = 'Reported once partnership terms are entered';
 export const PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE = 'By hold year · reported once partnership terms are entered';
+export const DISTRIBUTIONS_AWAITING_TERMS_NOTE = 'Reported once partnership terms are entered and the engine runs.';
+export const DISTRIBUTIONS_RECONCILE_NOTE = 'GP and LP distributions reconcile to the deal cash flow above.';
+/** Summary partner cards when the split is unknown — no dash inside prose
+ *  ("— of the equity"), no promote claimed before a waterfall ran. */
+export const LP_SHARE_AWAITING_TERMS_NOTE = 'LP share of the equity is reported once partnership terms are entered · receives pref before any promote is paid.';
+export const GP_SHARE_AWAITING_TERMS_NOTE = 'GP co-invest and promote are reported once partnership terms are entered and the waterfall runs.';
 const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : '—');
 
 function round6(n: number): number {
@@ -566,6 +572,10 @@ export default function PartnershipTab() {
   const lpDist = wLp?.distributions;
   const wGpFlows = getEngineField<number[]>(outputs, 'partnership', 'gp_cash_flows');
   const wLpFlows = getEngineField<number[]>(outputs, 'partnership', 'lp_cash_flows');
+  // The same test `PartnerCashFlows` applies before it draws a row — the card
+  // header may only describe a schedule that is on screen.
+  const partnerFlowsUsable = Array.isArray(wGpFlows) && Array.isArray(wLpFlows)
+    && wGpFlows.length > 0 && wGpFlows.length === wLpFlows.length;
   const promote = getEngineField<number>(outputs, 'partnership', 'promote_amount')
     ?? getEngineField<number>(outputs, 'partnership', 'promote_earned');
 
@@ -1097,7 +1107,7 @@ export default function PartnershipTab() {
                   />
                   <MetricCard
                     title="LP investors"
-                    note={`${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.`}
+                    note={has(lpPct) ? `${pctv(lpPct, 0)} of the equity · receives pref before any promote is paid.` : LP_SHARE_AWAITING_TERMS_NOTE}
                     metrics={[
                       { label: 'LP IRR', value: pctv(lpIrr), size: 18 },
                       { label: 'LP MOIC', value: multv(lpMultiple), size: 18 },
@@ -1107,7 +1117,7 @@ export default function PartnershipTab() {
                   <MetricCard
                     title="GP / sponsor"
                     accent
-                    note={`Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.`}
+                    note={has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_AWAITING_TERMS_NOTE}
                     metrics={[
                       { label: 'GP IRR', value: pctv(gpIrr), size: 18 },
                       { label: 'GP MOIC', value: multv(gpMultiple), size: 18 },
@@ -1228,7 +1238,7 @@ export default function PartnershipTab() {
               {/* Allocation of Projected Proceeds — the dollar waterfall */}
               <SectionCard
                 title="Allocation of Projected Proceeds"
-                note={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE : 'Calculated from the tiers above and the modeled deal cash flow'}
+                note={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE : allocationRows.length > 0 ? 'Calculated from the tiers above and the modeled deal cash flow' : undefined}
               >
                 <AllocationTable
                   emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : undefined}
@@ -1247,7 +1257,7 @@ export default function PartnershipTab() {
               <SectionCard
                 variant="title"
                 title="Partner Cash Flows"
-                note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : scheduleNote}
+                note={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS_NOTE : partnerFlowsUsable ? scheduleNote : 'By hold year'}
               >
                 <PartnerCashFlows
                   emptyMessage={engineSkipped ? PARTNER_CASH_FLOWS_AWAITING_TERMS : undefined}
@@ -1306,7 +1316,7 @@ export default function PartnershipTab() {
                 />
                 <ReconCard
                   title="Distributions"
-                  note="GP and LP distributions reconcile to the deal cash flow above."
+                  note={engineSkipped ? DISTRIBUTIONS_AWAITING_TERMS_NOTE : (has(gpDist) && has(lpDist)) ? DISTRIBUTIONS_RECONCILE_NOTE : undefined}
                   rows={[
                     { label: 'Operating distributions', value: (has(totalDist) && has(exitDist)) ? money(totalDist - exitDist) : '—' },
                     { label: 'Exit distributions', value: money(exitDist) },
