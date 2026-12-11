@@ -792,6 +792,9 @@ def _build_partnership(
         _set(tier, "label", t.get("label"))
         _set(tier, "hurdle_rate", _num(t.get("hurdle_rate")))
         _set(tier, "gp_split", _num(t.get("gp_split")))
+        # QA round 6 — the LP share as the engine stated it (WaterfallTier
+        # validates gp_split + lp_split == 1), so the workbook never derives it.
+        _set(tier, "lp_split", _num(t.get("lp_split")))
         if tier:
             tiers.append(tier)
     if tiers:

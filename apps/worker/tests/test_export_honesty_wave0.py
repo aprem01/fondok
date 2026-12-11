@@ -229,7 +229,7 @@ def test_partnership_total_equity_is_not_summed_over_a_missing_component() -> No
     )
     assert both["total_equity_usd"] == 10_000_000.0
     assert both["lp_pref_pct"] == 0.08
-    assert both["waterfall_tiers"] == [{"label": "Tier 1", "hurdle_rate": 0.12, "gp_split": 0.2}]
+    assert both["waterfall_tiers"] == [{"label": "Tier 1", "hurdle_rate": 0.12, "gp_split": 0.2, "lp_split": 0.8}]
 
 
 def test_partnership_sheet_names_the_missing_component(tmp_path: Path) -> None:
