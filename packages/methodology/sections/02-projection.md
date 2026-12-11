@@ -85,7 +85,7 @@ assumed without a business plan.
 **Hotels that are closed or not yet open.** Set the opening or reopening date on the Overview. Revenue
 and operating costs start at that date, and the opening year counts only the months open. Property
 taxes, insurance and debt service keep running while the hotel is closed, pre-opening costs go in
-Soft Costs, and the going-in cap reads on the same entry NOI every deal's does (below): Year 1 at
+Soft Costs, and the entry cap reads on the same entry NOI every deal's does (below): Year 1 at
 T-12 occupancy and ADR, no closure, no displacement, NOI before the FF&E reserve — never on the
 closed year; it is "n/a, not yet open" only when no entry NOI can be built at all. A T-12 that ends more than twelve
 months before the close is out of date, and the cap reads "n/a" with the date instead ("T-12 ends
@@ -344,7 +344,7 @@ ADR is the T-12's at the year's market step. Whenever a closure, a displacement 
 Year 1, the model prices it once more with every lever off and the index held and quotes the cap on
 that; a deal with none reads its own Year 1, and a metric with no index today is left as it runs.
 The projection's own years are untouched. Beside it sits the **In-place cap (T-12)**: the basis
-statement's own twelve-month NOI before the FF&E reserve ÷ purchase price — the going-in yield
+statement's own twelve-month NOI before the FF&E reserve ÷ purchase price — the in-place yield
 buyers and lenders anchor on. It is derived from nothing: a statement that states no such line, or
 covers less than twelve months, or a deal with no purchase price, prints "—". The basis is stated
 once: the Entry NOI row carries it under its label ("Year 1 at T-12 occupancy and ADR · no

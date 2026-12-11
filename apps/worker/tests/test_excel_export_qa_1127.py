@@ -826,7 +826,7 @@ def test_refused_cap_notes_carry_the_refusal_not_the_basis_or_formula(tmp_out: P
     assert _cell(ws, ENTRY_CAP).value == "not available: n/a, T-12 ends Mar 2025, 14 months before close"
     assert _cell(ws, ENTRY_NOI, 3).value == ENTRY_NOI_BASIS  # the figure's note: its basis (rule a)
     assert _cell(ws, ENTRY_CAP, 3).value == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION  # the cap's note: the refusal (rule b)
-    assert ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION == "The T-12 is out of date for a going-in cap"
+    assert ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION == "The T-12 is out of date for an entry cap"
     assert "= Entry NOI ÷ Purchase Price" not in _sheet_strings(ws)
     # The memo tile's definition is the same sentence (one source: labels).
     assert _entry_cap_definition(inv) == ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION

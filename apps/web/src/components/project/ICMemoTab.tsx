@@ -127,7 +127,7 @@ export interface DealMetrics {
   pricePerKey: number | null;
   noi: number | null;
   capRate: number | null;
-  /** FON-122 — what prints instead of the going-in cap for a closed-at-purchase hotel without one. */
+  /** FON-122 — what prints instead of the entry cap for a closed-at-purchase hotel without one. */
   capNa: string | null;
   capOnRunRate: boolean;
   /**
@@ -137,7 +137,7 @@ export interface DealMetrics {
    */
   entryBasis: EntryBasis;
   /**
-   * FON-122 (Sam, 2026-11-26) — the entry NOI the going-in cap is struck on
+   * FON-122 (Sam, 2026-11-26) — the entry NOI the entry cap is struck on
    * (`expense.run_rate_noi_at_entry`: Year 1 at T-12 occupancy and ADR, no
    * displacement, before FF&E reserve); null when the run did not publish it.
    */
@@ -145,7 +145,7 @@ export interface DealMetrics {
   /** The in-place cap (T-12): the basis statement's own NOI before reserve ÷ price; null without both. */
   inPlaceCap: number | null;
   t12Ebitda: number | null;
-  /** The dated flag when the T-12 is out of date for a going-in cap (closed-at-purchase rule); null otherwise. */
+  /** The dated flag when the T-12 is out of date for an entry cap (closed-at-purchase rule); null otherwise. */
   t12OutOfDate: string | null;
   /** Projected Year 1 (`revenue.years[0]`) — displaced where the plan displaces; never "in-place". */
   revpar: number | null;
@@ -210,7 +210,7 @@ function extractMetrics(
   }
 
   const noi = y1exp ? num(y1exp.noi_institutional) ?? num(y1exp.noi) : null;
-  // FON-122 (Sam, 2026-11-23 / 2026-11-26) — the going-in cap is on the entry
+  // FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry cap is on the entry
   // NOI (Year 1 at T-12 occupancy and ADR, no closure, no displacement)
   // whenever the run published that figure; the in-place (T-12) cap sits beside it.
   const atEntry = closedAtEntry(

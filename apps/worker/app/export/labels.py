@@ -99,7 +99,7 @@ ENTRY_CAP_EARLIER_RUN_LABEL = "Entry Cap (earlier run)"
 #: definition, the workbook's Assumptions note, the web's label-sub). The web's
 #: ``ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION`` / ``ENTRY_CAP_NOT_YET_OPEN_DEFINITION``
 #: / ``ENTRY_CAP_NO_PRICE_DEFINITION`` are the same words.
-ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = "The T-12 is out of date for a going-in cap"
+ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = "The T-12 is out of date for an entry cap"
 ENTRY_CAP_NOT_YET_OPEN_DEFINITION = "Closed at purchase: no entry NOI to quote a cap on"
 ENTRY_CAP_NO_PRICE_DEFINITION = "No purchase price to strike a cap on"
 #: ...and the cap CELL for the no-price refusal (``entry_cap_no_price``; the
