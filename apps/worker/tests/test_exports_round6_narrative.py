@@ -40,6 +40,12 @@ from app.export.cap_tiles import (
     IN_PLACE_CAP_LABEL,
     entry_cap_definition,
 )
+from app.export.diligence_rows import (
+    MISMATCH_IMPACT,
+    diligence_rows_from_payload,
+    diligence_summary,
+    open_critical_count,
+)
 from app.export.labels import entry_cap_label
 from app.export.live_payload import (
     COMP_SET_NO_SOURCE_DETAIL,
@@ -232,18 +238,36 @@ def test_pdf_from_an_empty_memo_cache_prints_the_drafted_narrative() -> None:
     assert "no key insights" not in html and "no risk assessment" not in html
 
 
-def test_pdf_diligence_section_lists_the_variance_flags_severity_first() -> None:
-    html = _html(_empty_cache_memo(), kimpton_model())
-    assert f"<h2>{DILIGENCE_TITLE}</h2>" in html
+def _diligence_table_rows(html: str) -> list[tuple[str, str, str, str]]:
     table = re.search(r'<table class="mini diligence">(.*?)</table>', html, re.S)
-    assert table
-    rows = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td></tr>", table.group(1), re.S)
-    flags = kimpton_model()["variance_flags"]
-    assert len(rows) == min(6, len(flags))
+    assert table, "no diligence table in the memo HTML"
+    cells = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td><td>(.*?)</td></tr>", table.group(1), re.S)
+    return [tuple(_unescape(c) for c in row) for row in cells]  # type: ignore[misc]
+
+
+def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
+    """Review pass 1: the memo's rows are the IC Memo tab's — title, body +
+    impact, status — from the Python port of the tab's rule, severity first
+    then the larger |variance|, the top six, and the tab's own header count."""
+    model = kimpton_model()
+    html = _html(_empty_cache_memo(), model)
+    assert f"<h2>{DILIGENCE_TITLE}</h2>" in html
+    expected = diligence_rows_from_payload(model["variance_flags"])
+    assert len(expected) == min(6, len(model["variance_flags"]))
+    rows = _diligence_table_rows(html)
+    assert rows == [(e["severity"], e["title"], f"{e['body']}<br>{e['impact']}", e["status"]) for e in expected]
     severities = [r[0] for r in rows]
     assert severities == sorted(severities, key=lambda s: {"Critical": 0, "Minor": 1}[s])
-    assert rows[0][0] == "Critical" and "NOI" in rows[0][1]
-    assert all(r[3].startswith("Open") for r in rows)  # no analyst status recorded on the fixture
+    assert rows[0][:2] == ("Critical", "NOI — broker overstates the actual by 19.6%")
+    assert all(r[3] == "Open" for r in rows)  # no analyst status recorded on the fixture
+    # The fixture's Occupancy row (0.80 vs 0.762) prints percentages — the
+    # tab's format rule, not a substring match — never "$0 against $0".
+    occupancy = next(e for e in expected if e["id"] == "Occupancy")
+    assert occupancy["body"] == "Occupancy: broker materials report 80.0% against 76.2% in the actuals statement."
+    assert "$0 against $0" not in _unescape(html)
+    # The heading count is the tab's: one CRITICAL flag on the fixture, Open.
+    assert diligence_summary(open_critical_count(expected)) == "1 critical diligence item remain open"
+    assert "<p class='cite'>1 critical diligence item remain open</p>" in html
     assert DILIGENCE_NONE not in html
 
 
@@ -253,6 +277,85 @@ def test_pdf_diligence_section_is_honest_with_no_flags() -> None:
     html = _html(_empty_cache_memo(), model)
     assert f"<h2>{DILIGENCE_TITLE}</h2>" in html
     assert DILIGENCE_NONE in html
+
+
+def test_pdf_diligence_rows_follow_the_tab_on_percent_mismatch_market_and_status() -> None:
+    """The review's failures, on live-shaped payload rows (the fields
+    ``_variance_flags_from_out`` stamps): a percent-format flag prints
+    percentages and points; a basis mismatch is "needs review", Minor, with
+    no variance severity; a ``_vs_market`` flag says "above the market
+    forecast"; the NOI impact is the tab's ``noi_impact_usd``; a resolved
+    critical row carries its status + note and leaves the header count."""
+    model = kimpton_model()
+    model["variance_flags"] = [
+        {
+            "flag_id": "VF-001", "severity": "WARN", "metric": "GOP margin", "field": "gop_margin",
+            "field_label": "GOP margin", "format": "percent", "concept": "gop_margin", "impact_basis": "other",
+            "broker_value": 0.42, "t12_value": 0.38, "variance_abs": 0.04, "variance_pct": 0.10526315789473684,
+            "broker_overstates": True, "noi_impact_usd": 0, "explanation": "GOP margin: broker vs actual.",
+            "actual_source": "T-12.xlsx", "diligence_status": "Open",
+        },
+        {
+            "flag_id": "VF-002", "severity": "INFO", "metric": "Occupancy", "field": "occupancy",
+            "field_label": "Occupancy", "format": "percent", "concept": "occupancy", "impact_basis": "revenue",
+            "broker_value": 83, "t12_value": 0.716, "variance_abs": 82.284, "variance_pct": 114.93,
+            "broker_overstates": True, "noi_impact_usd": 0, "basis_mismatch": True,
+            "explanation": "Occupancy: the broker figure (8300.0%) and the actual (71.6%) are not on the same basis — needs review.",
+            "diligence_status": "Open",
+        },
+        {
+            "flag_id": "VF-003", "severity": "WARN", "metric": "Broker ADR growth vs market",
+            "field": "broker_adr_growth_vs_market", "field_label": "Broker ADR growth vs market",
+            "format": "currency", "concept": "broker_adr_growth_vs_market", "impact_basis": "other",
+            "broker_value": 0.06, "t12_value": 0.03, "variance_abs": 0.03, "variance_pct": 1.0,
+            "broker_overstates": True, "noi_impact_usd": 0,
+            "explanation": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%", "diligence_status": "Open",
+        },
+        {
+            "flag_id": "VF-004", "severity": "CRITICAL", "metric": "NOI", "field": "noi", "field_label": "NOI",
+            "format": "currency", "concept": "noi", "impact_basis": "noi",
+            "broker_value": 5_200_000, "t12_value": 4_181_000, "variance_abs": 1_019_000, "variance_pct": 0.2437,
+            "broker_overstates": True, "noi_impact_usd": 1_019_000, "explanation": "NOI: broker vs actual.",
+            "actual_source": "T-12.xlsx", "diligence_status": "Resolved", "diligence_note": "Tied to the T-12",
+        },
+    ]
+    html = _html(_empty_cache_memo(), model)
+    rows = _diligence_table_rows(html)
+    assert rows == [
+        (
+            "Critical",
+            "NOI — broker overstates the actual by 24.4%",
+            "NOI: broker materials report $5.2M against $4.2M in T-12.xlsx.<br>"
+            "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual",
+            "Resolved — Tied to the T-12",
+        ),
+        # Both WARN: GOP margin (|0.04|) sorts before ADR growth (|0.03|) on |variance_abs|.
+        (
+            "Minor",
+            "GOP margin — broker overstates the actual by 10.5 pts",
+            "GOP margin: broker materials report 42.0% against 38.0% in T-12.xlsx.<br>NOI impact not estimated",
+            "Open",
+        ),
+        (
+            "Minor",
+            "Broker ADR growth vs market — broker projects 100.0% above the market forecast",
+            "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%<br>Market-forecast variance — NOI impact not estimated",
+            "Open",
+        ),
+        (
+            "Minor",
+            "Occupancy — basis mismatch, needs review",
+            "Occupancy: the broker figure (8300.0%) and the actual (71.6%) are not on the same basis — needs review."
+            f"<br>{MISMATCH_IMPACT}",
+            "Open",
+        ),
+    ]
+    text = _unescape(html)
+    assert "$0 against $0" not in text
+    assert "overstates the actual by 11493.0%" not in text  # the mismatch is never graded
+    # The only CRITICAL row is resolved → the tab's header says so.
+    assert "<p class='cite'>All critical diligence items resolved</p>" in html
+    assert "critical diligence item" not in text.replace("All critical diligence items resolved", "")
 
 
 def test_pdf_analyst_highlights_override_replaces_the_drafted_list() -> None:

@@ -1269,6 +1269,8 @@ def _humanize_field(field: str) -> str:
 def _variance_flags_from_out(
     flags: list[Any],
     diligence: dict[str, dict[str, Any]] | None = None,
+    *,
+    deal_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Map ``VarianceFlagOut`` rows onto the builder's ``variance_flags`` shape.
 
@@ -1285,14 +1287,32 @@ def _variance_flags_from_out(
     analyst's persisted diligence status for that concept
     (``diligence_status`` / ``diligence_note``) read from the same
     ``memo_diligence`` override the IC Memo tab writes. Absent → ``Open``.
+
+    QA round 6 (review pass 1): every row also carries the web ``VarianceFlag``
+    fields the IC Memo tab's diligence rule reads, derived exactly as
+    ``useVariance.mapWorkerFlag`` derives them (``diligence_rows.map_worker_flag``,
+    parity-tested): ``field`` (the raw path), ``field_label``, ``format``,
+    ``concept``, ``impact_basis``, ``broker_overstates``, ``noi_impact_usd``,
+    ``explanation``, ``basis_mismatch``, ``source_documents``, ``unit_note`` /
+    ``source_doc_type`` / ``actual_basis`` when present, and ``raw_rows`` (the
+    web-shaped raw comparisons; ``raw_fields`` stays the path list the Excel
+    Variance sheet prints). ``deal_id`` is the ``document_id`` the web puts on
+    ``source_documents``.
     """
+    from .diligence_rows import map_worker_flag
+
     diligence = diligence or {}
     out: list[dict[str, Any]] = []
     for i, f in enumerate(flags, start=1):
         sev_raw = str(_attr(f, "severity") or "info").lower()
         field = str(_attr(f, "field") or "")
-        concept = _attr(f, "concept")
         concept_label = _attr(f, "concept_label")
+        # QA round 6 (review pass 1): the IC Memo tab derives the concept key,
+        # the impact basis, the label, the display format, the NOI impact and
+        # the explanation IN THE BROWSER (``useVariance.mapWorkerFlag``). The
+        # row carries the web's own values (Python port, parity-tested) so the
+        # memo's diligence section never recomputes any of them.
+        web = map_worker_flag(f, i - 1, deal_id or "")
         row: dict[str, Any] = {
             "flag_id": f"VF-{i:03d}",
             "severity": _SEVERITY_LABELS.get(sev_raw, "INFO"),
@@ -1301,8 +1321,8 @@ def _variance_flags_from_out(
             ),
         }
         _set(row, "rule_id", _attr(f, "rule_id"))
-        _set(row, "concept", concept)
-        _set(row, "impact_basis", _attr(f, "impact_basis"))
+        row["concept"] = web["concept"]
+        row["impact_basis"] = web["impact_basis"]
         _set(row, "broker_value", _num(_attr(f, "broker")))
         _set(row, "t12_value", _num(_attr(f, "actual")))
         # QA round 6 — the memo's diligence section orders flags the way the
@@ -1317,10 +1337,28 @@ def _variance_flags_from_out(
         raw_paths = [p for p in raw_paths if p]
         if raw_paths:
             row["raw_fields"] = raw_paths
-        if concept:
-            entry = diligence.get(str(concept)) or {}
-            row["diligence_status"] = entry.get("status") or "Open"
-            _set(row, "diligence_note", entry.get("note"))
+        # The web flag's fields, under the web's names, so the memo prints the
+        # tab's rows from them. ``raw_fields`` stays the path list the Variance
+        # sheet prints; the web-shaped rows (with their numbers, sources and
+        # exclusion reasons) ride under ``raw_rows``.
+        row["field"] = web["metric"]
+        row["field_label"] = web["field_label"]
+        row["format"] = web["format"]
+        row["broker_overstates"] = web["broker_overstates"]
+        row["noi_impact_usd"] = web["noi_impact_usd"]
+        row["explanation"] = web["explanation"]
+        row["basis_mismatch"] = web["basis_mismatch"]
+        row["source_documents"] = web["source_documents"]
+        _set(row, "unit_note", web["unit_note"])
+        _set(row, "source_doc_type", web["source_doc_type"])
+        _set(row, "actual_basis", web["actual_basis"])
+        if web["raw_fields"]:
+            row["raw_rows"] = web["raw_fields"]
+        # The analyst's persisted status is keyed by the web's concept — the
+        # same key the IC Memo tab writes under ``memo_diligence``.
+        entry = diligence.get(str(web["concept"])) or {}
+        row["diligence_status"] = entry.get("status") or "Open"
+        _set(row, "diligence_note", entry.get("note"))
         out.append(row)
     return out
 
@@ -1346,7 +1384,7 @@ async def _variance_flags(
     except Exception:  # sheet is best-effort
         logger.debug("live export: variance read failed", exc_info=True)
         return []
-    return _variance_flags_from_out(list(resp.flags or []), diligence=diligence)
+    return _variance_flags_from_out(list(resp.flags or []), diligence=diligence, deal_id=deal_id)
 
 
 def _fmt_money_compact(value: float | None) -> str:
