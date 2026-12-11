@@ -2578,17 +2578,17 @@ def _build_loi_appendix(wb: Workbook, loi: dict[str, Any] | None) -> bool:
         if line.strip() == "---":
             row += 1
             continue
-        cell = _write_text(ws, row, 1, line)
+        # Review (round 6): work out the heading text FIRST and write the cell
+        # once — a second ``cell.value = …`` makes openpyxl re-infer the type,
+        # so a heading reading "= …" once its "# " is stripped would become a
+        # formula again. ``_write_text`` is the only place that sets the value.
+        text, font = line, None
+        for prefix, size in (("# ", 14), ("## ", 12), ("### ", 11)):
+            if line.startswith(prefix):
+                text, font = line[len(prefix):].strip(), Font(bold=True, size=size)
+                break
+        cell = _write_text(ws, row, 1, text, font=font)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-        if line.startswith("# "):
-            cell.value = line[2:].strip()
-            cell.font = Font(bold=True, size=14)
-        elif line.startswith("## "):
-            cell.value = line[3:].strip()
-            cell.font = Font(bold=True, size=12)
-        elif line.startswith("### "):
-            cell.value = line[4:].strip()
-            cell.font = Font(bold=True, size=11)
         row += 1
 
     ws.column_dimensions["A"].width = 100

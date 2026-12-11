@@ -192,6 +192,29 @@ def test_no_prose_cell_is_typed_as_a_formula_across_the_workbook(tmp_out: Path) 
     assert ENTRY_CAP_NOTE in strings and IN_PLACE_CAP_NOTE in strings
 
 
+def test_loi_appendix_headings_that_begin_with_equals_stay_text(tmp_out: Path) -> None:
+    """Review (round 6) — the LOI Appendix wrote each line with ``_write_text``
+    and then, for a heading, assigned ``cell.value`` a second time to strip the
+    "# ", which made openpyxl re-infer the type: a heading reading "= …" became
+    a formula again. The cell is written once, with the final text."""
+    model = _kimpton()
+    model["loi_draft"] = {
+        "rendered_markdown": "# = Letter of Intent\n## = Price\n### = Terms\n"
+        "= Purchase price is $36,400,000\n---\nPlain line",
+    }
+    wb = _workbook(tmp_out, model)
+    ws = wb["LOI Appendix"]
+    cells = [ws.cell(row=r, column=1) for r in range(2, ws.max_row + 1)]
+    assert [c.value for c in cells if c.value is not None] == [
+        "= Letter of Intent", "= Price", "= Terms", "= Purchase price is $36,400,000", "Plain line",
+    ]
+    assert all(c.data_type == "s" for c in cells if c.value is not None)
+    assert cells[0].font.bold and cells[0].font.size == 14
+    assert cells[1].font.size == 12 and cells[2].font.size == 11
+    assert not cells[3].font.bold
+    assert not any(c.data_type == "f" for row in ws.iter_rows() for c in row)
+
+
 # ═════════════════ 2. exit costs column ═════════════════
 
 
