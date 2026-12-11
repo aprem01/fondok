@@ -126,7 +126,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     expect(screen.getByText('6.45% · T-12 NOI $2.35M')).toBeInTheDocument();
 
     // The thesis names both figures, with the article the number is read with.
-    const thesis = screen.getByText(/entering on an 8\.3% going-in cap/).textContent ?? '';
+    const thesis = screen.getByText(/entering on an 8\.3% entry cap/).textContent ?? '';
     expect(thesis).toContain(`against $3.0M of entry NOI (${ENTRY_NOI_BASIS})`);
     expect(thesis).toMatch(/not the \$1\.[67]M projected Year-1 NOI/);
     expect(thesis).not.toMatch(/\ba 8\.3%/);
@@ -157,7 +157,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     expect(within(inPlace).getByText('T-12 NOI —')).toBeInTheDocument();
     expect(screen.getByText('— · T-12 NOI —')).toBeInTheDocument();
     // The thesis quotes the Year-1 NOI the cap is actually on, with the right article.
-    expect(screen.getByText(/entering on a 4\.5% going-in cap against \$1\.[67]M of Year-1 NOI/)).toBeInTheDocument();
+    expect(screen.getByText(/entering on a 4\.5% entry cap against \$1\.[67]M of Year-1 NOI/)).toBeInTheDocument();
   });
 
   it('an entry NOI of exactly $0 is still an entry NOI: the tile prints "$0.00M" with its basis and the thesis "$0", never a dropped figure', () => {
@@ -179,7 +179,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     expect(screen.getByText('0.00% · Entry NOI $0.00M')).toBeInTheDocument();
     expect(screen.getByText('0.00% · T-12 NOI $0.00M')).toBeInTheDocument();
     // The falsy-zero bug: `entryNoi ?? noi` of 0 used to drop the NOI from the thesis.
-    expect(screen.getByText(/entering on a 0\.0% going-in cap against \$0 of Year-1 NOI/)).toBeInTheDocument();
+    expect(screen.getByText(/entering on a 0\.0% entry cap against \$0 of Year-1 NOI/)).toBeInTheDocument();
   });
 });
 
@@ -203,7 +203,7 @@ describe('ICMemoTab — an entry NOI without the engine stamp is an earlier run 
     expect(within(cap).queryByText(ENTRY_CAP_PROJECTED_SUB)).toBeNull();
     expect(screen.getByText('8.32% · Entry NOI $3.03M')).toBeInTheDocument();
 
-    const thesis = screen.getByText(/entering on an 8\.3% going-in cap/).textContent ?? '';
+    const thesis = screen.getByText(/entering on an 8\.3% entry cap/).textContent ?? '';
     expect(thesis).toContain(`against $3.0M of entry NOI (${ENTRY_NOI_EARLIER_RUN_NOTE})`);
     expect(thesis).not.toContain(ENTRY_NOI_BASIS);
     expect(thesis).not.toContain('without the closure, displacement or ramp');
@@ -217,7 +217,7 @@ describe('ICMemoTab — an entry NOI without the engine stamp is an earlier run 
     expect(within(cap).getByText('8.32%')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
     expect(within(cap).queryByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeNull();
-    const thesis = screen.getByText(/entering on an 8\.3% going-in cap/).textContent ?? '';
+    const thesis = screen.getByText(/entering on an 8\.3% entry cap/).textContent ?? '';
     expect(thesis).toContain(`against $3.0M of entry NOI (${ENTRY_NOI_BASIS})`);
     expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
   });

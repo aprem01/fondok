@@ -364,7 +364,7 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
     // FON-122 — the cap names the entry NOI it is struck on; when that is not
     // the projected Year 1 (a closure, displacement or ramp was taken out) it
     // says so and prints both figures, so "8.3% beside $1.65M" reads as intended.
-    const cap = `entering on ${withArticle(fmtPct(m.capRate, 1))} going-in cap`;
+    const cap = `entering on ${withArticle(fmtPct(m.capRate, 1))} entry cap`;
     if (m.capOnRunRate && m.entryNoi != null) {
       thesisBits.push(
         `${cap} against ${fmtCurrency(m.entryNoi, { compact: true })} of entry NOI (${ENTRY_NOI_BASIS})${

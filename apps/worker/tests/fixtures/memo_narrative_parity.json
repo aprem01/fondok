@@ -43,7 +43,7 @@
       "expected": {
         "verdict": "Do Not Proceed",
         "tone": "red",
-        "thesis": "At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% going-in cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
+        "thesis": "At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
         "highlights": [
           "Levered IRR of 6.6% sits below a 15% target over a 5-year hold.",
           "Equity multiple of 1.36x returns 1.36× invested capital across the hold.",
@@ -104,7 +104,7 @@
       "expected": {
         "verdict": "Proceed",
         "tone": "green",
-        "thesis": "At an $81.0M basis ($405K/key), the deal underwrites to an 18.2% levered IRR and a 2.05x equity multiple over a 7-year hold, entering on an 8.0% going-in cap against $6.5M of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
+        "thesis": "At an $81.0M basis ($405K/key), the deal underwrites to an 18.2% levered IRR and a 2.05x equity multiple over a 7-year hold, entering on an 8.0% entry cap against $6.5M of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
         "highlights": [
           "Levered IRR of 18.2% clears a 15% target over a 7-year hold.",
           "Equity multiple of 2.05x returns 2.05× invested capital across the hold.",
@@ -162,7 +162,7 @@
       "expected": {
         "verdict": "Proceed with Conditions",
         "tone": "amber",
-        "thesis": "At an $18.3M basis ($183K/key), the deal underwrites to a 13.8% levered IRR and a 1.55x equity multiple over a 5-year hold, entering on a 7.1% going-in cap against $1.3M of entry NOI (Entry NOI from a model run before the entry basis · re-run the model). Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "thesis": "At an $18.3M basis ($183K/key), the deal underwrites to a 13.8% levered IRR and a 1.55x equity multiple over a 5-year hold, entering on a 7.1% entry cap against $1.3M of entry NOI (Entry NOI from a model run before the entry basis · re-run the model). Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
         "highlights": [
           "Levered IRR of 13.8% approaches a 15% target over a 5-year hold.",
           "Equity multiple of 1.55x returns 1.55× invested capital across the hold.",
@@ -275,7 +275,7 @@
       "expected": {
         "verdict": "Proceed",
         "tone": "green",
-        "thesis": "At an $11.0M basis ($110K/key), the deal underwrites to a 15.1% levered IRR and a 1.81x equity multiple over a 3-year hold, entering on a 0.0% going-in cap against $0 of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
+        "thesis": "At an $11.0M basis ($110K/key), the deal underwrites to a 15.1% levered IRR and a 1.81x equity multiple over a 3-year hold, entering on a 0.0% entry cap against $0 of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
         "highlights": [
           "Levered IRR of 15.1% clears a 15% target over a 3-year hold.",
           "Equity multiple of 1.81x returns 1.81× invested capital across the hold.",

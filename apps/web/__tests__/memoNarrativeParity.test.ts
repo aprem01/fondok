@@ -205,7 +205,7 @@ describe('memo narrative parity fixture', () => {
     const rec = buildRecommendation(CASES[0].metrics);
     expect(rec?.verdict).toBe('Do Not Proceed');
     expect(rec?.thesis).toBe(
-      'At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% going-in cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.',
+      'At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.',
     );
     expect(rec?.highlights).toEqual([
       'Levered IRR of 6.6% sits below a 15% target over a 5-year hold.',
