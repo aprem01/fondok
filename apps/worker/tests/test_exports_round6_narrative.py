@@ -136,6 +136,12 @@ def _unescape(s: str) -> str:
     return _h.unescape(s)
 
 
+def _escape(s: str) -> str:
+    import html as _h
+
+    return _h.escape(s)
+
+
 def _slides(path: Path) -> list[Any]:
     from pptx import Presentation
 
@@ -251,7 +257,7 @@ def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
     then the larger |variance|, the top six, and the tab's own header count."""
     model = kimpton_model()
     html = _html(_empty_cache_memo(), model)
-    assert f"<h2>{DILIGENCE_TITLE}</h2>" in html
+    assert f"<h2>{_escape(DILIGENCE_TITLE)}</h2>" in html
     expected = diligence_rows_from_payload(model["variance_flags"])
     assert len(expected) == min(6, len(model["variance_flags"]))
     rows = _diligence_table_rows(html)
@@ -269,13 +275,23 @@ def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
     assert diligence_summary(open_critical_count(expected)) == "1 critical diligence item remains open"
     assert "<p class='cite'>1 critical diligence item remains open</p>" in html
     assert DILIGENCE_NONE not in html
+    # Review pass 2 (F12): the fixture's two threshold-band rows (a value
+    # against a band — no broker figure, no actual) state no direction: the
+    # title is the label alone, the body the flag's own note. Re-read of the
+    # VF-004 line the review quoted ("Insurance / Key — broker understates …").
+    assert ("Minor", "Insurance / Key", "Acceptable for Miami Beach coastal exposure.<br>NOI impact not estimated", "Open") in rows
+    assert ("Minor", "Utilities / Key", "Validate against energy audit; PIP retrofit may yield 15-20% savings.<br>NOI impact not estimated", "Open") in rows
+    assert not any("the actual" in r[1] for r in rows if r[1].startswith(("Insurance", "Utilities")))
+    # F15: the section carries the tab's card title (Minor rows print too).
+    assert "<h2>Diligence &amp; open items</h2>" in html
+    assert "Critical diligence items" not in html
 
 
 def test_pdf_diligence_section_is_honest_with_no_flags() -> None:
     model = kimpton_model()
     model["variance_flags"] = []
     html = _html(_empty_cache_memo(), model)
-    assert f"<h2>{DILIGENCE_TITLE}</h2>" in html
+    assert f"<h2>{_escape(DILIGENCE_TITLE)}</h2>" in html
     assert DILIGENCE_NONE in html
 
 

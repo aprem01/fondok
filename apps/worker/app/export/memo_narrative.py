@@ -107,10 +107,42 @@ def to_fixed(x: float | int, digits: int) -> str:
 
 
 def js_number_str(v: float | int) -> str:
-    """``String(n)`` for the numbers that reach the narrative (a hold of 5.0 reads "5")."""
-    if isinstance(v, float) and v.is_integer():
-        return str(int(v))
-    return str(v)
+    """``String(n)`` — JavaScript's Number::toString.
+
+    The shortest round-trip digits (``repr`` gives the same digits JavaScript
+    does), laid out as JavaScript lays them out: fixed notation while the
+    decimal exponent sits in -7 < e < 21 (``"0.00001"``, ``"100000000000000000"``),
+    exponent form outside it with JavaScript's spelling (``"1e+21"``,
+    ``"1.5e-7"``). Python's ``str(float)`` switches to exponent form at 1e16 and
+    below 1e-4, which is why this is not ``str``. ``-0`` reads ``"0"``.
+    """
+    x = float(v)
+    if x != x:
+        return "NaN"
+    if x in (float("inf"), float("-inf")):
+        return "Infinity" if x > 0 else "-Infinity"
+    if x == 0:
+        return "0"
+    sign = "-" if x < 0 else ""
+    _, raw_digits, exp = Decimal(repr(abs(x))).as_tuple()
+    digits = list(raw_digits)
+    while len(digits) > 1 and digits[-1] == 0:
+        digits.pop()
+        exp += 1
+    k = len(digits)
+    n = k + exp  # value = 0.d1...dk x 10^n
+    ds = "".join(str(d) for d in digits)
+    if k <= n <= 21:
+        s = ds + "0" * (n - k)
+    elif 0 < n <= 21:
+        s = f"{ds[:n]}.{ds[n:]}"
+    elif -6 < n <= 0:
+        s = "0." + "0" * (-n) + ds
+    else:
+        e = n - 1
+        mantissa = ds[0] + (f".{ds[1:]}" if k > 1 else "")
+        s = f"{mantissa}e{'+' if e >= 0 else '-'}{abs(e)}"
+    return sign + s
 
 
 def fmt_currency(n: float | int, *, compact: bool = False) -> str:

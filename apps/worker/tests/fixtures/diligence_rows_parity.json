@@ -1069,6 +1069,144 @@
       }
     },
     {
+      "name": "threshold_band_flag_has_no_direction",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Insurance / Key",
+          "broker_overstates": false,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Acceptable for Miami Beach coastal exposure.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "insurance_per_key",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": null,
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "insurance_per_key",
+          "severity": "INFO",
+          "value": 3803,
+          "threshold_min": 2500,
+          "threshold_max": 8000
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "insurance_per_key",
+            "severity": "Minor",
+            "title": "Insurance / Key",
+            "body": "Acceptable for Miami Beach coastal exposure.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept insurance_per_key · impact basis other · 1 raw field consolidated\nrule BROKER_VS_T12_NOI_VARIANCE · field insurance_per_key · broker — vs actual —",
+            "status": "Open",
+            "note": null,
+            "headline": "Insurance / Key"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "null_broker_only_has_no_direction",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "ADR",
+          "broker_overstates": false,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "ADR: the broker materials state no ADR.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "adr",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "adr",
+          "severity": "WARN",
+          "t12_value": 385
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "adr",
+            "severity": "Minor",
+            "title": "ADR",
+            "body": "ADR: the broker materials state no ADR.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept adr · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field adr · broker — vs actual $385",
+            "status": "Open",
+            "note": null,
+            "headline": "ADR"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "null_actual_only_has_no_direction_even_with_a_pct",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "RevPAR",
+          "broker_overstates": true,
+          "variance_pct": 0.05,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "RevPAR: no actual RevPAR is stated in the T-12.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "revpar",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "revpar",
+          "severity": "WARN",
+          "broker_value": 298.5
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "revpar",
+            "severity": "Minor",
+            "title": "RevPAR",
+            "body": "RevPAR: no actual RevPAR is stated in the T-12.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept revpar · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field revpar · broker $299 vs actual —",
+            "status": "Open",
+            "note": null,
+            "headline": "RevPAR"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
       "name": "no_flags",
       "flags": [],
       "status": {},
@@ -1396,6 +1534,88 @@
         "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
         "source_documents": [],
         "concept": "occupancy",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "tiny_figures_print_as_javascript_string_does",
+      "input": {
+        "field": "noi",
+        "rule_id": null,
+        "severity": "Warn",
+        "actual": 0.00002,
+        "broker": 0.00001,
+        "delta": -0.00001,
+        "delta_pct": -0.5,
+        "source_page": null,
+        "note": null
+      },
+      "index": 6,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "flag-6",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "WARN",
+        "metric": "noi",
+        "field_label": "NOI",
+        "broker_value": 0.00001,
+        "t12_value": 0.00002,
+        "variance_abs": -0.00001,
+        "variance_pct": -0.5,
+        "format": "currency",
+        "broker_overstates": false,
+        "noi_impact_usd": 0.00001,
+        "explanation": "Broker pro forma 0.00001 vs the actual 0.00002 on NOI. Delta -0.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [],
+        "concept": "noi",
+        "impact_basis": "noi",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "huge_figures_print_as_javascript_string_does",
+      "input": {
+        "field": "total_revenue",
+        "rule_id": null,
+        "severity": "Info",
+        "actual": 150000000000000000,
+        "broker": 200000000000000000,
+        "delta": 50000000000000000,
+        "delta_pct": 0.3333,
+        "source_page": null,
+        "note": null
+      },
+      "index": 7,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "flag-7",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "INFO",
+        "metric": "total_revenue",
+        "field_label": "Total Revenue",
+        "broker_value": 200000000000000000,
+        "t12_value": 150000000000000000,
+        "variance_abs": 50000000000000000,
+        "variance_pct": 0.3333,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma 200000000000000000 vs the actual 150000000000000000 on Total Revenue. Delta 50,000,000,000,000,000.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [],
+        "concept": "total_revenue",
         "impact_basis": "other",
         "basis_mismatch": false,
         "unit_note": null,

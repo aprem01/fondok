@@ -26,6 +26,7 @@ from app.export.memo_narrative import (
     fmt_currency,
     fmt_pct,
     indefinite_article,
+    js_number_str,
     to_fixed,
     with_article,
 )
@@ -151,3 +152,28 @@ def test_fmt_pct(value: float, digits: int, expected: str) -> None:
 def test_indefinite_article(phrase: str, article: str) -> None:
     assert indefinite_article(phrase) == article
     assert with_article(phrase) == f"{article} {phrase}"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (5.0, "5"),  # the hold years the narrative prints
+        (5, "5"),
+        (123.456, "123.456"),
+        (0.00001, "0.00001"),  # Python str gives "1e-05"
+        (0.000001, "0.000001"),  # the last fixed-notation step down
+        (1.5e-7, "1.5e-7"),  # JavaScript's exponent spelling, no zero-padding
+        (1e16, "10000000000000000"),  # Python str gives "1e+16"
+        (1e17, "100000000000000000"),
+        (2e17, "200000000000000000"),
+        (1e21, "1e+21"),  # the first exponent-form step up
+        (2.5e22, "2.5e+22"),
+        (-0.0, "0"),
+        (-1234.5, "-1234.5"),
+        (float("nan"), "NaN"),
+        (float("inf"), "Infinity"),
+    ],
+)
+def test_js_number_str_matches_javascript_string(value: float, expected: str) -> None:
+    """Review pass 2 (F14): ``String(n)`` — fixed notation for -7 < e < 21."""
+    assert js_number_str(value) == expected

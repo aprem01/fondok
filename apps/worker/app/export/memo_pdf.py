@@ -1394,7 +1394,10 @@ def _strip_highlights_block(body: str) -> str:
     return text[:idx] if idx >= 0 else text
 
 
-DILIGENCE_TITLE = "Critical diligence items"
+#: The IC Memo tab's card title. Review pass 2 (F15): the section prints the
+#: tab's top six rows, Minor ones included, under the tab's critical count —
+#: so it carries the tab's name, not "Critical diligence items".
+DILIGENCE_TITLE = "Diligence & open items"
 DILIGENCE_NONE = (
     "No broker-vs-actual variance flags on this deal — diligence items surface here once an "
     "OM proforma and an actuals statement have both been extracted."
@@ -1413,7 +1416,7 @@ def _render_diligence(flags: Any) -> str:
     no flags. Nothing here recomputes a figure or a word."""
     rows = [f for f in (flags or []) if isinstance(f, dict)]
     if not rows:
-        return f"<h2>{DILIGENCE_TITLE}</h2><p class='cite'>{html.escape(DILIGENCE_NONE)}</p>"
+        return f"<h2>{html.escape(DILIGENCE_TITLE)}</h2><p class='cite'>{html.escape(DILIGENCE_NONE)}</p>"
     items = diligence_rows_from_payload(rows)
     summary = diligence_summary(open_critical_count(items))
     cells = []
@@ -1425,7 +1428,7 @@ def _render_diligence(flags: Any) -> str:
             f"<td>{html.escape(status)}</td></tr>"
         )
     return (
-        f"<h2>{DILIGENCE_TITLE}</h2>"
+        f"<h2>{html.escape(DILIGENCE_TITLE)}</h2>"
         f"<p class='cite'>{html.escape(summary)}</p>"
         '<table class="mini diligence">'
         "<thead><tr><th>Severity</th><th>Item</th><th>Detail</th><th>Status</th></tr></thead>"
