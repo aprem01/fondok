@@ -39,7 +39,10 @@ decimals; room counts carry `unit` `rooms`.
 - `under_construction.<n>.name`
 - `under_construction.<n>.rooms`
 - `under_construction.<n>.status` — one of `under_construction`,
-  `final_planning`, `planned`
+  `final_planning`, `planned`, `renovation`. An existing hotel that is
+  closed or being renovated ("renovation projects", "temporarily closed",
+  "closed for renovation", "reopening") is `renovation`, not `planned` —
+  it is inventory, not new supply.
 - `under_construction.<n>.expected_open` — ISO date or quarter as printed
 - `under_construction.<n>.developer`
 - `under_construction.total_rooms` — the report's under-construction total

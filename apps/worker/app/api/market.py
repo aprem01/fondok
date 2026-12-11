@@ -332,7 +332,9 @@ class PipelineHotelOut(BaseModel):
     name: str | None = None
     keys: int | None = None
     status: str | None = None
-    bucket: Literal["under_construction", "final_planning", "planned"] | None = None
+    # "renovation" (QA round 6) only ever appears in ``renovation_hotels``:
+    # an existing hotel under renovation / temporarily closed, not supply.
+    bucket: Literal["under_construction", "final_planning", "planned", "renovation"] | None = None
     market: str | None = None
     submarket: str | None = None
     expected_open: str | None = None
@@ -421,6 +423,15 @@ class MarketSupplyGrowthBlock(BaseModel):
     final_planning_reason: str | None = None
     planned_reason: str | None = None
     supply_change_reason: str | None = None
+    # QA round 6 (Sam, 2026-12-11, deal b67bfdee) — listed projects whose
+    # extracted evidence is renovation language (existing hotels closed or
+    # being renovated) are not pipeline supply: kept out of every stage row
+    # and of the stated-0 → summed rule, listed here apart (bucket
+    # "renovation"), their listed keys summed, with the report's own stated
+    # temporarily-closed-for-renovation room count when it prints one.
+    renovation_hotels: list[PipelineHotelOut] = Field(default_factory=list)
+    renovation_rooms_listed: int | None = None
+    renovation_rooms_temporarily_closed: int | None = None
 
     @classmethod
     def of(cls, s: SupplyReading) -> MarketSupplyGrowthBlock:
@@ -448,6 +459,9 @@ class MarketSupplyGrowthBlock(BaseModel):
             final_planning_reason=s.final_planning_reason,
             planned_reason=s.planned_reason,
             supply_change_reason=s.supply_change_reason,
+            renovation_hotels=[PipelineHotelOut.of(h) for h in (s.renovation_hotels or [])],
+            renovation_rooms_listed=s.renovation_rooms_listed,
+            renovation_rooms_temporarily_closed=s.renovation_rooms_temporarily_closed,
         )
 
 
