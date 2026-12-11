@@ -507,6 +507,18 @@ export function stripPipelineFilterNote(detail: string | null | undefined, note:
 }
 
 /**
+ * QA round 6 — the worker's renovation-exclusion sentence ("5 listed renovation
+ * projects (1,137 rooms) are existing inventory and are not counted as new
+ * supply.") is rendered by the card's own footnote; remove it from the footer.
+ */
+export const RENOVATION_SENTENCE_RE =
+  /\d[\d,]* listed renovation projects? ?(?:\([^)]*\))? (?:is|are) existing inventory and (?:is|are) not counted as new supply\.?/g;
+
+export function stripRenovationSentence(detail: string): string {
+  return detail.replace(RENOVATION_SENTENCE_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
  * Review 7 (nit D) — the worker-authored detail as sentences. A boundary is a
  * period followed by whitespace, except after one of the place / title
  * abbreviations in `SENTENCE_ABBREVIATIONS` ("St. Louis", "Ft. Lauderdale",
@@ -1579,7 +1591,11 @@ export function SupplyPipeline({
   // filter is the no-match note alone, not a header over zero rows.
   const showHotels = hotels.length > 0;
   const showFilterLine = filter != null && (showHotels || filter.total > 0 || !!filter.note?.trim());
-  const footerDetail = (showFilterLine ? stripPipelineFilterNote(supply?.detail, filter?.note) : supply?.detail?.trim() ?? '') || null;
+  // QA round 6 — the worker leads `detail` with its renovation-exclusion
+  // sentence; the card prints that fact once, as the footnote below, so the
+  // footer drops the sentence rather than saying it twice.
+  const footerDetail =
+    stripRenovationSentence(showFilterLine ? stripPipelineFilterNote(supply?.detail, filter?.note) : supply?.detail?.trim() ?? '') || null;
   const footer =
     [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||
     'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).';

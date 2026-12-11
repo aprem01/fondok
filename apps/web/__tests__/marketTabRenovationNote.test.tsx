@@ -76,6 +76,8 @@ describe('SupplyPipeline — renovation footnote (QA round 6)', () => {
     const note = screen.getByTestId('pipeline-renovation-note');
     expect(note).toHaveTextContent('5 listed renovation projects (1,137 rooms) are existing inventory, not new supply');
     expect(screen.getAllByTestId('pipeline-renovation-note')).toHaveLength(1);
+    // The fact is on the card once: the footer drops the worker's own sentence.
+    expect(screen.getAllByText(/listed renovation project/)).toHaveLength(1);
     // The stage rows are the report's: Planned 0, never a "1,137 rooms" row value.
     expect(screen.getByText('0 rooms')).toBeInTheDocument();
     expect(screen.queryByText('1,137 rooms')).toBeNull();
