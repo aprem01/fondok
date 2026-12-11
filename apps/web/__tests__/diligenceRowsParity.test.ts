@@ -339,6 +339,6 @@ describe('diligence rows parity fixture', () => {
       'Rooms dept expense — broker understates the actual by 8.1%',
       'GOP margin — broker overstates the actual by 10.5 pts — resolved',
     ]);
-    expect(diligenceSummary(openCriticalCount(rows))).toBe('1 critical diligence item remain open');
+    expect(diligenceSummary(openCriticalCount(rows))).toBe('1 critical diligence item remains open');
   });
 });

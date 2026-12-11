@@ -458,7 +458,7 @@ def open_critical_count(rows: list[dict[str, Any]]) -> int:
 
 def diligence_summary(open_critical: int) -> str:
     if open_critical:
-        return f"{open_critical} critical diligence item{'' if open_critical == 1 else 's'} remain open"
+        return f"{open_critical} critical diligence item{' remains' if open_critical == 1 else 's remain'} open"
     return "All critical diligence items resolved"
 
 

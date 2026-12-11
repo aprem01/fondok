@@ -266,8 +266,8 @@ def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
     assert occupancy["body"] == "Occupancy: broker materials report 80.0% against 76.2% in the actuals statement."
     assert "$0 against $0" not in _unescape(html)
     # The heading count is the tab's: one CRITICAL flag on the fixture, Open.
-    assert diligence_summary(open_critical_count(expected)) == "1 critical diligence item remain open"
-    assert "<p class='cite'>1 critical diligence item remain open</p>" in html
+    assert diligence_summary(open_critical_count(expected)) == "1 critical diligence item remains open"
+    assert "<p class='cite'>1 critical diligence item remains open</p>" in html
     assert DILIGENCE_NONE not in html
 
 

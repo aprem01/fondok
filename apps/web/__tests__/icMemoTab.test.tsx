@@ -387,7 +387,7 @@ describe('ICMemoTab — diligence (FON-54a consolidated flags)', () => {
 
   it('resolves an open critical item and persists the status keyed by concept', async () => {
     render(<ICMemoTab project={PROJECT} />);
-    expect(screen.getByText(/1 critical diligence item remain open/)).toBeInTheDocument();
+    expect(screen.getByText(/1 critical diligence item remains open/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Resolve'));
 
@@ -407,7 +407,7 @@ describe('ICMemoTab — diligence (FON-54a consolidated flags)', () => {
       const again = lastOverrides().memo_diligence as Record<string, { status: string }>;
       expect(again.rooms_revenue.status).toBe('Open');
     });
-    expect(screen.getByText(/1 critical diligence item remain open/)).toBeInTheDocument();
+    expect(screen.getByText(/1 critical diligence item remains open/)).toBeInTheDocument();
   });
 
   it('reports a basis mismatch for review instead of a variance, and discloses excluded rows', () => {

@@ -178,6 +178,6 @@ export function openCriticalCount(rows: readonly DiligenceRow[]): number {
 /** The card's header line — "6 critical diligence items remain open" / "All critical diligence items resolved". */
 export function diligenceSummary(openCritical: number): string {
   return openCritical
-    ? `${openCritical} critical diligence item${openCritical === 1 ? '' : 's'} remain open`
+    ? `${openCritical} critical diligence item${openCritical === 1 ? ' remains' : 's remain'} open`
     : 'All critical diligence items resolved';
 }
