@@ -40,6 +40,7 @@ import pytest
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./fondok.db")
 
 from app.export.labels import (
+    EXIT_COSTS_NO_SELLING_COSTS,
     EXIT_COSTS_NOTE,
     EXIT_SCHEDULE_COLUMNS,
     PARTNERSHIP_TIER_SHARE_NOTE,
@@ -221,9 +222,14 @@ def test_loi_appendix_headings_that_begin_with_equals_stay_text(tmp_out: Path) -
 def test_exit_costs_helper_sums_the_stated_components_only() -> None:
     assert exit_costs_usd({"selling_costs_usd": SAM_SELLING, "transfer_tax_usd": 0.0, "loan_exit_fee_usd": 0.0}) == 940_940.76
     assert exit_costs_usd({"selling_costs_usd": 100.0, "transfer_tax_usd": 20.0, "loan_exit_fee_usd": 3.0}) == 123.0
-    # A component the row does not state is skipped, never read as 0 …
-    assert exit_costs_usd({"loan_exit_fee_usd": 123_456.0}) == 123_456.0
-    assert exit_costs_usd({"loan_exit_fee_usd": 123_456.0, "selling_costs_usd": None, "transfer_tax_usd": 0.0}) == 123_456.0
+    # Transfer tax / lender fee the row does not state are skipped, never read as 0 …
+    assert exit_costs_usd({"selling_costs_usd": 0.0, "loan_exit_fee_usd": 123_456.0}) == 123_456.0
+    assert exit_costs_usd({"selling_costs_usd": 100.0, "transfer_tax_usd": None, "loan_exit_fee_usd": 3.0}) == 103.0
+    # … but QA round 6 review (F3): WITHOUT stated selling costs there is no sum —
+    # an older row carrying the lender fee alone is None (the dash), never the fee.
+    assert exit_costs_usd({"loan_exit_fee_usd": 123_456.0}) is None
+    assert exit_costs_usd({"loan_exit_fee_usd": 123_456.0, "selling_costs_usd": None, "transfer_tax_usd": 0.0}) is None
+    assert exit_costs_usd({"transfer_tax_usd": 50_000.0, "loan_exit_fee_usd": 123_456.0}) is None
     # … and a row stating none of the three is None (the dash), not $0.
     assert exit_costs_usd({"selling_costs_usd": None, "transfer_tax_usd": None, "loan_exit_fee_usd": None}) is None
     assert exit_costs_usd({}) is None
@@ -285,7 +291,50 @@ def test_excel_exit_costs_is_not_available_when_no_component_is_stated(tmp_out: 
     r = _rows(ws)["Year 5 · selected"]
     c = ws.cell(row=r, column=5)
     assert c.data_type == "s"
-    assert str(c.value).startswith("not available: no selling costs, transfer tax or lender exit fee")
+    assert str(c.value) == f"not available: {EXIT_COSTS_NO_SELLING_COSTS}"
+    assert EXIT_COSTS_NO_SELLING_COSTS == "no selling costs on the exit-year row — exit costs are not summed without them"
+
+
+def _lender_fee_only(model: dict) -> dict:
+    """An older exit-year row: the lender fee stated, selling costs and transfer tax absent."""
+    ret = dict(model["returns_engine"])
+    ret["exit_schedule"] = [
+        {**{k: v for k, v in r.items() if k not in ("selling_costs_usd", "transfer_tax_usd")}, "loan_exit_fee_usd": 400_000.0}
+        for r in ret["exit_schedule"]
+    ]
+    model["returns_engine"] = ret
+    return model
+
+
+def test_review_f3_excel_exit_costs_refuses_when_only_the_lender_fee_is_stated(tmp_out: Path) -> None:
+    """Review (F3): the column used to print the lender fee alone ($400,000)
+    under a caption asserting selling + transfer + fee. Now the cell refuses."""
+    ws = _workbook(tmp_out, _lender_fee_only(_kimpton()))["Returns"]
+    rows = _rows(ws)
+    r = rows["Year 5 · selected"]
+    c = ws.cell(row=r, column=5)
+    assert c.data_type == "s" and str(c.value) == f"not available: {EXIT_COSTS_NO_SELLING_COSTS}"
+    assert 400_000.0 not in [ws.cell(row=r, column=j).value for j in range(1, 10)]
+    # The caption is unchanged and still sits under the table.
+    assert rows[EXIT_COSTS_NOTE] > r
+    assert EXIT_COSTS_NOTE.startswith("Exit costs = selling costs + transfer tax + lender exit fee")
+
+
+def test_review_f3_memo_exit_costs_is_the_glyph_when_only_the_lender_fee_is_stated() -> None:
+    from fondok_schemas.reasons import REFUSAL_GLYPH
+
+    from app.export.memo_pdf import _render_exit_schedule
+
+    model = _lender_fee_only(_kimpton())
+    html_out = _render_exit_schedule(model["returns_engine"], model.get("deal_years"))
+    table = html_out.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    cells = re.findall(r"<td class='num'>([^<]*)<", table)
+    assert cells
+    for i in range(0, len(cells), 8):
+        assert cells[i + 3] == REFUSAL_GLYPH, cells[i : i + 8]
+    assert "$400,000" not in table
+    # Caption unchanged.
+    assert "Exit costs = selling costs + transfer tax + lender exit fee" in html_out
 
 
 def test_memo_exit_table_prints_exit_costs_and_the_caption() -> None:
@@ -390,7 +439,15 @@ def test_net_sale_proceeds_and_payoff_refuse_when_the_payload_lacks_them(tmp_out
 
 
 def test_partnership_tier_table_says_share_of_tier_not_promote(tmp_out: Path) -> None:
-    ws = _workbook(tmp_out, _kimpton())["Partnership"]
+    # The export payload carries each tier's lp_split since 23a4ce4e (review F4:
+    # the sheet no longer derives the complement), so the tiers state it here.
+    model = _kimpton()
+    p = copy.deepcopy(model["partnership_engine"])
+    p["waterfall_tiers"] = [
+        {**t, "lp_split": round(1.0 - t["gp_split"], 6)} for t in p["waterfall_tiers"]
+    ]
+    model["partnership_engine"] = p
+    ws = _workbook(tmp_out, model)["Partnership"]
     rows = _rows(ws)
     hdr = rows["Tier"]
     assert [ws.cell(row=hdr, column=j).value for j in range(1, 5)] == [
@@ -423,3 +480,19 @@ def test_partnership_lp_share_prefers_the_payloads_own_split(tmp_out: Path) -> N
     assert ws.cell(row=hdr + 1, column=3).value == 0.25 and ws.cell(row=hdr + 1, column=4).value == 0.75
     assert ws.cell(row=hdr + 2, column=3).value == "not available: tier carries no GP split"
     assert ws.cell(row=hdr + 2, column=4).value == "not available: tier carries no LP split"
+
+
+def test_review_f4_lp_share_is_never_the_complement_of_the_gp_split(tmp_out: Path) -> None:
+    """Review (F4): a tier carrying ``gp_split`` but no ``lp_split`` used to print
+    1 - GP (0.75). The payload carries lp_split since 23a4ce4e; without it the
+    cell refuses with the existing reason — nothing is derived."""
+    model = _kimpton()
+    p = copy.deepcopy(model["partnership_engine"])
+    p["waterfall_tiers"] = [{"label": "T1", "hurdle_rate": 0.10, "gp_split": 0.25}]
+    model["partnership_engine"] = p
+    ws = _workbook(tmp_out, model)["Partnership"]
+    hdr = _rows(ws)["Tier"]
+    assert ws.cell(row=hdr + 1, column=3).value == 0.25
+    lp = ws.cell(row=hdr + 1, column=4)
+    assert lp.data_type == "s" and lp.value == "not available: tier carries no LP split"
+    assert 0.75 not in [c.value for row in ws.iter_rows() for c in row]

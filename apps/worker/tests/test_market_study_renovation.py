@@ -44,7 +44,10 @@ RENO_SENTENCE = (
     "the 140-room SLS South Beach Miami, the 103-room Rosewood The Raleigh, "
     "the 308-room Shore Club and the 393-room Royal Palm."
 )
-EXCLUSION = "5 listed renovation projects (1,137 rooms) are existing inventory and are not counted as new supply."
+EXCLUSION = (
+    "5 listed renovation projects (1,137 rooms) are existing inventory and are not counted as new supply "
+    "(4 read from the same sentence as a named renovation project)."
+)
 
 
 def _row(
@@ -226,6 +229,9 @@ def test_qa6_live_shape_renovation_projects_are_not_planned_supply() -> None:
     ]
     assert all(h.bucket == "renovation" for h in reno)
     assert all(h.status == "planned" for h in reno)  # the status as listed is kept
+    # Review (F1a): the opener is stated; its four sentence siblings are inferred — and said so.
+    assert [h.basis for h in reno] == ["stated", "inferred", "inferred", "inferred", "inferred"]
+    assert all(h.basis is None for h in (s.pipeline_hotels or []))
     # Evidence kept on every row: the sentence opener on the first, the fragments on its siblings.
     assert reno[0].evidence is not None and "renovation projects" in reno[0].evidence
     assert reno[1].evidence == "the 140-room SLS South Beach Miami"
@@ -236,7 +242,7 @@ def test_qa6_live_shape_renovation_projects_are_not_planned_supply() -> None:
     hotels = s.pipeline_hotels or []
     assert len(hotels) == 4 and all(h.bucket == "under_construction" for h in hotels)
     # The exclusion sentence leads the detail.
-    assert renovation_excluded_sentence(5, 1137) == EXCLUSION
+    assert renovation_excluded_sentence(5, 1137, inferred=4) == EXCLUSION
     assert s.detail.startswith(EXCLUSION)
     # Traceability: the stated 0, the stated totals and the stated closed figure are inputs.
     names = [r.field_name for r in s.inputs]
@@ -251,7 +257,11 @@ def test_qa6_exclusion_sentence_cannot_be_routed_onto_a_stage_row_by_the_web() -
     """MarketTab routes detail sentences by words (``ROW_SENTENCE``): a bare
     "planned" lands on the Planned dash, "existing submarket inventory" on the
     inventory row. The sentence must say neither."""
-    for s in (renovation_excluded_sentence(5, 1137), renovation_excluded_sentence(1, None)):
+    for s in (
+        renovation_excluded_sentence(5, 1137),
+        renovation_excluded_sentence(1, None),
+        renovation_excluded_sentence(5, 1137, inferred=4),
+    ):
         assert "planned" not in s.lower()
         assert "existing submarket inventory" not in s.lower()
         assert "under construction" not in s.lower() and "final planning" not in s.lower()
@@ -260,6 +270,14 @@ def test_qa6_exclusion_sentence_cannot_be_routed_onto_a_stage_row_by_the_web() -
     )
     assert renovation_excluded_sentence(2, None) == (
         "2 listed renovation projects are existing inventory and are not counted as new supply."
+    )
+    # Nothing inferred → nothing disclosed (no "(0 read from …)").
+    assert renovation_excluded_sentence(2, 300, inferred=0) == (
+        "2 listed renovation projects (300 rooms) are existing inventory and are not counted as new supply."
+    )
+    assert renovation_excluded_sentence(2, 300, inferred=1) == (
+        "2 listed renovation projects (300 rooms) are existing inventory and are not counted as new supply "
+        "(1 read from the same sentence as a named renovation project)."
     )
 
 
@@ -490,3 +508,169 @@ def test_qa6_api_block_carries_the_renovation_fields() -> None:
     assert block.detail is not None and block.detail.startswith(EXCLUSION)
     dumped = block.model_dump()
     assert dumped["renovation_hotels"][0]["name"] == "Delano South Beach"
+    assert [h["basis"] for h in dumped["renovation_hotels"]] == ["stated"] + ["inferred"] * 4
+    assert all(h["basis"] is None for h in dumped["pipeline_hotels"])
+
+
+# ───────────── QA round 6 review — F1a / F1b / F2 regressions ─────────────
+
+
+def test_review_f1a_a_development_fragment_on_the_same_page_is_not_a_renovation_sibling() -> None:
+    """CoStar prose: "Other high-profile renovation projects include the 193-room
+    Delano… Separately, the 300-room XYZ is slated to break ground in 2027." The
+    old rule read XYZ (same page, same status, stage-word-free raw text) as a
+    renovation sibling and 300 rooms vanished from Planned. Development language
+    in the fragment keeps it the extractor's "planned": the 300 rooms count."""
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(
+            5,
+            name="Delano South Beach",
+            rooms=193,
+            status="planned",
+            page=15,
+            status_raw="Other high-profile renovation projects include the 193-room Delano South Beach",
+        ),
+        *_listed(
+            6,
+            name="XYZ",
+            rooms=300,
+            status="planned",
+            page=15,
+            status_raw="the 300-room XYZ is slated to break ground in 2027",
+        ),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    reno = s.renovation_hotels or []
+    assert [(h.name, h.basis) for h in reno] == [("Delano South Beach", "stated")]
+    xyz = [h for h in (s.pipeline_hotels or []) if h.name == "XYZ"]
+    assert len(xyz) == 1 and xyz[0].bucket == "planned" and xyz[0].basis is None
+    # The report states Planned 0 beside a genuine planned project → the round-5 rule sums it.
+    assert s.planned_rooms == 300 and s.planned_rooms_basis == "summed"
+    assert s.renovation_rooms_listed == 193
+    assert s.detail is not None and s.detail.startswith(
+        "1 listed renovation project (193 rooms) is existing inventory and is not counted as new supply."
+    )
+    assert "read from the same sentence" not in s.detail
+
+
+def test_review_f1a_every_development_phrase_blocks_inheritance() -> None:
+    opener = "Other high-profile renovation projects include the 193-room Delano South Beach"
+    phrases = [
+        "the 300-room XYZ will break ground in 2027",
+        "the 300-room XYZ, a groundbreaking set for 2027",
+        "the 300-room XYZ being developed by ABC",
+        "the 300-room XYZ proposed for the site",
+        "the 300-room XYZ slated for 2027",
+        "a new-build 300-room XYZ",
+        "a new hotel, the 300-room XYZ",
+        "the 300-room XYZ to be constructed in 2027",
+        "the 300-room XYZ to deliver in 2027",
+        "the 300-room XYZ to open in 2027",
+        "the 300-room XYZ opening 2027",
+        "the 300-room XYZ scheduled for 2027",
+        "the 300-room XYZ planned to start in 2027",
+    ]
+    for phrase in phrases:
+        rows = [
+            *STATED_ROWS,
+            *UC_ROWS,
+            *_listed(5, name="Delano South Beach", rooms=193, status="planned", page=15, status_raw=opener),
+            *_listed(6, name="XYZ", rooms=300, status="planned", page=15, status_raw=phrase),
+        ]
+        s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert [h.name for h in (s.renovation_hotels or [])] == ["Delano South Beach"], phrase
+        assert s.planned_rooms == 300, phrase
+
+
+def test_review_f1a_a_long_fragment_or_an_index_gap_breaks_the_chain() -> None:
+    opener = "Other high-profile renovation projects include the 193-room Delano South Beach"
+    long_fragment = (
+        "the 140-room SLS South Beach Miami whose owners have said very little about "
+        "what the next few years hold for it"
+    )
+    assert len(long_fragment.split()) > 12
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Delano South Beach", rooms=193, status="planned", page=15, status_raw=opener),
+        *_listed(6, name="SLS South Beach", rooms=140, status="planned", page=15, status_raw=long_fragment),
+        # Index 8 right after 6: a gap in the extractor's list, so no sentence continuity.
+        *_listed(8, name="Shore Club", rooms=308, status="planned", page=15, status_raw="the 308-room Shore Club"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert [h.name for h in (s.renovation_hotels or [])] == ["Delano South Beach"]
+    assert sorted(h.name or "" for h in (s.pipeline_hotels or []) if h.bucket == "planned") == [
+        "SLS South Beach",
+        "Shore Club",
+    ]
+    assert s.planned_rooms == 448 and s.planned_rooms_basis == "summed"
+    # Consecutive indices (5, 6, 7) still chain, and the chain runs through an inferred row.
+    rows2 = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Delano South Beach", rooms=193, status="planned", page=15, status_raw=opener),
+        *_listed(6, name="SLS South Beach", rooms=140, status="planned", page=15, status_raw="the 140-room SLS South Beach Miami"),
+        *_listed(7, name="Shore Club", rooms=308, status="planned", page=15, status_raw="the 308-room Shore Club"),
+    ]
+    s2 = read_supply_growth(rows2, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert [(h.name, h.basis) for h in (s2.renovation_hotels or [])] == [
+        ("Delano South Beach", "stated"),
+        ("SLS South Beach", "inferred"),
+        ("Shore Club", "inferred"),
+    ]
+    assert s2.planned_rooms == 0 and s2.planned_rooms_basis == "reported"
+    assert s2.detail is not None and "(2 read from the same sentence as a named renovation project)" in s2.detail
+
+
+def test_review_f1b_a_printed_stage_cell_wins_over_renovation_words_in_the_same_cell() -> None:
+    """Status "under_construction", raw "UNDER CONSTRUCTION — adaptive reuse /
+    renovation of the former bank tower": a printed stage cell. The old rule let
+    the renovation regex override it and an under-construction hotel left the
+    supply count. The printed stage wins; the regex reads the status VALUE only."""
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    assert _bucket_for("under_construction", default=None, evidence=bank) == "under_construction"
+    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") == "planned"
+    assert _bucket_for("Final Planning", default=None, evidence="FINAL PLANNING (refurbishment)") == "final_planning"
+    # The status VALUE still decides when it is the one saying renovation.
+    assert _bucket_for("Closed for renovation", default=None, evidence="UNDER CONSTRUCTION") == "renovation"
+    # Prose evidence without a stage word still does (round-6 rule intact).
+    assert _bucket_for("under_construction", default=None, evidence="closed for a full refurbishment") == "renovation"
+
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Bank Tower Hotel", rooms=200, status="under_construction", page=19, status_raw=bank),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.renovation_hotels == [] and s.renovation_rooms_listed is None
+    uc = [h for h in (s.pipeline_hotels or []) if h.bucket == "under_construction"]
+    assert [h.name for h in uc][-1] == "Bank Tower Hotel"
+    assert len(uc) == 5 and uc[-1].basis is None
+    # The stated UC total stays the report's; the bank tower is listed under it, not apart.
+    assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
+    assert s.detail is None or "renovation" not in s.detail
+
+
+def test_review_f2_renovated_rooms_is_not_the_temporarily_closed_figure() -> None:
+    stated = [r for r in STATED_ROWS if "renovation" not in r.field_name]
+    rows = [
+        *stated,
+        _row("market_study.supply.renovated_rooms", 450, page=15, raw="450 rooms were renovated in 2024"),
+        *UC_ROWS,
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.renovation_rooms_temporarily_closed is None
+    assert "market_study.supply.renovated_rooms" not in [r.field_name for r in s.inputs]
+    # The exact live leaf is still read.
+    s2 = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s2.renovation_rooms_temporarily_closed == 2000
+    # So is a closed / temporarily spelling that is not the exact leaf.
+    rows3 = [
+        *stated,
+        _row("market_study.supply.rooms_closed_for_renovation", 1800, page=15),
+        *UC_ROWS,
+    ]
+    s3 = read_supply_growth(rows3, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s3.renovation_rooms_temporarily_closed == 1800

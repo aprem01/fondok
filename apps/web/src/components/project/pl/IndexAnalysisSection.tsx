@@ -520,9 +520,9 @@ function Row({
 }
 
 export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
-  const { outputs } = useEngineOutputs(dealId);
+  const { outputs, settled: outputsSettled } = useEngineOutputs(dealId);
   const { deal } = useDeal(dealId);
-  const { baseline: historicalBaseline } = useHistoricalBaseline(dealId);
+  const { baseline: historicalBaseline, settled: baselineSettled } = useHistoricalBaseline(dealId);
   const [marketData, setMarketData] = useState<MarketDataAPIResponse | null>(null);
   const [methodology, setMethodology] = useState<IndexMethodologyResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -849,7 +849,11 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   // QA round 5 — the span's years from the column metadata ("2019–2030"), never
   // the two header labels joined ("2019–Oct 2029–Sep 2030"). QA round 6 — the
   // same call the Market tab makes (`indexSeriesSpan`), on the same inputs.
-  const seriesSpan = indexSeriesSpan(seriesInputs);
+  // Review (F7) — and on the same gate: no span until the engine outputs and
+  // the historical baseline have settled, so this subtitle and the Market
+  // tab's caption agree in both states (a document-only deal prints its
+  // document span on both; nothing settled prints a span on neither).
+  const seriesSpan = outputsSettled && baselineSettled ? indexSeriesSpan(seriesInputs) : null;
   const marketTitle = market.segment
     ? `Market — ${market.segment.replace(/_/g, ' ')} segment`
     : 'Market';

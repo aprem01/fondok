@@ -187,6 +187,21 @@ RENOVATION_EVIDENCE_RE = re.compile(
 #: Path tokens of the report's own stated renovation figure (live:
 #: ``market_study.supply.renovation_rooms_temporarily_closed = 2000``).
 RENOVATION_PATH_TOKENS = frozenset({"renovation", "renovations", "renovated", "renovating", "refurbishment"})
+#: QA round 6 review (F2) — the stated figure is the CLOSED-for-renovation room
+#: count, so its path must also say closed / temporarily: a bare
+#: ``supply.renovated_rooms = 450`` (rooms already renovated) is not it.
+RENOVATION_CLOSED_TOKENS = frozenset({"closed", "temporarily"})
+#: QA round 6 review (F1a) — development language in a status fragment: the
+#: project is NEW supply the sentence describes ("the 300-room XYZ is slated to
+#: break ground in 2027"), never a renovation sibling.
+DEVELOPMENT_LANGUAGE_RE = re.compile(
+    r"break\s+ground|groundbreak|develop|propos|slated|new-?build|new\s+hotel|construct|deliver"
+    r"|open\s+in|opening|scheduled|planned\s+to",
+    re.IGNORECASE,
+)
+#: The most words a status ``raw_text`` may carry and still be read as a
+#: fragment of the sentence a renovation sibling opened.
+SIBLING_FRAGMENT_MAX_WORDS = 12
 
 
 def _is_renovation(text: str | None) -> bool:
@@ -314,6 +329,11 @@ class PipelineHotel:
     #: status ref's ``raw_text``; the name / rooms refs' when there is no
     #: status ref). None when the extraction carries no raw text.
     evidence: str | None = None
+    #: QA round 6 review (F1a) — for a ``renovation`` project only: ``"stated"``
+    #: when its own evidence / status carries the renovation language,
+    #: ``"inferred"`` when it was read from the same sentence as a named
+    #: renovation project (the sibling rule). None on every supply-stage row.
+    basis: Literal["stated", "inferred"] | None = None
 
 
 @dataclass(frozen=True)
@@ -761,10 +781,15 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     QA round 6: renovation language in the project's evidence (the raw text
     its status — or, without one, its name / rooms — was read from) or in the
     status value itself makes it a ``renovation`` project — an existing hotel,
-    not pipeline supply — whatever stage word the extractor chose. The three
-    supply stages are read from the status as before.
+    not pipeline supply. Review (F1b): when the evidence itself carries a
+    supply-stage word it is a PRINTED cell ("UNDER CONSTRUCTION — adaptive
+    reuse / renovation of the former bank tower"), and the printed stage wins:
+    the renovation regex is then consulted on the status VALUE only. The
+    three supply stages are read from the status as before.
     """
-    if _is_renovation(status) or _is_renovation(evidence):
+    if _is_renovation(status):
+        return "renovation"
+    if evidence and not _carries_stage_word(evidence) and _is_renovation(evidence):
         return "renovation"
     if not status or not status.strip():
         return default
@@ -826,6 +851,26 @@ _STAGE_WORD_TOKENS = (
     PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
     | RENOVATION_PATH_TOKENS | frozenset({"closed", "reopening", "reopen"})
 )
+#: The SUPPLY-stage words alone (no renovation / closed words): evidence that
+#: carries one is a printed stage cell, and the printed stage wins (F1b).
+_PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
+
+
+def _carries_stage_word(text: str) -> bool:
+    return bool(set(_tokens(text)) & _PRINTED_STAGE_TOKENS)
+
+
+def _is_sentence_fragment(raw: str) -> bool:
+    """A short prose fragment of a sentence ("the 140-room SLS South Beach
+    Miami"): at most ``SIBLING_FRAGMENT_MAX_WORDS`` words, no stage word of any
+    kind, and no development language (a fragment that says the project is
+    slated to break ground describes NEW supply, whatever sentence it sits in)."""
+    words = raw.split()
+    if not words or len(words) > SIBLING_FRAGMENT_MAX_WORDS:
+        return False
+    if set(_tokens(raw)) & _STAGE_WORD_TOKENS:
+        return False
+    return DEVELOPMENT_LANGUAGE_RE.search(raw) is None
 
 
 def _status_is_inferred(g: Mapping[str, object]) -> bool:
@@ -833,11 +878,22 @@ def _status_is_inferred(g: Mapping[str, object]) -> bool:
     fragment with NO stage word in it ("the 140-room SLS South Beach Miami"):
     the stage was inferred from the sentence the fragment belongs to, not
     printed for this project. False without a status ref or without raw text
-    (no evidence either way), and for a printed cell ("UNDER CONSTRUCTION")."""
+    (no evidence either way), for a printed cell ("UNDER CONSTRUCTION"), for a
+    long fragment, and for one carrying development language (review F1a)."""
     raw = g.get("status_raw")
     if "status" not in g or not isinstance(raw, str) or not raw.strip():
         return False
-    return not (set(_tokens(raw)) & _STAGE_WORD_TOKENS)
+    return _is_sentence_fragment(raw)
+
+
+_TRAILING_INDEX_RE = re.compile(r"(\d+)$")
+
+
+def _extractor_index(prefix: str) -> int | None:
+    """The extractor's list index of a project (``under_construction.5`` → 5,
+    ``property_overview.pipeline_hotel_5`` → 5); None for an export slug."""
+    m = _TRAILING_INDEX_RE.search(prefix)
+    return int(m.group(1)) if m else None
 
 
 def _collect_pipeline_hotels(
@@ -930,11 +986,13 @@ def _collect_pipeline_hotels(
         kind = str(g["kind"])
         default: Bucket | None = "under_construction" if kind == "canonical" or prefix.startswith(UNDER_CONSTRUCTION_PREFIX) else None
         evidence = _renovation_evidence(g)
+        bucket = _bucket_for(g.get("status"), default=default, evidence=evidence)  # type: ignore[arg-type]
         hotel = PipelineHotel(
             name=g.get("name"),  # type: ignore[arg-type]
             keys=g.get("keys"),  # type: ignore[arg-type]
             status=g.get("status"),  # type: ignore[arg-type]
-            bucket=_bucket_for(g.get("status"), default=default, evidence=evidence),  # type: ignore[arg-type]
+            bucket=bucket,
+            basis="stated" if bucket == "renovation" else None,
             market=g.get("market"),  # type: ignore[arg-type]
             submarket=g.get("submarket"),  # type: ignore[arg-type]
             expected_open=g.get("expected_open"),  # type: ignore[arg-type]
@@ -953,9 +1011,14 @@ def _collect_pipeline_hotels(
     # next four carry prose fragments with no stage word at all ("the 140-room
     # SLS South Beach Miami") and the same extracted status, on the same page,
     # in report order. Such a fragment's stage was inferred from the sentence
-    # its renovation sibling opened, so it inherits the sibling's bucket. A
-    # printed status ("PLANNED"), a missing raw text, another page or another
-    # status value breaks the chain: nothing is inherited without that evidence.
+    # its renovation sibling opened, so it inherits the sibling's bucket. Review
+    # (F1a) — the chain is tight: same document, same page, same status value,
+    # the NEXT extractor index (n + 1), and the fragment is short (≤ 12 words)
+    # with no stage word and no development language. "Separately, the
+    # 300-room XYZ is slated to break ground in 2027" on the same page stays
+    # what the extractor said. An inherited row carries ``basis="inferred"``.
+    # A printed status ("PLANNED"), a missing raw text, another page, another
+    # status value or a gap in the index breaks the chain.
     prev: PipelineHotel | None = None
     for i, (kind, hotel, inferred) in enumerate(built):
         if (
@@ -967,8 +1030,10 @@ def _collect_pipeline_hotels(
             and prev.page is not None
             and prev.page == hotel.page
             and (hotel.status or "").strip().lower() == (prev.status or "").strip().lower()
+            and _extractor_index(prev.source_prefix) is not None
+            and _extractor_index(hotel.source_prefix) == _extractor_index(prev.source_prefix) + 1  # type: ignore[operator]
         ):
-            hotel = replace(hotel, bucket="renovation")
+            hotel = replace(hotel, bucket="renovation", basis="inferred")
             built[i] = (kind, hotel, inferred)
         prev = hotel
     for kind, hotel, _inferred in built:
@@ -1096,19 +1161,24 @@ def stated_zero_summed_sentence(stage_key: str) -> str:
     return f"{STAGE_ROW_KEY[stage_key]}: the report states 0 rooms; the listed projects were summed instead."
 
 
-def renovation_excluded_sentence(count: int, rooms: int | None) -> str:
+def renovation_excluded_sentence(count: int, rooms: int | None, inferred: int = 0) -> str:
     """QA round 6 — the detail sentence for listed projects whose evidence is
     renovation language: they are existing inventory and are kept out of every
     stage row. Unkeyed on purpose (it is about no one row) and worded so the
     Market tab's word-routing never drags it onto a row: it says neither
     "planned" nor "existing submarket inventory"; it leads the detail so a
-    keyed sentence after it cannot absorb it (``mergeKeyedFragments``)."""
+    keyed sentence after it cannot absorb it (``mergeKeyedFragments``).
+    Review (F1a): when any of them was read from the same sentence as a named
+    renovation project (``basis="inferred"``), the sentence discloses how many."""
     many = count != 1
     verb = "are" if many else "is"
     rooms_part = f" ({rooms:,} rooms)" if rooms else ""
+    inferred_part = (
+        f" ({inferred} read from the same sentence as a named renovation project)" if inferred > 0 else ""
+    )
     return (
         f"{count} listed renovation project{'s' if many else ''}{rooms_part} {verb} existing inventory "
-        f"and {verb} not counted as new supply."
+        f"and {verb} not counted as new supply{inferred_part}."
     )
 
 
@@ -1293,8 +1363,15 @@ def read_supply_growth(
     # renovation_rooms_temporarily_closed = 2000``, "Fifteen properties,
     # totaling over 2,000 rooms, are temporarily closed …").
     renovation_rooms_listed = sum(h.keys for h in renovations if h.keys) or None
+    # Review (F2): the path must say renovation AND closed / temporarily — a
+    # bare ``supply.renovated_rooms`` (rooms already renovated) is not the
+    # temporarily-closed figure and is never reported as it.
     renovation_stated = _pick_rooms(
-        [r for r in rows if set(_path_tokens(r.field_name)) & RENOVATION_PATH_TOKENS],
+        [
+            r for r in rows
+            if set(_path_tokens(r.field_name)) & RENOVATION_PATH_TOKENS
+            and set(_path_tokens(r.field_name)) & RENOVATION_CLOSED_TOKENS
+        ],
         prefixes=("market_study.", "property_overview."),
         forbid=NOT_SUBMARKET_TOKENS | PLANNED_TOKENS | frozenset({"under", "construction", "final", "planning", "pipeline"}),
         as_of_year=as_of,
@@ -1344,7 +1421,13 @@ def read_supply_growth(
     details: list[str] = []
     # QA round 6 — first, so no keyed sentence after it can absorb it on the web.
     if renovations:
-        details.append(renovation_excluded_sentence(len(renovations), renovation_rooms_listed))
+        details.append(
+            renovation_excluded_sentence(
+                len(renovations),
+                renovation_rooms_listed,
+                inferred=sum(1 for h in renovations if h.basis == "inferred"),
+            )
+        )
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.

@@ -341,13 +341,17 @@ class PipelineHotelOut(BaseModel):
     doc_name: str | None = None
     doc_id: str | None = None
     page: int | None = None
+    # QA round 6 review (F1a) — renovation rows only: "stated" (its own
+    # evidence carries the renovation language) or "inferred" (read from the
+    # same sentence as a named renovation project). None on a supply-stage row.
+    basis: Literal["stated", "inferred"] | None = None
 
     @classmethod
     def of(cls, h: PipelineHotel) -> PipelineHotelOut:
         return cls(
             name=h.name, keys=h.keys, status=h.status, bucket=h.bucket, market=h.market,
             submarket=h.submarket, expected_open=h.expected_open, doc_name=h.doc_name,
-            doc_id=h.doc_id, page=h.page,
+            doc_id=h.doc_id, page=h.page, basis=h.basis,
         )
 
 

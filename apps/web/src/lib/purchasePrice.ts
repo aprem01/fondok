@@ -253,7 +253,9 @@ export const NO_PRICE_NA = 'n/a, no purchase price';
 export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 at T-12 occupancy and ADR, without the closure, displacement or ramp';
 /** @deprecated the "closing for renovation" wording is retired; the old name maps to the new text. */
 export const ON_RUN_RATE_CLOSING = ON_UNDISPLACED_YEAR_ONE;
-export const IN_PLACE_CAP_LABEL = 'In-place cap (T-12)';
+// QA round 6 review (F6) — one casing on every surface: the worker's `cap_tiles.IN_PLACE_CAP_LABEL`
+// / `excel.IN_PLACE_CAP_LABEL` print "In-place Cap (T-12)" beside "Entry Cap (Year 1, undisplaced)".
+export const IN_PLACE_CAP_LABEL = 'In-place Cap (T-12)';
 export const IN_PLACE_CAP_SUB = 'T-12 NOI before reserve ÷ price';
 export const IN_PLACE_CAP_MISSING = 'The basis statement states no twelve-month NOI before reserve (or there is no purchase price) — nothing is derived.';
 

@@ -316,6 +316,9 @@ EXIT_SCHEDULE_COLUMNS: tuple[str, ...] = (
 #: not foot to net. The column is now every cost the sale bears, and the
 #: caption under the table (Excel and memo) says how the columns tie.
 EXIT_COST_COMPONENTS: tuple[str, ...] = ("selling_costs_usd", "transfer_tax_usd", "loan_exit_fee_usd")
+#: QA round 6 review (F3) — why an "Exit costs" cell is refused: the row states
+#: no selling costs, so the sum the caption asserts cannot be printed.
+EXIT_COSTS_NO_SELLING_COSTS = "no selling costs on the exit-year row — exit costs are not summed without them"
 EXIT_COSTS_NOTE = (
     "Exit costs = selling costs + transfer tax + lender exit fee; "
     "Net proceeds = gross sale − exit costs − loan payoff."  # noqa: RUF001 — typographic minus, as on the web
@@ -345,23 +348,33 @@ EXIT_LOAN_PAYOFF_MISSING = "no loan payoff on the selected exit-year row of the 
 
 def exit_costs_usd(row: Any) -> float | None:
     """Every cost an exit-year row's sale bears — selling costs + transfer tax
-    + lender exit fee — summed over the components the payload STATES, rounded
-    to cents; ``None`` when the row carries none of the three (rendered as the
-    dash / "not available"), never a 0 standing in for a missing figure."""
+    + lender exit fee — rounded to cents. QA round 6 review (F3): the caption
+    asserts that sum, so a row that does NOT state ``selling_costs_usd`` gets
+    ``None`` (the dash / "not available") rather than a partial figure — an
+    older row carrying only the lender fee must not print the fee alone under
+    "Exit costs". Transfer tax and the lender fee are added when stated; a
+    missing one is never read as 0."""
     if not isinstance(row, dict):
         return None
-    parts: list[float] = []
-    for key in EXIT_COST_COMPONENTS:
-        v = row.get(key)
-        if v is None or v == "":
-            continue
-        try:
-            parts.append(abs(float(v)))
-        except (TypeError, ValueError):
-            continue
-    if not parts:
+    selling = _stated_cost(row.get("selling_costs_usd"))
+    if selling is None:
         return None
-    return round(sum(parts), 2)
+    total = selling
+    for key in EXIT_COST_COMPONENTS[1:]:
+        v = _stated_cost(row.get(key))
+        if v is not None:
+            total += v
+    return round(total, 2)
+
+
+def _stated_cost(v: Any) -> float | None:
+    """A stated cost component as a non-negative float; None when absent or unreadable."""
+    if v is None or v == "":
+        return None
+    try:
+        return abs(float(v))
+    except (TypeError, ValueError):
+        return None
 
 
 def net_sale_proceeds_usd(ret: Any) -> float | None:

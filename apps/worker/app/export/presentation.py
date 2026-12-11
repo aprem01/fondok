@@ -533,6 +533,15 @@ def _su_rows(
     return rows
 
 
+#: QA round 6 review (F5) — the readiness footer's top edge on every slide, and
+#: the Sources & Uses capital-stack box, which must end above it (it ran to
+#: 7.1in under a 7.08in footer). Inches; pinned by tests/test_export_deck_layout.py.
+FOOTER_TOP_IN = 7.08
+CAPITAL_STACK_BOX_TOP_IN = 6.2
+CAPITAL_STACK_BOX_HEIGHT_IN = 0.85
+CAPITAL_STACK_BOX_BOTTOM_IN = round(CAPITAL_STACK_BOX_TOP_IN + CAPITAL_STACK_BOX_HEIGHT_IN, 4)
+
+
 def _slide_sources_uses(prs: Presentation, model: dict[str, Any]) -> None:
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
@@ -555,9 +564,11 @@ def _slide_sources_uses(prs: Presentation, model: dict[str, Any]) -> None:
         slide, 6.85, 1.7, 6.0, 4.5, ["Use", "Amount", "%"], use_rows, bold_last_row=True
     )
 
-    # Capital stack summary
-    _add_filled_box(slide, 0.5, 6.2, 12.3, 0.9, AMBER_50, AMBER)
-    _add_textbox(slide, 0.8, 6.35, 4, 0.3, "CAPITAL STACK", 9, True, AMBER)
+    # Capital stack summary. QA round 6 review (F5): the box ends at
+    # CAPITAL_STACK_BOX_BOTTOM_IN, above the readiness footer every slide
+    # carries at FOOTER_TOP_IN (it used to run to 7.1in, under the footer).
+    _add_filled_box(slide, 0.5, CAPITAL_STACK_BOX_TOP_IN, 12.3, CAPITAL_STACK_BOX_HEIGHT_IN, AMBER_50, AMBER)
+    _add_textbox(slide, 0.8, 6.28, 4, 0.25, "CAPITAL STACK", 9, True, AMBER)
     stack_line = (
         # All-debt basis (senior + priced junior), the same as the Debt tab.
         f"LTC {_fmt_pct(debt.get('total_ltc', debt.get('ltc')), 'ltc')}"
@@ -570,7 +581,7 @@ def _slide_sources_uses(prs: Presentation, model: dict[str, Any]) -> None:
     note = debt.get("benchmark_note")
     if note:
         stack_line += f"\n{note}"
-    _add_textbox(slide, 0.8, 6.6, 12.0, 0.4, stack_line, 12 if not note else 10, True, INK)
+    _add_textbox(slide, 0.8, 6.52, 12.0, 0.45, stack_line, 12 if not note else 10, True, INK)
 
 
 #: Slide 6 KPI row — six tiles across the 12.33in content width.
@@ -957,7 +968,7 @@ def _build_pptx_slides(
     # prints (export/readiness.py); the extraction score only when recorded.
     footer = readiness_footer_line(memo)
     for i, slide in enumerate(prs.slides):
-        _add_textbox(slide, 0.5, 7.08, 12.3, 0.3, footer, 8, False, INK_300 if i == 0 else INK_500)
+        _add_textbox(slide, 0.5, FOOTER_TOP_IN, 12.3, 0.3, footer, 8, False, INK_300 if i == 0 else INK_500)
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)

@@ -2236,16 +2236,25 @@ export default function MarketTab({ projectId }: { projectId: number | string })
     (dealProv?.engines?.[engine]?.[path]?.state as ValueState | undefined) ?? fallback;
 
   // Engine outputs — entry basis / cap for the comps context callouts.
-  const { outputs, loading: outputsLoading } = useEngineOutputs(dealId);
+  const { outputs, loading: outputsLoading, settled: outputsSettled } = useEngineOutputs(dealId);
   // QA round 6 (Sam, 2026-12-11) — the Index Analysis series span the Index
   // Summary link and the sub-tab caption print ("2019–2030"), from the SAME
   // inputs the Index Analysis subtitle derives it from (`indexSeriesInputs` /
   // `indexSeriesSpan`): the revenue engine's deal years and horizon, the
   // subject's document years, the STR TTM anchor. Both sentences used to carry
   // a hard-coded "2019–2033". Null until the market data, the engine outputs
-  // and the historical baseline have all loaded — the sentence then omits the
+  // and the historical baseline have all SETTLED — the sentence then omits the
   // span rather than printing a placeholder or a span that flips as data lands.
-  const { baseline: historicalBaseline, loading: baselineLoading } = useHistoricalBaseline(liveDeal ? dealId : null);
+  // Review (F7): settled, not `outputs != null` — a deal with documents but no
+  // run has null outputs for good, and its span (the document years) must
+  // print here exactly as the Index Analysis subtitle prints it; and the
+  // baseline's own `settled` flag, so a null baseline is never read as "no
+  // documents" while its request is still in flight.
+  const {
+    baseline: historicalBaseline,
+    loading: baselineLoading,
+    settled: baselineSettled,
+  } = useHistoricalBaseline(liveDeal ? dealId : null);
   const entryPerKey = getEngineField<number>(outputs, 'capital', 'price_per_key') ?? null;
   const entryCapRaw = getEngineField<number>(outputs, 'capital', 'entry_cap_rate') ?? null;
   const exitCapRaw = getEngineField<number>(outputs, 'returns', 'exit_cap_rate') ?? null;
@@ -2256,7 +2265,8 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const exitCapPct = asPct(exitCapRaw);
 
   const strTrend = marketData?.str_trend ?? null;
-  const indexSeriesInputsLoaded = marketData != null && outputs != null && !outputsLoading && !baselineLoading;
+  const indexSeriesInputsLoaded =
+    marketData != null && outputsSettled && !outputsLoading && baselineSettled && !baselineLoading;
   const seriesSpan = indexSeriesInputsLoaded ? indexSeriesSpan(indexSeriesInputs(outputs, historicalBaseline, strTrend)) : null;
   const hasStr = !!(strTrend && (strTrend.subject_occupancy_pct != null || strTrend.subject_adr_usd != null));
   const derivedComp = deriveCompSet(strTrend);
