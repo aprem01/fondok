@@ -7,9 +7,15 @@
   3. Property & Market Overview
   4. Operating Performance
   5. Sources & Uses + Capital Stack
-  6. Returns Summary + 3-Scenario card
-  7. Risk Assessment + Sensitivities
+  6. Returns Summary (incl. the entry / in-place cap tiles) + scenario cards
+  7. Key Risks + Sensitivities
   8. Recommendation
+
+QA round 6 (Sam): slide 2 and slide 7 print the IC Memo tab's effective
+narrative (``model["memo_narrative"]`` — the analyst's override per section,
+else the recommendation drafted from the engine figures); slide 6 names how
+many scenarios have runs instead of "3-Scenario"; the two cap tiles are the
+memo's (``cap_tiles``); every slide carries the readiness footer.
 
 No-fake-data contract (go-live rule 1): every figure on a slide comes off the
 payload. A missing value renders as the refusal glyph (dense tables) or as
@@ -34,6 +40,17 @@ from pptx.enum.text import PP_ALIGN
 from pptx.slide import Slide
 from pptx.util import Inches, Pt
 
+from .cap_tiles import IN_PLACE_CAP_DEFINITION as _IN_PLACE_CAP_DEFINITION
+from .cap_tiles import (
+    IN_PLACE_CAP_LABEL,
+    entry_cap_cell,
+    entry_cap_definition,
+    entry_noi_behind,
+    in_place_cap_cell,
+    t12_noi_behind,
+)
+from .labels import entry_cap_label
+from .memo_narrative import NARRATIVE_EMPTY_DETAIL, narrative_for
 from .readiness import readiness_footer
 from .refusals import (
     collect_refusals,
@@ -309,42 +326,33 @@ def _slide_title(prs: Presentation, deal: dict[str, Any]) -> None:
 
 
 def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str, Any]) -> None:
+    """Slide 2 — the investment thesis and the highlights, as the IC Memo tab
+    shows them (QA round 6: the slide was "•—" because it looked for a
+    ``key_insights`` memo section nothing live writes). The narrative is the
+    analyst's override per section, else the recommendation drafted from the
+    engine figures; with neither, the slide says so and why."""
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
-    _add_top_ribbon(slide, "Executive Summary", "Key takeaways from underwriting")
+    _add_top_ribbon(slide, "Executive Summary", "Investment thesis and highlights")
 
-    # Pull 4 takeaways from memo summary or insights
-    sections = memo.get("sections", [])
-    takeaways: list[str] = []
+    narrative = narrative_for(model, None)
+    thesis = str(narrative.get("thesis") or "")
+    highlights = [str(t) for t in (narrative.get("highlights") or []) if str(t).strip()]
 
-    # Try from key_insights items first
-    for s in sections:
-        if s.get("section_id") == "key_insights":
-            for item in s.get("items", [])[:4]:
-                title = item.get("title", "")
-                body = item.get("body", "")
-                takeaways.append(f"{title}: {body}")
-            break
+    _add_textbox(slide, 0.8, 1.2, 11.5, 0.3, "INVESTMENT THESIS", 10, True, AMBER)
+    if thesis:
+        _add_textbox(slide, 0.8, 1.5, 11.5, 1.5, thesis, 13, False, INK)
+    else:
+        _add_textbox(
+            slide, 0.8, 1.5, 11.5, 0.5,
+            "Investment thesis " + unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_thesis"),
+            11, False, INK_500,
+        )
 
-    # Fallback: pull body from exec/thesis/recommendation
-    if not takeaways:
-        for sid in ("executive_summary", "investment_thesis", "recommendation"):
-            for s in sections:
-                if s.get("section_id") == sid and s.get("body"):
-                    takeaways.append(s["body"])
-
-    takeaways = takeaways[:4] or ["—"]
-    _add_bullet_list(slide, 0.8, 1.4, 11.5, 4.8, takeaways, font_size=14)
-
-    # Readiness footer (FON-80) — the same Model/Data Readiness line the web
-    # deal header prints (export/readiness.py); the extraction score is stated
-    # only when the deal recorded one.
-    appendix = memo.get("appendix") or {}
-    _add_textbox(
-        slide, 0.8, 6.6, 11.5, 0.4,
-        f"{readiness_footer(appendix)}   ·   Engines: {len(appendix.get('engines_run', []))}",
-        10, False, INK_500,
-    )
+    _add_textbox(slide, 0.8, 3.15, 11.5, 0.3, "INVESTMENT HIGHLIGHTS", 10, True, AMBER)
+    if not highlights:
+        highlights = [unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_highlights")]
+    _add_bullet_list(slide, 0.8, 3.5, 11.5, 3.4, highlights, font_size=12)
 
 
 # ── Review 13 (nit B): the Submarket KPI panel's geometry, in inches ─────────
@@ -565,33 +573,83 @@ def _slide_sources_uses(prs: Presentation, model: dict[str, Any]) -> None:
     _add_textbox(slide, 0.8, 6.6, 12.0, 0.4, stack_line, 12 if not note else 10, True, INK)
 
 
+#: Slide 6 KPI row — six tiles across the 12.33in content width.
+TILE_WIDTH = 1.93
+TILE_STEP = 2.08
+
+
+def _fmt_pct_cap(v: Any) -> str:
+    """The cap tiles' percent, at the deck's precision, with the memo tile's refusal code."""
+    return fmt_pct(v, decimals=1, code=ReasonCode.NO_SOURCE, concept="entry_cap_rate")
+
+
+SCENARIO_NONE_SUBTITLE = "No scenario has a completed run"
+SCENARIO_BASE_ONLY_SUBTITLE = "Base case only — no other saved scenario has a completed run"
+
+
+def scenario_subtitle(scenarios: list[dict[str, Any]], not_run: Any = None) -> str:
+    """What the scenario block can honestly claim: how many scenarios carry a
+    completed run, and — when the payload names them — which saved scenarios
+    have not been run. Never a count the cards do not show."""
+    shown = [sc for sc in scenarios if isinstance(sc, dict)]
+    names = [str(n) for n in (not_run or []) if str(n).strip()]
+    if not shown:
+        return SCENARIO_NONE_SUBTITLE
+    if len(shown) == 1 and shown[0].get("base"):
+        if names:
+            return f"Base case only — saved scenarios not yet run: {', '.join(names)}"
+        return SCENARIO_BASE_ONLY_SUBTITLE
+    text = f"{len(shown)} scenarios with completed runs"
+    if names:
+        text += f" — not yet run: {', '.join(names)}"
+    return text
+
+
 def _slide_returns(prs: Presentation, model: dict[str, Any]) -> None:
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
     _add_top_ribbon(slide, "Returns Summary · Scenarios")
 
     ret = model.get("returns_engine", {})
+    inv = model.get("investment_engine", {}) or {}
     scenarios = model.get("scenario_outputs", [])
 
-    # Top metrics tiles
-    tiles = [
-        ("Levered IRR", _fmt_pct(ret.get("levered_irr"), "levered_irr")),
-        ("Equity Multiple", _fmt_mult(ret.get("equity_multiple"), "equity_multiple")),
-        ("Year 1 CoC", _fmt_pct(ret.get("year1_cash_on_cash"), "year_one_coc")),
-        ("Hold (yrs)", _fmt_int(ret.get("hold_years"), "hold_years")),
+    # Top metrics tiles — QA round 6 (Sam): the deck carried no entry cap and
+    # no in-place (T-12) cap anywhere. The two cap tiles are the memo's own
+    # (``cap_tiles``: same label, same definition, same refusal words); their
+    # definition lines go to the slide notes, the NOI behind each cap sits on
+    # the tile.
+    entry_pct = _fmt_pct_cap
+    tiles: list[tuple[str, str, str]] = [
+        ("Levered IRR", _fmt_pct(ret.get("levered_irr"), "levered_irr"), ""),
+        ("Equity Multiple", _fmt_mult(ret.get("equity_multiple"), "equity_multiple"), ""),
+        ("Year 1 CoC", _fmt_pct(ret.get("year1_cash_on_cash"), "year_one_coc"), ""),
+        ("Hold (yrs)", _fmt_int(ret.get("hold_years"), "hold_years"), ""),
+        (entry_cap_label(inv), entry_cap_cell(inv, entry_pct), entry_noi_behind(inv, _fmt_usd_m)),
+        (IN_PLACE_CAP_LABEL, in_place_cap_cell(inv, entry_pct), t12_noi_behind(inv, _fmt_usd_m)),
     ]
     x = 0.5
-    for k, v in tiles:
-        _add_filled_box(slide, x, 1.3, 3.0, 1.4, GRAY_50, INK_300)
-        _add_textbox(slide, x + 0.2, 1.45, 2.8, 0.3, k, 10, False, INK_500)
-        _add_textbox(slide, x + 0.2, 1.85, 2.8, 0.7, v, 28, True, AMBER)
-        x += 3.16
+    for label, value, sub in tiles:
+        _add_filled_box(slide, x, 1.3, TILE_WIDTH, 1.6, GRAY_50, INK_300)
+        _add_textbox(slide, x + 0.12, 1.38, TILE_WIDTH - 0.24, 0.45, label, 8, False, INK_500)
+        size = 22 if len(value) <= 7 else (13 if len(value) <= 16 else 9)
+        _add_textbox(slide, x + 0.12, 1.85, TILE_WIDTH - 0.24, 0.6, value, size, True, AMBER)
+        if sub:
+            _add_textbox(slide, x + 0.12, 2.5, TILE_WIDTH - 0.24, 0.36, sub, 7, False, INK_500)
+        x += TILE_STEP
+    slide.notes_slide.notes_text_frame.text = "\n".join([
+        f"{entry_cap_label(inv)}: {entry_cap_definition(inv)}",
+        f"{IN_PLACE_CAP_LABEL}: {_IN_PLACE_CAP_DEFINITION}",
+    ])
 
-    # Scenario cards
-    _add_textbox(slide, 0.5, 3.05, 12, 0.4, "3-SCENARIO ANALYSIS", 11, True, AMBER)
+    # Scenario cards — QA round 6 (Sam): the title said "3-Scenario Analysis"
+    # over a single Base card. The title is plain and the subtitle states how
+    # many scenarios have completed runs, naming the saved ones that have none.
+    _add_textbox(slide, 0.5, 3.05, 12, 0.3, "SCENARIO ANALYSIS", 11, True, AMBER)
+    _add_textbox(slide, 0.5, 3.3, 12, 0.3, scenario_subtitle(scenarios, model.get("scenarios_not_run")), 9, False, INK_500)
     if not scenarios:
         _add_textbox(
-            slide, 0.5, 3.5, 12, 0.4,
+            slide, 0.5, 3.7, 12, 0.4,
             "Scenario analysis "
             + unavailable(
                 ReasonCode.ENGINE_SKIPPED,
@@ -606,8 +664,8 @@ def _slide_returns(prs: Presentation, model: dict[str, Any]) -> None:
             name = sc.get("name", "")
             tone = GREEN_50 if sc.get("base") else (AMBER_50 if "Up" in name else RED_50)
             line = GREEN_500 if sc.get("base") else (AMBER if "Up" in name else RGBColor(0xEF, 0x44, 0x44))
-            _add_filled_box(slide, x, 3.5, 4.1, 3.5, tone, line)
-            _add_textbox(slide, x + 0.25, 3.65, 3.7, 0.4, name.upper(), 11, True, INK)
+            _add_filled_box(slide, x, 3.7, 4.1, 3.2, tone, line)
+            _add_textbox(slide, x + 0.25, 3.85, 3.7, 0.4, name.upper(), 11, True, INK)
             metrics = [
                 ("IRR", _fmt_pct(sc.get("irr"), "scenario.levered_irr")),
                 ("Unlev IRR", _fmt_pct(sc.get("unlevered_irr"), "scenario.unlevered_irr")),
@@ -615,11 +673,11 @@ def _slide_returns(prs: Presentation, model: dict[str, Any]) -> None:
                 ("Avg CoC", _fmt_pct(sc.get("avg_coc"), "scenario.avg_coc")),
                 ("Exit Value", _fmt_usd_m(sc.get("exit_value_usd"), "scenario.exit_value")),
             ]
-            yy = 4.05
+            yy = 4.25
             for k, v in metrics:
                 _add_textbox(slide, x + 0.25, yy, 2.0, 0.3, k, 10, False, INK_500)
                 _add_textbox(slide, x + 2.2, yy, 1.8, 0.3, v, 11, True, INK)
-                yy += 0.5
+                yy += 0.48
             x += 4.27
 
 
@@ -765,34 +823,17 @@ def _render_sensitivity_grid(slide: Slide, sens: dict[str, Any]) -> None:
 def _slide_risk_sensitivity(prs: Presentation, memo: dict[str, Any], model: dict[str, Any]) -> None:
     blank = prs.slide_layouts[6]
     slide = prs.slides.add_slide(blank)
-    _add_top_ribbon(slide, "Risk Assessment · Sensitivities")
+    _add_top_ribbon(slide, "Key Risks · Sensitivities")
 
-    # Risk subscores (left)
-    risks = []
-    for s in memo.get("sections", []):
-        if s.get("section_id") == "risk_assessment":
-            risks = s.get("subscores", [])
-            break
-
-    _add_textbox(slide, 0.5, 1.3, 5.5, 0.4, "Risk Profile", 13, True, INK)
-    risk_rows = []
-    for r in risks:
-        risk_rows.append([
-            r.get("name") or refuse(ReasonCode.NO_SOURCE, "risk subscore has no name", "risk.name"),
-            r.get("tier") or refuse(ReasonCode.NO_SOURCE, "risk subscore has no tier", "risk.tier"),
-            _fmt_int(r.get("score"), "risk.score"),
-        ])
-    if not risk_rows:
-        risk_rows = [[
-            unavailable(
-                ReasonCode.AWAITING_ANALYST,
-                "no risk assessment section on the memo",
-                "risk_assessment",
-            ),
-            "",
-            "",
-        ]]
-    _add_table(slide, 0.5, 1.7, 6.0, 3.5, ["Risk", "Tier", "Score"], risk_rows)
+    # Key Risks (left) — QA round 6 (Sam): the slide printed "Risk Profile:
+    # not available: no risk assessment section on the memo". The risks are the
+    # IC Memo tab's effective list (analyst override, else the drafted risks).
+    narrative = narrative_for(model, None)
+    risks = [str(t) for t in (narrative.get("risks") or []) if str(t).strip()]
+    _add_textbox(slide, 0.5, 1.3, 5.5, 0.4, "Key Risks", 13, True, INK)
+    if not risks:
+        risks = [unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_risks")]
+    _add_bullet_list(slide, 0.5, 1.75, 6.0, 3.6, risks, font_size=11)
 
     # Sensitivity heat-map (right) — A1: the sensitivity ENGINE's persisted
     # output, or a sentence saying why there is none. Never synthesized.
@@ -863,10 +904,16 @@ def _slide_recommendation(prs: Presentation, memo: dict[str, Any], model: dict[s
     today = datetime.now(UTC).strftime("%B %d, %Y")
     analyst = header.get("lead_analyst")
     footer = f"Prepared by Fondok AI · {analyst} · {today}" if analyst else f"Prepared by Fondok AI · {today}"
-    _add_textbox(slide, 0.5, 6.85, 12.3, 0.3, footer, 9, False, INK_500)
+    _add_textbox(slide, 0.5, 6.55, 12.3, 0.3, footer, 9, False, INK_500)
 
 
 # ─────────────────────────── public API ───────────────────────────
+
+
+def readiness_footer_line(memo: dict[str, Any]) -> str:
+    """The one footer line every slide carries."""
+    appendix = memo.get("appendix") or {}
+    return f"{readiness_footer(appendix)}   ·   Engines: {len(appendix.get('engines_run', []))}"
 
 
 def build_pptx(
@@ -905,10 +952,17 @@ def _build_pptx_slides(
     _slide_risk_sensitivity(prs, memo, model)
     _slide_recommendation(prs, memo, model)
 
+    # Readiness footer (FON-80) on EVERY slide — QA round 6 (Sam): it was on
+    # slide 2 only. The same Model/Data Readiness line the web deal header
+    # prints (export/readiness.py); the extraction score only when recorded.
+    footer = readiness_footer_line(memo)
+    for i, slide in enumerate(prs.slides):
+        _add_textbox(slide, 0.5, 7.08, 12.3, 0.3, footer, 8, False, INK_300 if i == 0 else INK_500)
+
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(output_path))
     return output_path
 
 
-__all__ = ["build_pptx"]
+__all__ = ["build_pptx", "readiness_footer_line", "scenario_subtitle"]

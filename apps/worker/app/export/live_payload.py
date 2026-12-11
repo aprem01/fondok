@@ -819,6 +819,36 @@ def _build_sources_uses(capital: dict[str, Any]) -> tuple[list[dict[str, Any]], 
     return rows(capital.get("sources")), rows(capital.get("uses"))
 
 
+def _build_revenue_headline(revenue: dict[str, Any]) -> dict[str, Any]:
+    """``revenue_engine`` block — the Year-1 topline the IC Memo tab's
+    ``extractMetrics`` reads (QA round 6: the exports draft the same narrative).
+
+    ``revenue.years[0]`` RevPAR / ADR / occupancy / total revenue (the PROJECTED
+    Year 1 — displaced where the plan displaces), ``total_revenue_cagr``, and
+    the run's T-12 reference pair off ``topline_by_year[0]`` (the T-12 P&L
+    actuals; absent on a run that published none). Nothing derived: a figure
+    the engine did not publish is omitted.
+    """
+    out: dict[str, Any] = {}
+    years = revenue.get("years") if isinstance(revenue.get("years"), list) else []
+    y1 = next(
+        (y for y in years if isinstance(y, dict) and _num(y.get("year")) == 1),
+        years[0] if years and isinstance(years[0], dict) else None,
+    )
+    if y1:
+        _set(out, "year1_revpar_usd", _num(y1.get("revpar")))
+        _set(out, "year1_adr_usd", _num(y1.get("adr")))
+        _set(out, "year1_occupancy", _num(y1.get("occupancy")))
+        _set(out, "year1_total_revenue_usd", _num(y1.get("total_revenue")))
+    _set(out, "total_revenue_cagr", _num(revenue.get("total_revenue_cagr")))
+    topline = revenue.get("topline_by_year") if isinstance(revenue.get("topline_by_year"), list) else []
+    t1 = topline[0] if topline and isinstance(topline[0], dict) else None
+    if t1:
+        _set(out, "t12_occupancy", _num(t1.get("t12_occupancy")))
+        _set(out, "t12_adr", _num(t1.get("t12_adr")))
+    return out
+
+
 def _build_segments_by_year(revenue: dict[str, Any]) -> list[dict[str, Any]] | None:
     """Revenue-mix source for the memo/Excel (per-year ``segment_breakdown``)."""
     years = revenue.get("years") if isinstance(revenue.get("years"), list) else []
@@ -976,22 +1006,31 @@ async def _market_kpis(
     Always non-empty (at least ``Submarket``) so the pptx builder never falls
     back to its hard-coded Miami Beach sample.
 
-    Review 10 (important A): the trailing-twelve pair is the Overview's own
-    reading — ``api.market.read_trailing_12`` (the STR report's stated TTM
-    line first, else the mean of twelve complete monthly rows, RevPAR-only
-    months excluded) — not a raw mean over the loader history, so the deck and
-    the Overview row can never print two "trailing twelve" figures for one
-    hotel. The pair is omitted when the basis is None (no STR source, a short
-    history, or a failed read), and the basis label travels with it.
+    QA round 6 (Sam): the slide titled "Submarket KPIs" printed the SUBJECT
+    hotel's T-12 (82.9% / $233) as if it were the market. The panel now leads
+    with the COMP SET's T-12 occupancy / ADR / RevPAR off the STR report's
+    blend (``read_ttm_blend``: ``occupancy_pct`` / ``adr_usd`` / ``revpar_usd``
+    — the Market tab's own tiles), says so when the report states no comp
+    set, labels the subject's pair "Subject T-12 …" with its basis, and adds
+    the penetration indices (MPI / ARI / RGI, in index points) when the
+    report carries them.
+
+    Review 10 (important A): the subject's trailing-twelve pair is the
+    Overview's own reading — ``api.market.read_trailing_12`` (the STR report's
+    stated TTM line first, else the mean of twelve complete monthly rows,
+    RevPAR-only months excluded) — not a raw mean over the loader history, so
+    the deck and the Overview row can never print two "trailing twelve" figures
+    for one hotel. The pair is omitted when the basis is None (no STR source, a
+    short history, or a failed read), and the basis label travels with it.
 
     Review 11 (nit E): only the two STR reads run here — ``read_ttm_blend``
     (the stated TTM line) and ``read_trailing_12`` — never the whole Market
     tab (no pipeline / demand / comp-set derivation, no market-study reader),
     and their log lines carry this caller's label, not ``market_overview``.
 
-    Review 13 (nit B): the slide's "Trailing-12 basis" is the one-line deck
-    form; the full basis sentence is written into ``notes`` (when a dict is
-    passed) and the builder puts it in the slide notes.
+    Review 13 (nit B): the slide's basis row is the one-line deck form; the
+    full basis sentence is written into ``notes`` (when a dict is passed) and
+    the builder puts it in the slide notes.
     """
     kpis: dict[str, Any] = {
         "Submarket": city
@@ -1001,6 +1040,11 @@ async def _market_kpis(
         from ..api.market import read_trailing_12, read_ttm_blend
 
         blend = await read_ttm_blend(session, deal_id=deal_id, tenant_id=tenant_id, caller=_MARKET_KPI_CALLER)
+        # ── Comp set (QA round 6). A failed blend read is a plain omission, as
+        # ── for the subject pair; an ANSWER with no comp-set figures is a
+        # ── reasoned refusal — never the subject's own numbers under a market label.
+        if not blend.read_failed:
+            _comp_set_rows(kpis, blend.blend)
         trailing = await read_trailing_12(
             session, deal_id=deal_id, tenant_id=tenant_id,
             blend=blend.blend, blend_failed=blend.read_failed, caller=_MARKET_KPI_CALLER,
@@ -1015,21 +1059,21 @@ async def _market_kpis(
             # beside a basis label that claims the stated line.
             half_stated = trailing.basis == "str_ttm" and (trailing.occupancy is None) != (trailing.adr is None)
             if trailing.occupancy is not None:
-                kpis["Trailing-12 Occupancy"] = f"{trailing.occupancy * 100:.1f}%"
+                kpis[SUBJECT_T12_OCC_KEY] = f"{trailing.occupancy * 100:.1f}%"
             elif half_stated:
-                kpis["Trailing-12 Occupancy"] = unavailable(
+                kpis[SUBJECT_T12_OCC_KEY] = unavailable(
                     ReasonCode.NO_SOURCE, TRAILING_12_HALF_STATED["occupancy"], "market.trailing_12_occupancy"
                 )
             if trailing.adr is not None:
-                kpis["Trailing-12 ADR"] = f"${trailing.adr:,.0f}"
+                kpis[SUBJECT_T12_ADR_KEY] = f"${trailing.adr:,.0f}"
             elif half_stated:
-                kpis["Trailing-12 ADR"] = unavailable(
+                kpis[SUBJECT_T12_ADR_KEY] = unavailable(
                     ReasonCode.NO_SOURCE, TRAILING_12_HALF_STATED["adr"], "market.trailing_12_adr"
                 )
             if trailing.basis_deck_label:
-                kpis["Trailing-12 basis"] = trailing.basis_deck_label
+                kpis[SUBJECT_T12_BASIS_KEY] = trailing.basis_deck_label
                 if notes is not None and trailing.basis_label:
-                    notes["Trailing-12 basis"] = trailing.basis_label
+                    notes[SUBJECT_T12_BASIS_KEY] = trailing.basis_label
         elif trailing.months is not None and trailing.months < 12:
             # Review 13 (nit A): a short history is a REASONED refusal — on the
             # slide and in the Refusals sheet — not a silent omission.
@@ -1043,6 +1087,8 @@ async def _market_kpis(
             kpis[TRAILING_12_PAIR_KEY] = unavailable(
                 ReasonCode.NO_SOURCE, TRAILING_12_NO_SOURCE_DETAIL, "market.trailing_12"
             )
+        if not blend.read_failed:
+            _penetration_rows(kpis, blend.blend)
     except Exception:  # the KPI panel must never fail the export
         # Review 14 (pre-existing D): the two read helpers log their own read
         # failures and return a failed read, so anything that reaches here is a
@@ -1053,8 +1099,70 @@ async def _market_kpis(
     return kpis
 
 
-#: Review 13 (nit A) — the one KPI row a refused trailing-twelve pair occupies.
-TRAILING_12_PAIR_KEY = "Trailing-12 Occupancy / ADR"
+#: QA round 6 — the Submarket KPI rows. The SUBJECT rows say so (Sam: the
+#: subject's 82.9% / $233 printed under "Submarket KPIs"); the comp-set rows
+#: are the STR report's blend, the Market tab's own tiles.
+COMP_SET_T12_OCC_KEY = "Comp set T-12 occupancy"
+COMP_SET_T12_ADR_KEY = "Comp set T-12 ADR"
+COMP_SET_T12_REVPAR_KEY = "Comp set T-12 RevPAR"
+#: The one row a refused comp set occupies (no STR report / no comp-set line).
+COMP_SET_PAIR_KEY = "Comp set T-12 occupancy / ADR / RevPAR"
+COMP_SET_NO_SOURCE_DETAIL = "no STR report states a comp-set TTM line"
+SUBJECT_T12_OCC_KEY = "Subject T-12 occupancy"
+SUBJECT_T12_ADR_KEY = "Subject T-12 ADR"
+SUBJECT_T12_BASIS_KEY = "Subject T-12 basis"
+#: The STR penetration indices, printed in index points (100 = parity).
+PENETRATION_KEYS = {"mpi": "MPI (occupancy index)", "ari": "ARI (ADR index)", "rgi": "RGI (RevPAR index)"}
+#: Which comp-set metric the blend states nothing for (half-stated comp set).
+COMP_SET_HALF_STATED = {
+    "occupancy": "the comp-set TTM line states no occupancy",
+    "adr": "the comp-set TTM line states no ADR",
+    "revpar": "the comp-set TTM line states no RevPAR",
+}
+
+
+def _comp_set_rows(kpis: dict[str, Any], blend: Any) -> None:
+    """The comp set's T-12 occupancy / ADR / RevPAR off the STR blend
+    (``MarketTtmBlendBlock.occupancy_pct`` in whole percent, ``adr_usd`` /
+    ``revpar_usd`` in dollars). With no blend, or a blend stating none of the
+    three, ONE reasoned refusal row; a half-stated comp set prints what is
+    stated and refuses the rest with its reason."""
+    occ = _num(_attr(blend, "occupancy_pct")) if blend is not None else None
+    adr = _num(_attr(blend, "adr_usd")) if blend is not None else None
+    revpar = _num(_attr(blend, "revpar_usd")) if blend is not None else None
+    if occ is None and adr is None and revpar is None:
+        kpis[COMP_SET_PAIR_KEY] = unavailable(
+            ReasonCode.NO_SOURCE, COMP_SET_NO_SOURCE_DETAIL, "market.comp_set_t12"
+        )
+        return
+    kpis[COMP_SET_T12_OCC_KEY] = (
+        f"{occ:.1f}%" if occ is not None
+        else unavailable(ReasonCode.NO_SOURCE, COMP_SET_HALF_STATED["occupancy"], "market.comp_set_t12_occupancy")
+    )
+    kpis[COMP_SET_T12_ADR_KEY] = (
+        f"${adr:,.0f}" if adr is not None
+        else unavailable(ReasonCode.NO_SOURCE, COMP_SET_HALF_STATED["adr"], "market.comp_set_t12_adr")
+    )
+    kpis[COMP_SET_T12_REVPAR_KEY] = (
+        f"${revpar:,.0f}" if revpar is not None
+        else unavailable(ReasonCode.NO_SOURCE, COMP_SET_HALF_STATED["revpar"], "market.comp_set_t12_revpar")
+    )
+
+
+def _penetration_rows(kpis: dict[str, Any], blend: Any) -> None:
+    """MPI / ARI / RGI as the STR report states them (ratios on the blend,
+    printed as index points); an index the report lacks is simply not a row —
+    the comp-set refusal above already says when there is no report."""
+    if blend is None:
+        return
+    for attr, label in PENETRATION_KEYS.items():
+        ratio = _num(_attr(blend, attr))
+        if ratio is not None:
+            kpis[label] = f"{ratio * 100:.1f}"
+
+
+#: Review 13 (nit A) — the one KPI row a refused subject trailing-twelve pair occupies.
+TRAILING_12_PAIR_KEY = "Subject T-12 occupancy / ADR"
 # Review 14 (important A): "not available: " + this detail must fit the KPI
 # panel's two-line budget (presentation.KPI_VALUE_MAX_CHARS_SMALL, 84) — the
 # previous wording was one character over, so every deal without an STR report
@@ -1194,6 +1302,11 @@ def _variance_flags_from_out(
         _set(row, "impact_basis", _attr(f, "impact_basis"))
         _set(row, "broker_value", _num(_attr(f, "broker")))
         _set(row, "t12_value", _num(_attr(f, "actual")))
+        # QA round 6 — the memo's diligence section orders flags the way the
+        # IC Memo tab does (severity, then the larger absolute variance) and
+        # names the statement the actual is from (FON-22); both ride along.
+        _set(row, "variance_abs", _num(_attr(f, "delta")))
+        _set(row, "actual_source", _attr(f, "actual_source"))
         _set(row, "variance_pct", _num(_attr(f, "delta_pct")))
         _set(row, "recommended_action", _attr(f, "note"))
         raw_fields = _attr(f, "raw_fields") or []
@@ -1388,19 +1501,22 @@ async def _scenarios(
     deal_id: str,
     tenant_id: str,
     canonical: dict[str, dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """``(named_scenarios, scenario_outputs)`` from the deal's saved scenarios.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """``(named_scenarios, scenario_outputs, scenarios_not_run)`` from the
+    deal's saved scenarios.
 
     Read-only reuse of the ``compare_scenarios`` read path: each scenario's
     column is its OWN run (``scenarios.last_run_id``), and the Base column is
     pinned to the deal's canonical run (``get_canonical_run_id``) — never the
     base scenario's possibly-stale ``last_run_id``. Scenarios that have never
-    been run are skipped (an export never triggers an engine run). When the
-    deal predates base-scenario rows, the canonical snapshot itself is the
-    Base Case.
+    been run are skipped (an export never triggers an engine run) and NAMED in
+    the third element (QA round 6: the deck says which saved scenarios are
+    missing instead of a "3-Scenario" title over one card). When the deal
+    predates base-scenario rows, the canonical snapshot itself is the Base Case.
     """
     named: list[dict[str, Any]] = []
     outputs: list[dict[str, Any]] = []
+    not_run: list[str] = []
     try:
         from ..services.engine_runner import (
             ENGINE_NAMES,
@@ -1409,7 +1525,7 @@ async def _scenarios(
         )
     except Exception:
         logger.debug("live export: engine_runner import failed", exc_info=True)
-        return named, outputs
+        return named, outputs, not_run
 
     try:
         rows = (
@@ -1445,6 +1561,9 @@ async def _scenarios(
         last_run = str(m["last_run_id"]) if m.get("last_run_id") else None
         run_id = (canonical_run or last_run) if is_base else last_run
         if run_id is None:
+            name = m.get("name")
+            if isinstance(name, str) and name.strip():
+                not_run.append(name.strip())
             continue
         try:
             run_rows = await get_run_status(
@@ -1485,7 +1604,7 @@ async def _scenarios(
             out_row = _scenario_output_row("Base Case", canonical, is_base=True)
             if "irr" in out_row:
                 outputs.insert(0, out_row)
-    return named, outputs
+    return named, outputs, not_run
 
 
 async def _historical_baseline(
@@ -2140,6 +2259,10 @@ async def _assemble_live_payload(
     returns_block = _build_returns(returns)
     if returns_block:
         model["returns_engine"] = returns_block
+    # QA round 6 — the Year-1 topline the memo narrative is drafted from.
+    revenue_block = _build_revenue_headline(revenue)
+    if revenue_block:
+        model["revenue_engine"] = revenue_block
     if cash_flow_engine:
         model["cash_flow_engine"] = cash_flow_engine
     partnership_block = _build_partnership(partnership, partnership_inputs)
@@ -2204,13 +2327,18 @@ async def _assemble_live_payload(
         model["str_forecast"] = str_forecast
 
     if returns:
-        named_scenarios, scenario_outputs = await _scenarios(
+        named_scenarios, scenario_outputs, scenarios_not_run = await _scenarios(
             session, deal_id, tenant_id, snapshot
         )
         if named_scenarios:
             model["named_scenarios"] = named_scenarios
         if scenario_outputs:
             model["scenario_outputs"] = scenario_outputs
+        # QA round 6 (Sam): the deck said "3-Scenario Analysis" over one card.
+        # The saved scenarios that have never been run are named, so the slide
+        # can say which ones are missing instead of claiming a count.
+        if scenarios_not_run:
+            model["scenarios_not_run"] = scenarios_not_run
 
         engine_base = await _engine_base_inputs(session, deal_id, tenant_id)
         capex = _build_capex_schedule(
@@ -2277,6 +2405,21 @@ async def _assemble_live_payload(
             ReasonCode.NO_SOURCE, "no service level on the deal row", "deal.service"
         ),
     }
+
+    # ── QA round 6: the narrative the IC Memo tab shows — the analyst's
+    # ── persisted memo_thesis / memo_highlights / memo_risks override per
+    # ── section, else the deterministic recommendation drafted from the same
+    # ── engine figures the tab reads (memo_narrative.build_recommendation),
+    # ── else empty. The memo PDF (thesis paragraph, highlights, risks) and the
+    # ── deck (slides 2 and 7) print THIS; the Analyst's memo-cache prose keeps
+    # ── feeding the other sections.
+    from .memo_narrative import effective_narrative
+
+    model["memo_narrative"] = effective_narrative(
+        model,
+        overrides,
+        {"name": property_name or deal_name, "city": city, "brand": brand, "service": service, "keys": keys},
+    )
 
     # ── Memo (cache snapshot + analyst overrides + real docs).
     from ..streaming.broadcast import get_memo_cache

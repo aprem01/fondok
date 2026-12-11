@@ -28,8 +28,9 @@
       "market": {
         "kpi_notes": {},
         "kpis": {
-          "Submarket": "\u2014",
-          "Trailing-12 Occupancy / ADR": "not available: no STR report \u2014 no stated TTM line and no monthly rows"
+          "Comp set T-12 occupancy / ADR / RevPAR": "not available: no STR report states a comp-set TTM line",
+          "Subject T-12 occupancy / ADR": "not available: no STR report \u2014 no stated TTM line and no monthly rows",
+          "Submarket": "\u2014"
         }
       },
       "sensitivity_engine": {
@@ -39,6 +40,7 @@
     "model_keys": [
       "deal_name",
       "market",
+      "memo_narrative",
       "sensitivity_engine"
     ]
   },
@@ -85,12 +87,14 @@
       "keys",
       "location",
       "market",
+      "memo_narrative",
       "named_scenarios",
       "op_ratio_provenance",
       "p_and_l_engine_proforma",
       "partnership_engine",
       "pricing_unavailable",
       "returns_engine",
+      "revenue_engine",
       "run_id",
       "scenario_outputs",
       "sensitivity_engine",

@@ -59,17 +59,25 @@ from typing import Any
 
 from fondok_schemas.reasons import REFUSAL_GLYPH, ReasonCode
 
+from .cap_tiles import (
+    ENTRY_CAP_BARE_DEFINITION,
+    ENTRY_CAP_DEFINITION,
+    ENTRY_CAP_REFUSED_SUB,
+    ENTRY_NOI_SHORT,
+    IN_PLACE_CAP_DEFINITION,
+    IN_PLACE_CAP_LABEL,
+    IN_PLACE_CAP_NO_PRICE,
+    IN_PLACE_CAP_NO_T12,
+    entry_cap_cell,
+    entry_cap_definition,
+    entry_cap_refusal,
+    entry_noi_behind,
+    in_place_cap_cell,
+    noi_behind,
+    t12_noi_behind,
+)
 from .labels import (
     ENTRY_CAP_LABEL,
-    ENTRY_NOI_BASIS,
-    ENTRY_NOI_EARLIER_RUN_LABEL,
-    ENTRY_NOI_PROJECTED_LABEL,
-    T12_NOI_MISSING,
-    entry_basis_is_earlier_run,
-    entry_basis_is_projected,
-    entry_cap_label,
-    entry_cap_sub,
-    entry_noi_present,
     EXIT_SCHEDULE_COLUMNS,
     EXIT_SCHEDULE_NO_RETURNS_NOTE,
     EXIT_SCHEDULE_STALE_NOTE,
@@ -77,10 +85,18 @@ from .labels import (
     NOI_BEFORE_RESERVE_DEFINITION,
     NOI_HEADLINE_LABELS,
     SOLVER_STATUS_NOTE,
+    entry_cap_label,
     exit_row_label,
     line_label,
     source_display,
 )
+from .memo_narrative import (
+    NARRATIVE_EMPTY_DETAIL,
+    fmt_currency,
+    narrative_for,
+    to_fixed,
+)
+from .memo_narrative import fmt_pct as fmt_pct_web
 from .readiness import readiness_footer
 from .refusals import (
     as_float,
@@ -112,138 +128,46 @@ _fmt_mult = fmt_mult
 _fmt_int = fmt_int
 
 
-#: FON-122 (Sam, 2026-11-23 / 2026-11-26) — the Executive Summary's two cap
-#: tiles: the entry cap on Year 1 at the T-12's own occupancy and ADR (no ramp),
-#: no closure, no displacement, NOI before the FF&E reserve; and the in-place cap
-#: on the T-12's own NOI before reserve. The entry sub-line is the ONE basis
-#: string (``labels.ENTRY_NOI_BASIS``; the web prints the same words) in the
-#: same "<numerator> ÷ price" shape as the T-12 tile beside it. Review
-#: 2026-11-27: a cap that fell back to the projected Year 1 (an open hotel's
-#: pre-FON-122 run, ``entry_noi_basis == "projected_year1"``) says so instead —
-#: and is LABELLED "Entry Cap (projected Year 1)" (``labels.entry_cap_label``,
-#: nit 4: never "undisplaced" about a figure that may carry the displacement).
-#: ``ENTRY_CAP_LABEL`` is the shared ``labels`` string, imported above.
-ENTRY_CAP_DEFINITION = f"{ENTRY_NOI_BASIS} ÷ price"
-#: The entry tile's definition when the payload carries NO entry NOI and the
-#: cap was not refused (a pre-upgrade cap without its numerator): the formula
-#: alone — no basis is said of a figure that is not there (rule a / b).
-ENTRY_CAP_BARE_DEFINITION = "Entry NOI ÷ price"
-IN_PLACE_CAP_LABEL = "In-place Cap (T-12)"
-IN_PLACE_CAP_DEFINITION = "T-12 NOI before reserve ÷ price"
-#: Review 2026-11-27 (findings 1 / 2) — a closed hotel's REFUSED entry cap
-#: (FON-122: the T-12 is out of date, or the hotel is not yet open with no
-#: entry NOI). The definition line then says why — never "<basis> ÷ price"
-#: about a cap that was not struck — and the figure line points where the web
-#: tile does ("See Yield on Cost on Returns"); neither records a refusal: the
-#: absence is by design, and the "n/a" cell is the reason itself. The two
-#: definitions are ``labels.ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION`` /
-#: ``ENTRY_CAP_NOT_YET_OPEN_DEFINITION`` (read through
-#: ``labels.entry_cap_refusal_definition``; the workbook's Assumptions notes
-#: print the same words).
-ENTRY_CAP_REFUSED_SUB = "See Yield on Cost"
-#: The short figure label under the entry tile ("Entry NOI $5.31M"); on a
-#: projected fallback the figure names itself (nit 4, the shared label).
-ENTRY_NOI_SHORT = "Entry NOI"
-#: Why the in-place cap cell is a dash — the ONE refusal the T-12 tile records
-#: (``no_source``, the reader's "no twelve-month statement" / no price).
-IN_PLACE_CAP_NO_T12 = "no T-12 NOI before reserve on the basis statement"
-IN_PLACE_CAP_NO_PRICE = "no purchase price to divide the T-12 NOI by"
-
-
 def _entry_cap_refusal(inv: dict[str, Any]) -> str | None:
-    """Why the entry cap reads "n/a": the dated T-12 flag (FON-122) or
-    "not yet open"; None when nothing refused it (a cap the payload simply
-    lacks is a dash, not an n/a)."""
-    out_of_date = inv.get("entry_cap_t12_out_of_date")
-    if isinstance(out_of_date, str) and out_of_date:
-        return out_of_date
-    if inv.get("entry_cap_not_yet_open"):
-        return "not yet open"
-    if inv.get("entry_cap_no_price"):
-        return "no purchase price"
-    return None
+    return entry_cap_refusal(inv)
 
 
 def _entry_cap_definition(inv: dict[str, Any]) -> str:
-    """The entry tile's definition line — rule (b) of ``labels.ENTRY_BASIS_RULE``:
-    the refusal reason first (out-of-date T-12 / not yet open / no purchase
-    price), else the projected or earlier-run sentence with the re-run ask,
-    else the FON-122 basis ÷ price for a stamped entry NOI — and the bare
-    "Entry NOI ÷ price" when there is no figure to say a basis of."""
-    return entry_cap_sub(inv, ENTRY_CAP_DEFINITION if entry_noi_present(inv) else ENTRY_CAP_BARE_DEFINITION)
+    return entry_cap_definition(inv)
+
+
+def _tile_usd_m(value: Any) -> str:
+    return _fmt_usd_m(value)
+
+
+def _tile_pct(value: Any) -> str:
+    return _fmt_pct(value, code=ReasonCode.NO_SOURCE, concept="entry_cap_rate")
 
 
 def _noi_behind(
     label: str, value: Any, concept: str, what: str, *, absent: str | None = None
 ) -> str:
-    """The dollar figure a cap tile is struck on, under the percent
-    ("Entry NOI $5.31M" / "T-12 NOI $4.18M") — never derived back from the cap.
-
-    ``absent`` names an absence BY DESIGN (the cap was refused; the deal has
-    no twelve-month statement): the short reason prints plainly and NO refusal
-    is recorded — the cap cell beside it already carries the one that is right.
-    Otherwise a figure the payload lacks is a dash recorded with the cap cell's
-    own code (``no_source``; nothing was skipped, so never ``engine_skipped``)."""
-    if absent is not None:
-        return html.escape(absent)
-    if value is None:
-        return html.escape(f"{label} ") + refuse(ReasonCode.NO_SOURCE, f"no {what} on the export payload", concept)
-    return html.escape(f"{label} {_fmt_usd_m(value)}")
+    """HTML form of :func:`cap_tiles.noi_behind` (the refusal glyph and the
+    figures carry no markup, so escaping the whole line is the same output)."""
+    return html.escape(noi_behind(label, value, concept, what, _tile_usd_m, absent=absent))
 
 
 def _entry_noi_behind(inv: dict[str, Any]) -> str:
-    """Under the entry-cap tile — rule (d) of ``labels.ENTRY_BASIS_RULE``: the
-    entry NOI figure whenever it exists, named by its code (rule a: "Entry NOI
-    $X" for a stamped figure, "Entry NOI (earlier run) $X" / "Entry NOI
-    (projected Year 1) $X" otherwise), even when the cap beside it was
-    refused; "See Yield on Cost" (no figure, no refusal recorded) only when
-    there is no figure and the cap was refused; else a ``no_source`` dash."""
-    if entry_noi_present(inv):
-        if entry_basis_is_projected(inv):
-            label = ENTRY_NOI_PROJECTED_LABEL
-        elif entry_basis_is_earlier_run(inv):
-            label = ENTRY_NOI_EARLIER_RUN_LABEL
-        else:
-            label = ENTRY_NOI_SHORT
-        return _noi_behind(label, inv.get("entry_noi_usd"), "entry_noi", "entry NOI")
-    if _entry_cap_refusal(inv) is not None:
-        return _noi_behind(ENTRY_NOI_SHORT, None, "entry_noi", "entry NOI", absent=ENTRY_CAP_REFUSED_SUB)
-    return _noi_behind(ENTRY_NOI_SHORT, None, "entry_noi", "entry NOI")
+    return html.escape(entry_noi_behind(inv, _tile_usd_m))
 
 
 def _t12_noi_behind(inv: dict[str, Any]) -> str:
-    """Under the in-place tile: the T-12's own NOI before reserve, or the plain
-    "no twelve-month statement" (the cap cell beside it records the refusal)."""
-    t12 = inv.get("t12_noi_before_reserve_usd")
-    if t12 is None:
-        return _noi_behind("T-12 NOI", None, "t12_noi", "T-12 NOI before reserve", absent=T12_NOI_MISSING)
-    return _noi_behind("T-12 NOI", t12, "t12_noi", "T-12 NOI before reserve")
+    return html.escape(t12_noi_behind(inv, _tile_usd_m))
 
 
 def _entry_cap_cell(inv: dict[str, Any]) -> str:
-    """The Executive Summary entry-cap cell. FON-122: a closed hotel's
-    ``entry_cap_rate_run_rate`` or an open one's ``entry_cap_rate_year1_uw``
-    (the same basis under two keys); an out-of-date T-12 prints its dated flag,
-    and with no entry NOI at all it is "n/a, not yet open" — both reasons in
-    words, no refusal recorded. A cap the payload simply lacks is a
-    ``no_source`` dash."""
-    refused = _entry_cap_refusal(inv)
-    if refused is not None:
-        return html.escape(f"n/a, {refused}")
-    if inv.get("entry_cap_rate_run_rate") is not None:
-        return _fmt_pct(inv.get("entry_cap_rate_run_rate"), code=ReasonCode.NO_SOURCE, concept="entry_cap_rate")
-    return _fmt_pct(inv.get("entry_cap_rate_year1_uw"), code=ReasonCode.NO_SOURCE, concept="entry_cap_rate")
+    return html.escape(entry_cap_cell(inv, _tile_pct))
 
 
 def _in_place_cap_cell(inv: dict[str, Any]) -> str:
-    """The in-place (T-12) cap cell: ``entry_cap_rate_t12`` or a reasoned dash —
-    the basis statement states no NOI before reserve, or there is no price.
-    This is the ONE refusal the T-12 tile records (``no_source``)."""
-    cap = inv.get("entry_cap_rate_t12")
-    if cap is None:
-        detail = IN_PLACE_CAP_NO_T12 if inv.get("t12_noi_before_reserve_usd") is None else IN_PLACE_CAP_NO_PRICE
-        return refuse(ReasonCode.NO_SOURCE, detail, "entry_cap_rate")
-    return _fmt_pct(cap, code=ReasonCode.NO_SOURCE, concept="entry_cap_rate")
+    return html.escape(in_place_cap_cell(inv, _tile_pct))
+
+
 _as_float = as_float
 _sum_strict = sum_strict
 
@@ -384,6 +308,9 @@ table.mini th, table.mini td {
     padding: 4pt 6pt;
     border-bottom: 1pt solid #E5E7EB;
 }
+/* QA round 6 (Sam): the exit-year table split a row across pages. */
+table.mini tr { break-inside: avoid; page-break-inside: avoid; }
+table.mini thead { display: table-header-group; }
 table.mini th {
     background: #F3F4F6;
     color: #374151;
@@ -1454,6 +1381,114 @@ def _refusal_footnote(refusals: list[Any]) -> str:
     )
 
 
+_HIGHLIGHTS_BLOCK_MARKER = "\n\nKey highlights:\n"
+
+
+def _strip_highlights_block(body: str) -> str:
+    """The thesis body without the "Key highlights:" bullet block
+    ``memo_overrides._thesis_body`` appends — the memo prints the highlights
+    once, in their own list."""
+    text = body or ""
+    if text.startswith("Key highlights:\n"):
+        return ""
+    idx = text.find(_HIGHLIGHTS_BLOCK_MARKER)
+    return text[:idx] if idx >= 0 else text
+
+
+_SEVERITY_RANK = {"CRITICAL": 2, "WARN": 1, "INFO": 0}
+DILIGENCE_TITLE = "Critical diligence items"
+DILIGENCE_NONE = (
+    "No broker-vs-actual variance flags on this deal — diligence items surface here once an "
+    "OM proforma and an actuals statement have both been extracted."
+)
+
+
+def _diligence_sort_key(row: dict[str, Any]) -> tuple[int, float]:
+    sev = _SEVERITY_RANK.get(str(row.get("severity", "")).upper(), 0)
+    size = _as_float(row.get("variance_abs"))
+    if size is None:
+        broker, actual = _as_float(row.get("broker_value")), _as_float(row.get("t12_value"))
+        size = broker - actual if broker is not None and actual is not None else 0.0
+    return (-sev, -abs(size))
+
+
+def _is_percent_flag(row: dict[str, Any]) -> bool:
+    text = f"{row.get('concept', '')} {row.get('metric', '')}".lower()
+    return "occupancy" in text
+
+
+def _diligence_rows(flags: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The IC Memo tab's diligence items off the payload's ``variance_flags``:
+    severity first, then the larger absolute variance, the top six — each with
+    its label, one-line detail and the analyst's persisted status
+    (``memo_diligence`` → ``diligence_status``; absent is Open)."""
+    out: list[dict[str, str]] = []
+    for row in sorted(flags, key=_diligence_sort_key)[:6]:
+        label = str(row.get("metric") or "Broker vs actual")
+        severity = "Critical" if str(row.get("severity", "")).upper() == "CRITICAL" else "Minor"
+        broker, actual = _as_float(row.get("broker_value")), _as_float(row.get("t12_value"))
+        pct = _as_float(row.get("variance_pct"))
+        percent = _is_percent_flag(row)
+
+        def fmt_v(v: float, *, percent: bool = percent) -> str:
+            return fmt_pct_web(v, 1) if percent else fmt_currency(v, compact=True)
+
+        if pct is not None:
+            pct_text = f"{to_fixed(abs(pct) * 100, 1)} pts" if percent else fmt_pct_web(abs(pct), 1)
+        elif row.get("variance_pct_pts") is not None:
+            pct_text = f"{row['variance_pct_pts']} pts"
+        else:
+            pct_text = None
+        if broker is not None and actual is not None:
+            direction = "overstates" if broker > actual else "understates"
+            title = f"{label} — broker {direction} the actual" + (f" by {pct_text}" if pct_text else "")
+            where = str(row.get("actual_source") or "the actuals statement")
+            detail = f"Broker materials report {fmt_v(broker)} against {fmt_v(actual)} in {where}."
+        elif row.get("value") is not None and (row.get("threshold_min") is not None or row.get("threshold_max") is not None):
+            title = label
+            detail = (
+                f"Reported {row['value']} against a {row.get('threshold_min', '')} to {row.get('threshold_max', '')} band."
+            )
+        else:
+            title = label
+            detail = str(row.get("recommended_action") or "")
+        basis = str(row.get("impact_basis") or "")
+        size = _as_float(row.get("variance_abs"))
+        if basis == "noi" and size is not None and abs(size) > 0:
+            impact = f"Estimated NOI impact {fmt_currency(abs(size), compact=True)}"
+        elif basis == "revenue":
+            impact = "Revenue-line variance — NOI impact not estimated"
+        elif basis == "expense":
+            impact = "Expense-line variance — NOI impact not estimated"
+        else:
+            impact = "NOI impact not estimated"
+        status = str(row.get("diligence_status") or "Open")
+        if row.get("diligence_note"):
+            status = f"{status} — {row['diligence_note']}"
+        out.append({"severity": severity, "title": title, "detail": f"{detail} {impact}.".strip(), "status": status})
+    return out
+
+
+def _render_diligence(flags: Any) -> str:
+    """QA round 6 (Sam): the memo omitted the critical diligence items the IC
+    Memo tab lists. Rendered from ``model["variance_flags"]`` (the same rows the
+    Excel Variance sheet prints); one honest line when there are none."""
+    rows = [f for f in (flags or []) if isinstance(f, dict)]
+    if not rows:
+        return f"<h2>{DILIGENCE_TITLE}</h2><p class='cite'>{html.escape(DILIGENCE_NONE)}</p>"
+    body = "".join(
+        f"<tr><td>{html.escape(r['severity'])}</td><td>{html.escape(r['title'])}</td>"
+        f"<td>{html.escape(r['detail'])}</td><td>{html.escape(r['status'])}</td></tr>"
+        for r in _diligence_rows(rows)
+    )
+    return (
+        f"<h2>{DILIGENCE_TITLE}</h2>"
+        '<table class="mini diligence">'
+        "<thead><tr><th>Severity</th><th>Item</th><th>Detail</th><th>Status</th></tr></thead>"
+        f"<tbody>{body}</tbody></table>"
+    )
+
+
 def _render_html(memo: dict[str, Any], model: dict[str, Any]) -> str:
     """Render the memo HTML, then append the refusal footnote it earned.
 
@@ -1484,9 +1519,13 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
     exec_summary = find_section("executive_summary")
     thesis = find_section("investment_thesis")
     recommendation = find_section("recommendation")
-    insights = find_section("key_insights").get("items", [])
-    risks_section = find_section("risk_assessment")
     variance_section = find_section("variance_disclosure")
+    # QA round 6 (Sam): the thesis paragraph, Investment Highlights and Key
+    # Risks are the IC Memo tab's effective narrative — the analyst's
+    # persisted memo_* override per section, else the recommendation drafted
+    # from the engine figures (memo_narrative) — never the ``key_insights`` /
+    # ``risk_assessment`` sections nothing live writes.
+    narrative = narrative_for(model)
 
     inv = model.get("investment_engine", {})
     ret = model.get("returns_engine", {})
@@ -1531,24 +1570,17 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
         else refuse(ReasonCode.NO_SOURCE, "no key count on the deal row", "deal.keys") + " Keys"
     )
 
-    # Highlights = top 4 insights
-    highlight_items = "".join(
-        f"<li><strong>{html.escape(i.get('title', ''))}</strong> — {html.escape(i.get('body', ''))}</li>"
-        for i in insights[:4]
-    )
-
-    # Risks = subscores
-    risk_items = "".join(
-        f"<li><strong>{html.escape(s.get('name', ''))}</strong> — {html.escape(s.get('tier', ''))} "
-        f"({_fmt_int(s.get('score'), concept='risk.score')})</li>"
-        for s in risks_section.get("subscores", [])[:4]
-    )
-
-    # Highlights default fallback
+    # Highlights / risks: the effective lists in full (the tab shows up to six).
+    highlight_items = "".join(f"<li>{html.escape(str(t))}</li>" for t in narrative.get("highlights") or [])
+    risk_items = "".join(f"<li>{html.escape(str(t))}</li>" for t in narrative.get("risks") or [])
     if not highlight_items:
-        highlight_items = "<li>—</li>"
+        highlight_items = "<li>" + html.escape(
+            unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_highlights")
+        ) + "</li>"
     if not risk_items:
-        risk_items = "<li>—</li>"
+        risk_items = "<li>" + html.escape(
+            unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_risks")
+        ) + "</li>"
 
     # Sources mini table — the capital engine's own line items; no fallback
     # rebuilt from scalar fields, and a total only when every line has an
@@ -1597,9 +1629,10 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
     )
     refi_html = _render_refinance(model.get("refi_engine") or {})
 
-    # Citations footer
+    # Citations footer — every document on the deal (QA round 6: Sam's 21-file
+    # deal listed six, the STR and CoStar reports among the missing).
     docs = appendix.get("documents_reviewed", [])
-    docs_html = ", ".join(html.escape(d) for d in docs[:6])
+    docs_html = ", ".join(html.escape(str(d)) for d in docs)
 
     drafted_at = memo.get("drafted_at", datetime.now(UTC).isoformat())
 
@@ -1611,10 +1644,16 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
             f"<p style='margin:0;color:#374151;'>{html.escape(variance_section.get('body', ''))}</p>"
         )
 
-    # Combined exec summary text
+    # Combined exec summary text. The thesis paragraph is the effective
+    # narrative's; with none, the Analyst's investment_thesis prose stands in
+    # minus the "Key highlights:" block the override layer appends to it (the
+    # list beside it already prints those).
     exec_para = html.escape(exec_summary.get("body", ""))
-    thesis_para = html.escape(thesis.get("body", ""))
+    thesis_para = html.escape(
+        narrative.get("thesis") or _strip_highlights_block(thesis.get("body", ""))
+    )
     rec_para = html.escape(recommendation.get("body", ""))
+    diligence_html = _render_diligence(model.get("variance_flags"))
 
     rec_badge_class = "ok" if "PROCEED" in rec.upper() else "warn"
 
@@ -1716,6 +1755,8 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
 
 {max_price_html}
 
+{diligence_html}
+
 {variance_html}
 
 {loi_html}
@@ -1747,6 +1788,17 @@ def build_memo_pdf(memo: dict[str, Any], model: dict[str, Any], output_path: Pat
 
 
 __all__ = [
+    # The cap-tile words, re-exported from ``cap_tiles`` for the tests and
+    # readers that import them from the memo (QA round 6 moved them there).
+    "ENTRY_CAP_BARE_DEFINITION",
+    "ENTRY_CAP_DEFINITION",
+    "ENTRY_CAP_LABEL",
+    "ENTRY_CAP_REFUSED_SUB",
+    "ENTRY_NOI_SHORT",
+    "IN_PLACE_CAP_DEFINITION",
+    "IN_PLACE_CAP_LABEL",
+    "IN_PLACE_CAP_NO_PRICE",
+    "IN_PLACE_CAP_NO_T12",
     "_aggregate_wave2_for_memo",
     "_markdown_to_html",
     "_refusal_footnote",

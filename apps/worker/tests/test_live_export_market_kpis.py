@@ -60,12 +60,12 @@ async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpa
 
     occ, adr, basis = market_api.resolve_trailing_12(blend, rows)
     assert basis == "str_ttm"
-    assert kpis["Trailing-12 Occupancy"] == f"{occ * 100:.1f}%" == "82.9%"  # type: ignore[operator]
-    assert kpis["Trailing-12 ADR"] == f"${adr:,.0f}" == "$233"
-    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
+    assert kpis["Subject T-12 occupancy"] == f"{occ * 100:.1f}%" == "82.9%"  # type: ignore[operator]
+    assert kpis["Subject T-12 ADR"] == f"${adr:,.0f}" == "$233"
+    assert kpis["Subject T-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
     # The old raw mean (eleven real months + one zero-filled) was a different figure.
     raw = trailing_12_occ_adr(rows)
-    assert raw is not None and f"{raw[0] * 100:.1f}%" != kpis["Trailing-12 Occupancy"]
+    assert raw is not None and f"{raw[0] * 100:.1f}%" != kpis["Subject T-12 occupancy"]
 
 
 async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monkeypatch) -> None:
@@ -74,9 +74,9 @@ async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monk
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     occ, adr, basis = market_api.resolve_trailing_12(None, rows)
     assert basis == "monthly_average"
-    assert kpis["Trailing-12 Occupancy"] == f"{occ * 100:.1f}%" == "83.0%"  # type: ignore[operator]
-    assert kpis["Trailing-12 ADR"] == f"${adr:,.0f}" == "$229"
-    assert kpis["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["monthly_average"]
+    assert kpis["Subject T-12 occupancy"] == f"{occ * 100:.1f}%" == "83.0%"  # type: ignore[operator]
+    assert kpis["Subject T-12 ADR"] == f"${adr:,.0f}" == "$229"
+    assert kpis["Subject T-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["monthly_average"]
 
 
 async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(monkeypatch) -> None:
@@ -91,12 +91,17 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
     _patch(monkeypatch, rows=[*KIMPTON_MONTHS[:10], _revpar_only("2025-09", 150.0), _revpar_only("2025-10", 160.0)], blend=None)
     with collect_refusals() as log:
         kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    # QA round 6: with no STR blend the comp set is a reasoned refusal row too.
     assert kpis == {
         "Submarket": "Miami Beach",
+        live_payload.COMP_SET_PAIR_KEY: f"not available: {live_payload.COMP_SET_NO_SOURCE_DETAIL}",
         live_payload.TRAILING_12_PAIR_KEY: "not available: 10 of 12 monthly STR rows carry both occupancy and ADR",
     }
-    assert [(r.code, r.concept) for r in log] == [(ReasonCode.SHORT_HISTORY, "market.trailing_12")]
-    assert log[0].detail == "10 of 12 monthly STR rows carry both occupancy and ADR"
+    assert [(r.code, r.concept) for r in log] == [
+        (ReasonCode.NO_SOURCE, "market.comp_set_t12"),
+        (ReasonCode.SHORT_HISTORY, "market.trailing_12"),
+    ]
+    assert log[1].detail == "10 of 12 monthly STR rows carry both occupancy and ADR"
     # Review 14 (important A): the refusal fits the panel — no cut cell, no notes spill, no overflow warning.
     assert kpi_panel_overflow(kpis) == []
     assert len("not available: " + live_payload.trailing_12_short_history_detail(11, 999)) <= KPI_VALUE_MAX_CHARS_SMALL
@@ -107,10 +112,14 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
         kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
     assert kpis == {
         "Submarket": "Miami Beach",
+        live_payload.COMP_SET_PAIR_KEY: f"not available: {live_payload.COMP_SET_NO_SOURCE_DETAIL}",
         live_payload.TRAILING_12_PAIR_KEY: f"not available: {live_payload.TRAILING_12_NO_SOURCE_DETAIL}",
     }
-    assert [(r.code, r.concept) for r in log] == [(ReasonCode.NO_SOURCE, "market.trailing_12")]
-    assert "Trailing-12 basis" not in kpis
+    assert [(r.code, r.concept) for r in log] == [
+        (ReasonCode.NO_SOURCE, "market.comp_set_t12"),
+        (ReasonCode.NO_SOURCE, "market.trailing_12"),
+    ]
+    assert "Subject T-12 basis" not in kpis
     # Review 14 (important A): 85 chars was one over the two-line budget; the no-source cell now fits.
     assert kpi_panel_overflow(kpis) == []
     assert len(kpis[live_payload.TRAILING_12_PAIR_KEY]) <= KPI_VALUE_MAX_CHARS_SMALL
@@ -127,6 +136,8 @@ async def test_deck_kpis_refuse_the_pair_with_a_reason_when_the_basis_is_none(mo
 async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> None:
     import logging
 
+    from fondok_schemas.reasons import ReasonCode
+
     async def boom(session, *, deal_id, tenant_id):
         raise RuntimeError("STR table unreachable")
 
@@ -135,8 +146,11 @@ async def test_deck_kpis_omit_the_pair_on_a_failed_read(monkeypatch, caplog) -> 
     _patch(monkeypatch, rows=[], blend=None)
     monkeypatch.setattr(str_forecast_loader, "load_str_history_for_deal", boom)
     with caplog.at_level(logging.DEBUG), collect_refusals() as log:
-        assert await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach") == {"Submarket": "Miami Beach"}  # type: ignore[arg-type]
-    assert log == []  # review 13 (nit A): a FAILED read is the one plain omission — no refusal recorded
+        kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
+    # The subject pair is the one plain omission (review 13, nit A); the comp set
+    # was ANSWERED (no blend) before the history read failed, so its refusal stands.
+    assert kpis == {"Submarket": "Miami Beach", live_payload.COMP_SET_PAIR_KEY: f"not available: {live_payload.COMP_SET_NO_SOURCE_DETAIL}",}
+    assert [(r.code, r.concept) for r in log] == [(ReasonCode.NO_SOURCE, "market.comp_set_t12")]
     # Review 11 (nit E): the failure is filed under the export caller, not "market_overview".
     messages = [r.getMessage() for r in caplog.records if "trailing-12" in r.getMessage()]
     assert messages and all(m.startswith(live_payload._MARKET_KPI_CALLER) for m in messages)
@@ -160,7 +174,9 @@ async def test_deck_kpis_log_a_programming_error_at_warning_not_debug(monkeypatc
     monkeypatch.setattr(market_api, "read_trailing_12", broken)
     with caplog.at_level(logging.DEBUG), collect_refusals() as log:
         kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
-    assert kpis == {"Submarket": "Miami Beach"} and log == []
+    # The comp-set row was answered (no blend) before the injected error; the subject pair is omitted.
+    assert kpis == {"Submarket": "Miami Beach", live_payload.COMP_SET_PAIR_KEY: f"not available: {live_payload.COMP_SET_NO_SOURCE_DETAIL}",}
+    assert [r.concept for r in log] == ["market.comp_set_t12"]
     recs = [r for r in caplog.records if r.name.endswith("live_payload") and "trailing-12" in r.getMessage()]
     assert len(recs) == 1
     assert recs[0].levelno == logging.WARNING
@@ -185,8 +201,8 @@ async def test_deck_kpis_run_only_the_two_str_reads_not_the_market_tab(monkeypat
     blend = market_api.MarketTtmBlendBlock.of(_blend())
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=blend)
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
-    assert kpis["Trailing-12 Occupancy"] == "82.9%" and kpis["Trailing-12 ADR"] == "$233"
-    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
+    assert kpis["Subject T-12 occupancy"] == "82.9%" and kpis["Subject T-12 ADR"] == "$233"
+    assert kpis["Subject T-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
 
 
 def _kpi_slide(path: Path):
@@ -209,7 +225,7 @@ def _kpi_slide_notes(path: Path) -> str:
     return slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else ""
 
 
-TRAILING_12_KEYS = ("Trailing-12 Occupancy", "Trailing-12 ADR", "Trailing-12 basis")
+TRAILING_12_KEYS = ("Subject T-12 occupancy", "Subject T-12 ADR", "Subject T-12 basis")
 
 
 async def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(monkeypatch, tmp_path: Path) -> None:
@@ -230,9 +246,9 @@ async def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(monkey
 
     # The live payload's trailing-twelve: the stated line; the slide form of the
     # basis on the row, the worker's full sentence in the notes (review 13, nit B).
-    assert live["Trailing-12 Occupancy"] == "82.9%" and live["Trailing-12 ADR"] == "$233"
-    assert live["Trailing-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
-    assert live_notes == {"Trailing-12 basis": market_api.TRAILING_12_BASIS_LABEL["str_ttm"]}
+    assert live["Subject T-12 occupancy"] == "82.9%" and live["Subject T-12 ADR"] == "$233"
+    assert live["Subject T-12 basis"] == market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"]
+    assert live_notes == {"Subject T-12 basis": market_api.TRAILING_12_BASIS_LABEL["str_ttm"]}
     # The fixture mirrors both exactly (keys and values).
     assert {k: fixture_kpis[k] for k in TRAILING_12_KEYS} == {k: live[k] for k in TRAILING_12_KEYS}
     assert fixture_notes == live_notes
@@ -244,12 +260,17 @@ async def test_kimpton_deck_submarket_kpi_slide_follows_the_overview_rule(monkey
     assert kpi_panel_overflow(model["market"]["kpis"]) == []
     out = build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "presentation.pptx")
     text = _kpi_slide_text(Path(out))
-    assert "Trailing-12 Occupancy" in text and "82.9%" in text
-    assert "Trailing-12 ADR" in text and "$233" in text
-    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
+    assert "Subject T-12 occupancy" in text and "82.9%" in text
+    assert "Subject T-12 ADR" in text and "$233" in text
+    assert "Subject T-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
     assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] not in text  # the long sentence is not on the slide
     assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in _kpi_slide_notes(Path(out))
-    assert "RGI" in text and "112.2" in text  # the fixture's other KPIs still ride along
+    # QA round 6: the comp set leads the panel and the indices close it (the fixture mirrors the live shape).
+    assert live[live_payload.COMP_SET_T12_OCC_KEY] == "75.5%" and live[live_payload.COMP_SET_T12_ADR_KEY] == "$212"
+    assert live[live_payload.COMP_SET_T12_REVPAR_KEY] == "$160"
+    assert "Comp set T-12 occupancy" in text and "75.5%" in text and "$212" in text and "$160" in text
+    assert "RGI (RevPAR index)" in text and "120.9" in text
+    assert fixture_kpis == live
     assert "76.2%" not in text and "$312" not in text and "$238" not in text
 
 
@@ -261,9 +282,9 @@ def test_kimpton_fixture_deck_renders_its_kpi_slide(tmp_path: Path) -> None:
 
     out = build_pptx(kimpton_deal(), kimpton_model(), kimpton_memo(), tmp_path / "presentation.pptx")
     text = _kpi_slide_text(Path(out))
-    assert "Trailing-12 Occupancy" in text and "82.9%" in text
-    assert "Trailing-12 ADR" in text and "$233" in text
-    assert "Trailing-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
+    assert "Subject T-12 occupancy" in text and "82.9%" in text
+    assert "Subject T-12 ADR" in text and "$233" in text
+    assert "Subject T-12 basis" in text and market_api.TRAILING_12_BASIS_DECK_LABEL["str_ttm"] in text
     assert market_api.TRAILING_12_BASIS_LABEL["str_ttm"] in _kpi_slide_notes(Path(out))
 
 
@@ -327,23 +348,32 @@ async def test_deck_kpis_on_a_half_stated_line_refuse_the_missing_metric_with_it
     no_adr = market_api.MarketTtmBlendBlock.of(_blend(subject_adr_usd=None))
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=no_adr)
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
-    assert kpis["Trailing-12 Occupancy"] == "82.9%"
-    assert kpis["Trailing-12 ADR"] == f"not available: {live_payload.TRAILING_12_HALF_STATED['adr']}" == "not available: the TTM line states no ADR"
-    assert kpis["Trailing-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
+    assert kpis["Subject T-12 occupancy"] == "82.9%"
+    assert kpis["Subject T-12 ADR"] == f"not available: {live_payload.TRAILING_12_HALF_STATED['adr']}" == "not available: the TTM line states no ADR"
+    assert kpis["Subject T-12 basis"] == market_api.Trailing12Read(basis="str_ttm").basis_deck_label
     assert "$229" not in str(kpis)  # never the monthly mean for the missing half
 
     no_occ = market_api.MarketTtmBlendBlock.of(_blend(subject_occupancy_pct=None))
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=no_occ)
     kpis = await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")  # type: ignore[arg-type]
-    assert kpis["Trailing-12 Occupancy"] == "not available: the TTM line states no occupancy"
-    assert kpis["Trailing-12 ADR"] == "$233"
-    assert list(kpis) == ["Submarket", "Trailing-12 Occupancy", "Trailing-12 ADR", "Trailing-12 basis"]
+    assert kpis["Subject T-12 occupancy"] == "not available: the TTM line states no occupancy"
+    assert kpis["Subject T-12 ADR"] == "$233"
+    # QA round 6: comp set first, the subject's pair labelled as such, the indices last.
+    assert list(kpis) == [
+        "Submarket",
+        live_payload.COMP_SET_T12_OCC_KEY, live_payload.COMP_SET_T12_ADR_KEY, live_payload.COMP_SET_T12_REVPAR_KEY,
+        "Subject T-12 occupancy", "Subject T-12 ADR", "Subject T-12 basis",
+        *live_payload.PENETRATION_KEYS.values(),
+    ]
 
-    # A fully stated line and the monthly-average basis carry no refusal.
+    # A fully stated line and the monthly-average basis carry no SUBJECT refusal.
+    def subject_refusals(kpis: dict) -> list[str]:
+        return [k for k, v in kpis.items() if k.startswith("Subject") and "not available" in str(v)]
+
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=market_api.MarketTtmBlendBlock.of(_blend()))
     assert "not available" not in str(await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach"))  # type: ignore[arg-type]
     _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=None)
-    assert "not available" not in str(await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach"))  # type: ignore[arg-type]
+    assert subject_refusals(await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach")) == []  # type: ignore[arg-type]
 
 
 async def test_deck_slide_prints_the_half_stated_note(monkeypatch, tmp_path: Path) -> None:
