@@ -143,6 +143,25 @@ interface TierAllocation {
 
 const has = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const money = (v: number | undefined): string => (has(v) ? fmtCurrency(v) : '—');
+
+/**
+ * QA round 6 (Sam, 2026-12-11, deal 8ca17093) — what is INSIDE the "Promote /
+ * carry earned" figure. The engine's `promote_amount` is the GP's share above
+ * its pro-rata across every tier PLUS the full GP catch-up (partnership.py:
+ * promote = Σ max(0, GP tier share − GP pro-rata) + catch-up), and
+ * `catch_up_amount` is the catch-up alone — so $2,796,301 already includes the
+ * $1,755,877 catch-up, and the old note read as if the two were additive.
+ * Printed under the figure whenever the run has a catch-up: the catch-up, and
+ * the promote above it (promote − catch-up) when both are numbers and the
+ * difference is not negative (a negative would be a payload fault, not a
+ * figure to print). Null without a catch-up — nothing to explain.
+ */
+export function promoteCompositionNote(promote: number | undefined, catchUp: number | undefined): string | null {
+  if (!has(catchUp) || catchUp <= 0) return null;
+  const first = `Includes the ${money(catchUp)} GP catch-up`;
+  if (!has(promote) || promote - catchUp < 0) return first;
+  return `${first}; ${money(promote - catchUp)} is the promote above it`;
+}
 const moneyC = (v: number | undefined): string =>
   has(v) ? fmtCurrency(v, { compact: true }) : '—';
 const pctv = (v: number | undefined, d = 1): string => (has(v) ? fmtPct(v, d) : '—');
@@ -1093,7 +1112,7 @@ export default function PartnershipTab() {
                   <KeyRow
                     label="GP Catch-Up"
                     dot="assumption"
-                    value={hasCatchUp ? 'Full catch-up until GP promote share met' : 'None configured'}
+                    value={hasCatchUp ? 'Full catch-up until GP promote share met · counted inside the promote figure' : 'None configured'}
                     valueColor={hasCatchUp ? prov.blue : prov.muted}
                   />
                   {/* FON-66 (Sam, 2026-09-09) — this row is the GP share of the FIRST
@@ -1209,12 +1228,13 @@ export default function PartnershipTab() {
                       : engineUnknown ? undefined
                       : engineFailed ? gpShareRunFailed(has(gpPct) ? pctv(gpPct, 0) : undefined)
                       : !engineComplete ? gpShareAwaitingRun(has(gpPct) ? pctv(gpPct, 0) : undefined)
-                      : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus promote earned through the waterfall.` : GP_SHARE_NOT_PUBLISHED_NOTE}
+                      : has(gpPct) ? `Co-invest of ${pctv(gpPct, 0)} plus the promote earned through the waterfall${hasCatchUp ? ' — one figure that already includes the GP catch-up' : ''}.` : GP_SHARE_NOT_PUBLISHED_NOTE}
                     metrics={[
                       { label: 'GP IRR', value: pctv(gpIrr), size: 18 },
                       { label: 'GP MOIC', value: multv(gpMultiple), size: 18 },
                       { label: 'Total GP profit', value: money(gpProfit), size: 14 },
-                      { label: 'Promote / carry earned', value: money(promote), size: 14 },
+                      // QA round 6 — the total stays; the note says the catch-up is inside it.
+                      { label: 'Promote / carry earned', value: money(promote), size: 14, note: promoteCompositionNote(promote, catchUpAmount) },
                       { label: 'GP co-invest', value: pctv(gpPct, 0), size: 14 },
                     ]}
                   />
@@ -1250,7 +1270,8 @@ export default function PartnershipTab() {
                   reconciles={reconcilesFlag === true}
                   // Sam QA 2026-11-27 — name a catch-up only when the
                   // waterfall has one (deal b67bfdee has none).
-                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return${hasCatchUp ? ' and catch-up' : ''}.`}
+                  // QA round 6 — with a catch-up, say it is part of the promote figure, not added to it.
+                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return${hasCatchUp ? '; the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it' : ''}.`}
                 />
               </SectionCard>
             </div>
@@ -1663,7 +1684,8 @@ function MetricCard({
   title: string;
   /** Omitted while nothing is known about the engine (walk-fix 7). */
   note?: string;
-  metrics: { label: string; value: ReactNode; size: number }[];
+  /** `note` — QA round 6: a line under one figure saying what is inside it. */
+  metrics: { label: string; value: ReactNode; size: number; note?: string | null }[];
   accent?: boolean;
 }) {
   return (
@@ -1679,14 +1701,18 @@ function MetricCard({
         {title}
       </div>
       {metrics.map((m) => (
-        <div key={m.label} style={{
-          display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12,
-          padding: '5px 0', borderBottom: `1px solid ${palette.hairlineSection}`,
-        }}>
-          <span style={{ fontSize: 12, color: palette.textSecondary }}>{m.label}</span>
-          <span style={{ fontSize: m.size, fontWeight: 700, color: palette.ink, fontVariantNumeric: 'tabular-nums' }}>
-            {m.value}
-          </span>
+        <div key={m.label} style={{ padding: '5px 0', borderBottom: `1px solid ${palette.hairlineSection}` }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+            <span style={{ fontSize: 12, color: palette.textSecondary }}>{m.label}</span>
+            <span style={{ fontSize: m.size, fontWeight: 700, color: palette.ink, fontVariantNumeric: 'tabular-nums' }}>
+              {m.value}
+            </span>
+          </div>
+          {m.note && (
+            <div data-testid="metric-note" style={{ fontSize: 10.5, color: palette.textMuted, lineHeight: 1.45, marginTop: 2 }}>
+              {m.note}
+            </div>
+          )}
         </div>
       ))}
       {note && <div style={{ fontSize: 10.5, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>{note}</div>}
@@ -2015,7 +2041,7 @@ function PromoteWaterfall({
                 cursor: liveMode ? 'pointer' : 'default', fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {hurdleComplete ? promoteTierHurdleCell(hurdleFrac) : 'Set hurdle'}
+              {hurdleComplete ? promoteTierHurdleCell(hurdleFrac, visibleCount === 1) : 'Set hurdle'}
             </span>
           )}
         </span>
@@ -2160,8 +2186,10 @@ function PromoteWaterfall({
         </button>
       )}
       <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>
-        LP split is always 100% − GP split. Hurdles are LP IRR thresholds; the final tier takes everything
-        above the last hurdle. Any tier can be removed; the remaining tiers keep their own hurdles and splits.
+        LP split is always 100% − GP split. Hurdles are LP IRR thresholds between tiers; the final tier takes
+        everything left above the tier below it, so on a single-tier stack that tier takes all residual above the
+        preferred return and its hurdle has no effect. Any tier can be removed; the remaining tiers keep their own
+        hurdles and splits.
         {readOnly
           ? ' Hurdles and splits are edited on the Waterfall sub-tab.'
           : !liveMode && ' Waterfall editing is available on live deals.'}

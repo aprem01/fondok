@@ -122,9 +122,21 @@ export function promoteTierName(
   return `Promote — to ${pct0(hurdle)} LP IRR`;
 }
 
-/** The hurdle cell of a promote band — the entered hurdle, as the engine
- *  applies it: the band's split runs until the LP IRR reaches it. */
-export function promoteTierHurdleCell(hurdle: number): string {
+/**
+ * The hurdle cell of a promote band — the entered hurdle, as the engine
+ * applies it: the band's split runs until the LP IRR reaches it.
+ *
+ * QA round 6 (Sam, 2026-12-11, deal 8ca17093): on a ONE-tier stack the cell
+ * read "Until 12% LP IRR" while the tier took every residual dollar — the
+ * engine's top tier takes whatever is left whether or not the LP IRR passes
+ * the hurdle, and with no tier above it there is nothing to step up to. The
+ * configured hurdle stays visible (it is the analyst's term and the worker's
+ * tier label still carries it, "Tier 1 (to 12%)"), and the cell says it has
+ * no effect. The name beside it (`promoteTierName`, "Promote — to 12% LP IRR")
+ * is unchanged, so the two still carry the same number.
+ */
+export function promoteTierHurdleCell(hurdle: number, singleTier = false): string {
+  if (singleTier) return `${pct0(hurdle)} LP IRR · no step-up — a single tier takes all residual`;
   return `Until ${pct0(hurdle)} LP IRR`;
 }
 

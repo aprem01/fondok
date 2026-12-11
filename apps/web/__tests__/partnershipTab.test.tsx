@@ -236,6 +236,7 @@ import PartnershipTab, {
   gpShareAwaitingRun,
   gpShareKnownAwaitingWaterfall,
   lpShareKnownAwaitingWaterfall,
+  promoteCompositionNote,
 } from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
@@ -647,12 +648,14 @@ const ONE_TIER_PAYLOAD = {
 };
 
 describe('PartnershipTab — promote tier name agrees with its hurdle cell (FON-66, Sam 2026-11-16)', () => {
-  it('a one-tier stack reads "to 12%" beside "Until 12%" — never "above" its own hurdle', async () => {
+  it('a one-tier stack reads "to 12%" beside a 12% hurdle cell — never "above" its own hurdle', async () => {
     sources.payload = ONE_TIER_PAYLOAD;
     renderWithSources();
     const tiers = screen.getByTestId('summary-waterfall-tiers');
     expect(await within(tiers).findByText('Promote — to 12% LP IRR')).toBeInTheDocument();
-    expect(within(tiers).getByText('Until 12% LP IRR')).toBeInTheDocument();
+    // QA round 6 (Sam, 8ca17093): the hurdle stays visible and the cell says it has no effect.
+    expect(within(tiers).getByText('12% LP IRR · no step-up — a single tier takes all residual')).toBeInTheDocument();
+    expect(within(tiers).queryByText('Until 12% LP IRR')).toBeNull();
     expect(within(tiers).queryByText(/Promote — above/)).toBeNull();
     // The dollar waterfall keys the same band by the worker's label.
     expect(within(tiers).getByText('Residual split — a single tier takes all remaining proceeds')).toBeInTheDocument();
@@ -1234,11 +1237,12 @@ describe('PartnershipTab — partner schedule is by hold year on a monthly run (
 describe('PartnershipTab — Allocation Preview footnote names the catch-up only when there is one', () => {
   const footnote = () => screen.getByText(/Allocation of all projected distributions/);
 
-  it('with a catch-up tier: "…above the preferred return and catch-up."', () => {
+  it('with a catch-up tier: the catch-up is named as part of the promote figure, never as an addition (QA round 6)', () => {
     render(<PartnershipTab />);
     expect(footnote()).toHaveTextContent(
-      'Allocation of all projected distributions across the 5-year hold. The promote applies only to residual proceeds above the preferred return and catch-up.',
+      'Allocation of all projected distributions across the 5-year hold. The promote applies only to residual proceeds above the preferred return; the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
     );
+    expect(footnote()).not.toHaveTextContent('preferred return and catch-up');
   });
 
   it('without a catch-up (no catch_up tier, catch_up_amount 0): "…above the preferred return."', () => {
@@ -1370,5 +1374,100 @@ describe('PartnershipTab — exit distributions follow the engine\'s exit year (
     openSchedule();
     expect(distRow('Exit distributions').textContent).toContain('$27,736,676');
     expect(screen.getByText('Year 5 / Exit')).toBeInTheDocument();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// QA round 6 (Sam, 2026-12-11, the QA deal with terms, 8ca17093): "'Promote /
+// carry earned' $2,796,301 already includes the $1,755,877 catch-up. Your note
+// read as additive. Can the UI say what's inside it?" and "The 12% LP IRR
+// hurdle has no effect … the tier says 'Until 12% LP IRR' while taking
+// everything." Engine facts (unchanged): promote_amount = Σ max(0, GP tier
+// share − GP pro-rata) + the full catch-up; catch_up_amount is the catch-up
+// alone; a one-tier stack's residual all flows through that tier.
+// ─────────────────────────────────────────────────────────────────────────
+describe('PartnershipTab — promote composition + single-tier hurdle (QA round 6, Sam 2026-12-11, 8ca17093)', () => {
+  /** Sam's run: one 80/20 tier at 12% after the pref, 10% GP co-invest, a full catch-up.
+   *  The promote above the catch-up is 20% − 10% = 10% of the tier's $10,404,240 → $1,040,424. */
+  const QA_8CA17093_RUN = withPartnershipOutputs({
+    promote_amount: 2_796_301,
+    promote_earned: 2_796_301,
+    catch_up_amount: 1_755_877,
+    tier_allocations: [
+      { label: 'Return of Capital', kind: 'return_of_capital', gp_amount: 1_883_668, lp_amount: 16_953_008, total_amount: 18_836_676 },
+      { label: 'Preferred Return', kind: 'preferred', gp_amount: 200_000, lp_amount: 1_800_000, total_amount: 2_000_000 },
+      { label: 'GP Catch-Up', kind: 'catch_up', gp_amount: 1_755_877, lp_amount: 0, total_amount: 1_755_877 },
+      { label: 'Tier 1 (to 12%)', kind: 'promote', gp_amount: 2_080_848, lp_amount: 8_323_392, total_amount: 10_404_240 },
+    ],
+  });
+
+  it('the figure stays the total and the note under it says what is inside: the catch-up, and the promote above it', async () => {
+    sources.payload = ONE_TIER_PAYLOAD;
+    activeOutputs = QA_8CA17093_RUN;
+    renderWithSources();
+    expect(await screen.findByText('$2,796,301')).toBeInTheDocument();
+    const note = screen.getByText('Includes the $1,755,877 GP catch-up; $1,040,424 is the promote above it');
+    expect(note).toHaveAttribute('data-testid', 'metric-note');
+    // It sits under the promote figure, inside the GP card.
+    expect(note.parentElement?.textContent).toContain('Promote / carry earned');
+    expect(note.parentElement?.textContent).toContain('$2,796,301');
+    // The GP card note and the preview footnote no longer read as additive.
+    expect(screen.getByText(/Co-invest of 10% plus the promote earned through the waterfall — one figure that already includes the GP catch-up\./)).toBeInTheDocument();
+    expect(screen.getByText(/Allocation of all projected distributions/)).toHaveTextContent(
+      'the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
+    );
+    expect(screen.getByText(/Allocation of all projected distributions/)).not.toHaveTextContent('preferred return and catch-up');
+  });
+
+  it('the one-tier hurdle cell keeps the 12% and says it has no effect; the name beside it still carries the same number', async () => {
+    sources.payload = ONE_TIER_PAYLOAD;
+    activeOutputs = QA_8CA17093_RUN;
+    renderWithSources();
+    const tiers = screen.getByTestId('summary-waterfall-tiers');
+    expect(await within(tiers).findByText('Promote — to 12% LP IRR')).toBeInTheDocument();
+    expect(within(tiers).getByText('12% LP IRR · no step-up — a single tier takes all residual')).toBeInTheDocument();
+    expect(within(tiers).queryByText('Until 12% LP IRR')).toBeNull();
+    // The GP Catch-Up row says the catch-up is counted inside the promote figure.
+    expect(screen.getByText('Full catch-up until GP promote share met · counted inside the promote figure')).toBeInTheDocument();
+    // The preview row is still matched to the engine's "Tier 1 (to 12%)" row (FON-66 Q3 kept).
+    const promoteRow = screen.getAllByTestId('allocation-row').find((r) => r.textContent?.includes('Promote — to 12% LP IRR'));
+    expect(promoteRow).toHaveAttribute('data-status', 'reached');
+    expect(promoteRow).toHaveTextContent('$10,404,240');
+  });
+
+  it('a two-tier stack keeps "Until X% LP IRR" on the capped band and "above" on the top band', async () => {
+    renderWithSources(); // the carried 13% / 18% stack
+    const tiers = screen.getByTestId('summary-waterfall-tiers');
+    expect(await within(tiers).findByText('Until 13% LP IRR')).toBeInTheDocument();
+    expect(within(tiers).getByText('Until 18% LP IRR')).toBeInTheDocument();
+    expect(within(tiers).queryByText(/no step-up/)).toBeNull();
+  });
+
+  it('promoteCompositionNote: both figures when both are numbers; the catch-up alone otherwise; null without a catch-up', () => {
+    expect(promoteCompositionNote(2_796_301, 1_755_877)).toBe('Includes the $1,755,877 GP catch-up; $1,040,424 is the promote above it');
+    expect(promoteCompositionNote(undefined, 1_755_877)).toBe('Includes the $1,755,877 GP catch-up');
+    expect(promoteCompositionNote(1_000_000, 1_755_877)).toBe('Includes the $1,755,877 GP catch-up'); // a negative remainder is never printed
+    expect(promoteCompositionNote(3_000_000, 0)).toBeNull();
+    expect(promoteCompositionNote(3_000_000, undefined)).toBeNull();
+  });
+
+  it('no promote figure on the run but a catch-up: the note prints the first clause only; no catch-up: no note', async () => {
+    sources.payload = ONE_TIER_PAYLOAD;
+    activeOutputs = withPartnershipOutputs({ promote_amount: undefined, promote_earned: undefined, catch_up_amount: 1_755_877 });
+    renderWithSources();
+    expect(await screen.findByText('Includes the $1,755,877 GP catch-up')).toBeInTheDocument();
+    cleanup();
+    activeOutputs = withPartnershipOutputs({
+      catch_up_amount: 0,
+      tier_allocations: [
+        { label: 'Return of Capital', kind: 'return_of_capital', gp_amount: 1_883_668, lp_amount: 16_953_008, total_amount: 18_836_676 },
+        { label: 'Preferred Return', kind: 'preferred', gp_amount: 200_000, lp_amount: 1_800_000, total_amount: 2_000_000 },
+        { label: 'Tier 1 (to 12%)', kind: 'promote', gp_amount: 2_500_000, lp_amount: 8_000_000, total_amount: 10_500_000 },
+      ],
+    });
+    renderWithSources();
+    expect(await screen.findByText('$3,000,000')).toBeInTheDocument();
+    expect(screen.queryByTestId('metric-note')).toBeNull();
+    expect(screen.getByText(/Co-invest of 10% plus the promote earned through the waterfall\./)).toBeInTheDocument();
   });
 });

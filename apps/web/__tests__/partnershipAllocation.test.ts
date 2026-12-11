@@ -60,6 +60,9 @@ describe('promoteTierLabel mirrors the worker', () => {
     // Sam's one-tier entry (12% hurdle): "to 12%" beside "Until 12%".
     expect(promoteTierName(0, 0.12, undefined, true)).toBe('Promote — to 12% LP IRR');
     expect(promoteTierHurdleCell(0.12)).toBe('Until 12% LP IRR');
+    // QA round 6 — on a ONE-tier stack the cell keeps the 12% and says it has no effect.
+    expect(promoteTierHurdleCell(0.12, true)).toBe('12% LP IRR · no step-up — a single tier takes all residual');
+    expect(promoteTierHurdleCell(0.12, false)).toBe('Until 12% LP IRR');
     expect(promoteTierLabel(0, 0.12, 0.2, undefined, false)).toBe('Tier 1 (to 12%)');
   });
 
