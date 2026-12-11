@@ -1483,12 +1483,16 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
 
     row += 1
     ws.cell(row=row, column=1, value="Waterfall Tiers")
-    _style_header_row(ws, row, 3)
+    _style_header_row(ws, row, 4)
     row += 1
+    # Sam QA round 6 — the column read "GP Promote" but printed ``gp_split``,
+    # the GP's WHOLE share of the band (co-invest included; see
+    # ``engines.partnership`` — the promote is only the share above pro-rata).
     ws.cell(row=row, column=1, value="Tier")
     ws.cell(row=row, column=2, value="IRR Hurdle")
-    ws.cell(row=row, column=3, value="GP Promote")
-    _style_subhead_row(ws, row, 3)
+    ws.cell(row=row, column=3, value=PARTNERSHIP_TIER_GP_SHARE)
+    ws.cell(row=row, column=4, value=PARTNERSHIP_TIER_LP_SHARE)
+    _style_subhead_row(ws, row, 4)
     row += 1
     tiers = [t for t in (p.get("waterfall_tiers") or []) if isinstance(t, dict)]
     if not tiers:
@@ -1503,9 +1507,21 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         )))
         _write_value(ws, row, 2, t.get("hurdle_rate"), PCT_FMT, concept="partnership.waterfall.hurdle",
                      missing="tier carries no IRR hurdle")
-        _write_value(ws, row, 3, t.get("gp_split"), PCT_FMT, concept="partnership.waterfall.gp_split",
+        gp_split = _as_float(t.get("gp_split"))
+        _write_value(ws, row, 3, gp_split, PCT_FMT, concept="partnership.waterfall.gp_split",
                      missing="tier carries no GP split")
+        # The LP share: the payload's own ``lp_split`` when it carries one, else
+        # the complement — ``WaterfallTier`` validates gp_split + lp_split == 1
+        # on every tier, so this is the schema's identity on the same row, not
+        # a figure from another sheet. No GP split → nothing to complement.
+        lp_split = _as_float(t.get("lp_split"))
+        if lp_split is None and gp_split is not None:
+            lp_split = round(1.0 - gp_split, 6)
+        _write_value(ws, row, 4, lp_split, PCT_FMT, concept="partnership.waterfall.lp_split",
+                     missing="tier carries no LP split")
         row += 1
+    _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE)
+    row += 1
 
     row += 1
     ws.cell(row=row, column=1, value="Distributions Summary")
@@ -1526,7 +1542,7 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         )
         row += 1
 
-    _autosize(ws, [30, 18, 18])
+    _autosize(ws, [30, 18, 18, 18])
     _freeze_top(ws, row=2)
 
 
