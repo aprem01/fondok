@@ -1,0 +1,1409 @@
+{
+  "cases": [
+    {
+      "name": "kimpton_b67_six_critical_all_open",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "NOI",
+          "broker_overstates": true,
+          "variance_abs": 1009086.8700000001,
+          "variance_pct": 0.4299999122602974,
+          "format": "currency",
+          "noi_impact_usd": 1009086.8700000001,
+          "explanation": "NOI: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [
+            {
+              "document_id": "b67bfdee",
+              "page": 12,
+              "field": "noi"
+            }
+          ],
+          "concept": "noi",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "noi",
+          "severity": "CRITICAL",
+          "broker_value": 3355801,
+          "t12_value": 2346714.13
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Rooms dept expense",
+          "broker_overstates": false,
+          "variance_abs": -223560,
+          "variance_pct": -0.081,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Rooms dept expense: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "rooms_dept_expense",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "rooms_dept_expense",
+          "severity": "CRITICAL",
+          "broker_value": 2536440,
+          "t12_value": 2760000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Total revenue",
+          "broker_overstates": true,
+          "variance_abs": 2111400,
+          "variance_pct": 0.153,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Total revenue: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "total_revenue",
+          "impact_basis": "revenue",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [
+            {
+              "field": "broker_proforma.total_revenue_usd",
+              "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+              "severity": "Critical",
+              "broker": 15911400,
+              "actual": 13800000,
+              "delta": 2111400,
+              "delta_pct": 0.153,
+              "source_page": 4,
+              "source_doc_type": "OM",
+              "source_document": "Anglers OM.pdf",
+              "unit_note": null,
+              "excluded_reason": null,
+              "basis_mismatch": false
+            },
+            {
+              "field": "ttm_summary_per_om.total_revenue",
+              "rule_id": null,
+              "severity": "Info",
+              "broker": 13512000,
+              "actual": null,
+              "delta": null,
+              "delta_pct": null,
+              "source_page": 9,
+              "source_doc_type": "OM",
+              "source_document": "Anglers OM.pdf",
+              "unit_note": null,
+              "excluded_reason": "the OM's own trailing history, not a broker projection",
+              "basis_mismatch": false
+            }
+          ],
+          "metric": "total_revenue",
+          "severity": "CRITICAL",
+          "broker_value": 15911400,
+          "t12_value": 13800000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Departmental expenses",
+          "broker_overstates": true,
+          "variance_abs": 821500,
+          "variance_pct": 0.155,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Departmental expenses: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "departmental_expenses",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "departmental_expenses",
+          "severity": "CRITICAL",
+          "broker_value": 6121500,
+          "t12_value": 5300000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Other revenue",
+          "broker_overstates": false,
+          "variance_abs": -1236600,
+          "variance_pct": -0.9861244019138756,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Other revenue: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "other_revenue",
+          "impact_basis": "revenue",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "other_revenue",
+          "severity": "CRITICAL",
+          "broker_value": 17400,
+          "t12_value": 1254000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "F&B dept expense",
+          "broker_overstates": true,
+          "variance_abs": 1054100,
+          "variance_pct": 0.415,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "F&B dept expense: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "fb_dept_expense",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "fb_dept_expense",
+          "severity": "CRITICAL",
+          "broker_value": 3594100,
+          "t12_value": 2540000
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "total_revenue",
+            "severity": "Critical",
+            "title": "Total revenue — broker overstates the actual by 15.3%",
+            "body": "Total revenue: broker materials report $15.9M against $13.8M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Revenue-line variance — NOI impact not estimated",
+            "raw": "concept total_revenue · impact basis revenue · 1 raw field consolidated · 1 excluded\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.total_revenue_usd · broker $15,911,400 vs actual $13,800,000 · p.4 · source OM Anglers OM.pdf\nexcluded · field ttm_summary_per_om.total_revenue · value $13,512,000 · source OM Anglers OM.pdf · the OM's own trailing history, not a broker projection",
+            "status": "Open",
+            "note": null,
+            "headline": "Total revenue — broker overstates the actual by 15.3%"
+          },
+          {
+            "id": "other_revenue",
+            "severity": "Critical",
+            "title": "Other revenue — broker understates the actual by 98.6%",
+            "body": "Other revenue: broker materials report $17K against $1.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Revenue-line variance — NOI impact not estimated",
+            "raw": "concept other_revenue · impact basis revenue · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field other_revenue · broker $17,400 vs actual $1,254,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Other revenue — broker understates the actual by 98.6%"
+          },
+          {
+            "id": "fb_dept_expense",
+            "severity": "Critical",
+            "title": "F&B dept expense — broker overstates the actual by 41.5%",
+            "body": "F&B dept expense: broker materials report $3.6M against $2.5M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept fb_dept_expense · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field fb_dept_expense · broker $3,594,100 vs actual $2,540,000",
+            "status": "Open",
+            "note": null,
+            "headline": "F&B dept expense — broker overstates the actual by 41.5%"
+          },
+          {
+            "id": "noi",
+            "severity": "Critical",
+            "title": "NOI — broker overstates the actual by 43.0%",
+            "body": "NOI: broker materials report $3.4M against $2.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual",
+            "raw": "concept noi · impact basis noi · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field noi · broker $3,355,801 vs actual $2,346,714 · p.12",
+            "status": "Open",
+            "note": null,
+            "headline": "NOI — broker overstates the actual by 43.0%"
+          },
+          {
+            "id": "departmental_expenses",
+            "severity": "Critical",
+            "title": "Departmental expenses — broker overstates the actual by 15.5%",
+            "body": "Departmental expenses: broker materials report $6.1M against $5.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept departmental_expenses · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field departmental_expenses · broker $6,121,500 vs actual $5,300,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Departmental expenses — broker overstates the actual by 15.5%"
+          },
+          {
+            "id": "rooms_dept_expense",
+            "severity": "Critical",
+            "title": "Rooms dept expense — broker understates the actual by 8.1%",
+            "body": "Rooms dept expense: broker materials report $2.5M against $2.8M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept rooms_dept_expense · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field rooms_dept_expense · broker $2,536,440 vs actual $2,760,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Rooms dept expense — broker understates the actual by 8.1%"
+          }
+        ],
+        "open_critical": 6,
+        "summary": "6 critical diligence items remain open"
+      }
+    },
+    {
+      "name": "percent_format_gop_margin",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "GOP margin",
+          "broker_overstates": true,
+          "variance_abs": 0.03999999999999998,
+          "variance_pct": 0.1052631578947368,
+          "format": "percent",
+          "noi_impact_usd": 0,
+          "explanation": "GOP margin: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "gop_margin",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": "derived: GOP ÷ total revenue",
+          "raw_fields": [
+            {
+              "field": "broker_proforma.gop_margin_pct",
+              "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+              "severity": "Warn",
+              "broker": 0.42,
+              "actual": 0.38,
+              "delta": 0.04,
+              "delta_pct": 0.10526315789473684,
+              "source_page": 6,
+              "source_doc_type": null,
+              "source_document": null,
+              "unit_note": "percent read as a fraction",
+              "excluded_reason": null,
+              "basis_mismatch": false
+            }
+          ],
+          "metric": "gop_margin",
+          "severity": "WARN",
+          "broker_value": 0.42,
+          "t12_value": 0.38
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "gop_margin",
+            "severity": "Minor",
+            "title": "GOP margin — broker overstates the actual by 10.5 pts",
+            "body": "GOP margin: broker materials report 42.0% against 38.0% (derived: GOP ÷ total revenue) in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept gop_margin · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx · derived: GOP ÷ total revenue\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.gop_margin_pct · broker 42.0% vs actual 38.0% · p.6 · percent read as a fraction",
+            "status": "Open",
+            "note": null,
+            "headline": "GOP margin — broker overstates the actual by 10.5 pts"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "basis_mismatch_occupancy_no_severity",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Occupancy",
+          "broker_overstates": true,
+          "variance_abs": 82.284,
+          "variance_pct": 114.92178770949722,
+          "format": "percent",
+          "noi_impact_usd": 0,
+          "explanation": "Occupancy: the broker figure (8300.0%) and the actual (71.6%) are not on the same basis — needs review.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "occupancy",
+          "impact_basis": "revenue",
+          "basis_mismatch": true,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [
+            {
+              "field": "ttm_summary_per_om.occupancy_pct",
+              "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+              "severity": "Info",
+              "broker": 83,
+              "actual": 0.716,
+              "delta": 82.284,
+              "delta_pct": 114.93,
+              "source_page": null,
+              "source_doc_type": "OM",
+              "source_document": "Anglers OM.pdf",
+              "unit_note": null,
+              "excluded_reason": null,
+              "basis_mismatch": true
+            },
+            {
+              "field": "str_trend.occupancy",
+              "rule_id": null,
+              "severity": "Info",
+              "broker": 0.69,
+              "actual": null,
+              "delta": null,
+              "delta_pct": null,
+              "source_page": 2,
+              "source_doc_type": "STR",
+              "source_document": "STR Trend Mar-25.xlsx",
+              "unit_note": null,
+              "excluded_reason": "an STR comp-set figure, not a broker claim",
+              "basis_mismatch": false
+            }
+          ],
+          "metric": "occupancy",
+          "severity": "INFO",
+          "broker_value": 83,
+          "t12_value": 0.716
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "occupancy",
+            "severity": "Minor",
+            "title": "Occupancy — basis mismatch, needs review",
+            "body": "Occupancy: the broker figure (8300.0%) and the actual (71.6%) are not on the same basis — needs review.",
+            "impact": "Basis mismatch — the broker and actual figures are not on the same basis; no variance severity assigned",
+            "raw": "concept occupancy · impact basis revenue · 1 raw field consolidated · 1 excluded\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field ttm_summary_per_om.occupancy_pct · broker 8300.0% vs actual 71.6% · source OM Anglers OM.pdf · basis mismatch\nexcluded · field str_trend.occupancy · value 69.0% · source STR STR Trend Mar-25.xlsx · an STR comp-set figure, not a broker claim",
+            "status": "Open",
+            "note": null,
+            "headline": "Occupancy — basis mismatch, needs review"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "vs_market_adr_growth",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_CBRE_ADR_GROWTH",
+          "field_label": "Broker ADR growth vs market",
+          "broker_overstates": true,
+          "variance_abs": 0.03,
+          "variance_pct": 1,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "broker_adr_growth_vs_market",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": null,
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "broker_adr_growth_vs_market",
+          "severity": "WARN",
+          "broker_value": 0.06,
+          "t12_value": 0.03
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "broker_adr_growth_vs_market",
+            "severity": "Minor",
+            "title": "Broker ADR growth vs market — broker projects 100.0% above the market forecast",
+            "body": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%",
+            "impact": "Market-forecast variance — NOI impact not estimated",
+            "raw": "concept broker_adr_growth_vs_market · impact basis other · 1 raw field consolidated\nrule BROKER_VS_CBRE_ADR_GROWTH · field broker_adr_growth_vs_market · broker $0 vs actual $0",
+            "status": "Open",
+            "note": null,
+            "headline": "Broker ADR growth vs market — broker projects 100.0% above the market forecast"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "noi_impact_usd_resolved_with_note",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "NOI",
+          "broker_overstates": true,
+          "variance_abs": 1019000,
+          "variance_pct": 0.2437215977038986,
+          "format": "currency",
+          "noi_impact_usd": 1019000,
+          "explanation": "NOI: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [
+            {
+              "document_id": "deal-1",
+              "page": 3,
+              "field": "noi"
+            }
+          ],
+          "concept": "noi",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "T-12 P&L Jan–Dec 2025.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "noi",
+          "severity": "CRITICAL",
+          "broker_value": 5200000,
+          "t12_value": 4181000
+        }
+      ],
+      "status": {
+        "noi": {
+          "status": "Resolved",
+          "note": "Tied to the T-12"
+        }
+      },
+      "expected": {
+        "rows": [
+          {
+            "id": "noi",
+            "severity": "Critical",
+            "title": "NOI — broker overstates the actual by 24.4%",
+            "body": "NOI: broker materials report $5.2M against $4.2M in T-12 P&L Jan–Dec 2025.xlsx.",
+            "impact": "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual",
+            "raw": "concept noi · impact basis noi · 1 raw field consolidated\nactual from T-12 P&L Jan–Dec 2025.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field noi · broker $5,200,000 vs actual $4,181,000 · p.3",
+            "status": "Resolved",
+            "note": "Tied to the T-12",
+            "headline": "NOI — broker overstates the actual by 24.4% — resolved"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "eight_flags_ties_and_missing_variance_abs_sliced_to_six",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Insurance",
+          "broker_overstates": true,
+          "variance_abs": 100000,
+          "variance_pct": 0.25,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Insurance: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "insurance",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "insurance",
+          "severity": "INFO",
+          "broker_value": 500000,
+          "t12_value": 400000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Rooms revenue",
+          "broker_overstates": true,
+          "variance_abs": 650000,
+          "variance_pct": 0.052845528455284556,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Rooms revenue: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "rooms_revenue",
+          "impact_basis": "revenue",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "rooms_revenue",
+          "severity": "WARN",
+          "broker_value": 12950000,
+          "t12_value": 12300000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Management fee",
+          "broker_overstates": false,
+          "variance_abs": -650000,
+          "variance_pct": -0.41935483870967744,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Management fee: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "mgmt_fee",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "mgmt_fee",
+          "severity": "WARN",
+          "broker_value": 900000,
+          "t12_value": 1550000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Utilities",
+          "broker_overstates": true,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Utilities: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "utilities",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "utilities",
+          "severity": "WARN",
+          "broker_value": 9000000,
+          "t12_value": 700000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "FF&E reserve",
+          "broker_overstates": false,
+          "variance_abs": -150000,
+          "variance_pct": -0.3333333333333333,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "FF&E reserve: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "ffe_reserve",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "ffe_reserve",
+          "severity": "CRITICAL",
+          "broker_value": 300000,
+          "t12_value": 450000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Other expense",
+          "broker_overstates": true,
+          "variance_abs": 650000,
+          "variance_pct": 0.65,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Other expense: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "other_expense",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "other_expense",
+          "severity": "WARN",
+          "broker_value": 1650000,
+          "t12_value": 1000000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "GOP",
+          "broker_overstates": true,
+          "variance_abs": 150000,
+          "variance_pct": 0.02564102564102564,
+          "format": "currency",
+          "noi_impact_usd": 150000,
+          "explanation": "GOP: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "gop",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "gop",
+          "severity": "CRITICAL",
+          "broker_value": 6000000,
+          "t12_value": 5850000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Parking revenue",
+          "broker_overstates": true,
+          "variance_abs": 100000,
+          "variance_pct": 0.7142857142857143,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Parking revenue: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "parking_revenue",
+          "impact_basis": "revenue",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "parking_revenue",
+          "severity": "INFO",
+          "broker_value": 240000,
+          "t12_value": 140000
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "ffe_reserve",
+            "severity": "Critical",
+            "title": "FF&E reserve — broker understates the actual by 33.3%",
+            "body": "FF&E reserve: broker materials report $300K against $450K in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept ffe_reserve · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field ffe_reserve · broker $300,000 vs actual $450,000",
+            "status": "Open",
+            "note": null,
+            "headline": "FF&E reserve — broker understates the actual by 33.3%"
+          },
+          {
+            "id": "gop",
+            "severity": "Critical",
+            "title": "GOP — broker overstates the actual by 2.6%",
+            "body": "GOP: broker materials report $6.0M against $5.8M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Estimated NOI impact $150K · broker figure taken at face vs. the actual",
+            "raw": "concept gop · impact basis noi · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field gop · broker $6,000,000 vs actual $5,850,000",
+            "status": "Open",
+            "note": null,
+            "headline": "GOP — broker overstates the actual by 2.6%"
+          },
+          {
+            "id": "rooms_revenue",
+            "severity": "Minor",
+            "title": "Rooms revenue — broker overstates the actual by 5.3%",
+            "body": "Rooms revenue: broker materials report $12.9M against $12.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Revenue-line variance — NOI impact not estimated",
+            "raw": "concept rooms_revenue · impact basis revenue · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field rooms_revenue · broker $12,950,000 vs actual $12,300,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Rooms revenue — broker overstates the actual by 5.3%"
+          },
+          {
+            "id": "mgmt_fee",
+            "severity": "Minor",
+            "title": "Management fee — broker understates the actual by 41.9%",
+            "body": "Management fee: broker materials report $900K against $1.6M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept mgmt_fee · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field mgmt_fee · broker $900,000 vs actual $1,550,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Management fee — broker understates the actual by 41.9%"
+          },
+          {
+            "id": "other_expense",
+            "severity": "Minor",
+            "title": "Other expense — broker overstates the actual by 65.0%",
+            "body": "Other expense: broker materials report $1.6M against $1.0M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept other_expense · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field other_expense · broker $1,650,000 vs actual $1,000,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Other expense — broker overstates the actual by 65.0%"
+          },
+          {
+            "id": "utilities",
+            "severity": "Minor",
+            "title": "Utilities — broker overstates the actual",
+            "body": "Utilities: broker materials report $9.0M against $700K in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept utilities · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field utilities · broker $9,000,000 vs actual $700,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Utilities — broker overstates the actual"
+          }
+        ],
+        "open_critical": 2,
+        "summary": "2 critical diligence items remain open"
+      }
+    },
+    {
+      "name": "two_flags_resolved_and_accepted",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Total revenue",
+          "broker_overstates": true,
+          "variance_abs": 2111400,
+          "variance_pct": 0.153,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Total revenue: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "total_revenue",
+          "impact_basis": "revenue",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [
+            {
+              "field": "broker_proforma.total_revenue_usd",
+              "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+              "severity": "Critical",
+              "broker": 15911400,
+              "actual": 13800000,
+              "delta": 2111400,
+              "delta_pct": 0.153,
+              "source_page": 4,
+              "source_doc_type": "OM",
+              "source_document": "Anglers OM.pdf",
+              "unit_note": null,
+              "excluded_reason": null,
+              "basis_mismatch": false
+            },
+            {
+              "field": "ttm_summary_per_om.total_revenue",
+              "rule_id": null,
+              "severity": "Info",
+              "broker": 13512000,
+              "actual": null,
+              "delta": null,
+              "delta_pct": null,
+              "source_page": 9,
+              "source_doc_type": "OM",
+              "source_document": "Anglers OM.pdf",
+              "unit_note": null,
+              "excluded_reason": "the OM's own trailing history, not a broker projection",
+              "basis_mismatch": false
+            }
+          ],
+          "metric": "total_revenue",
+          "severity": "CRITICAL",
+          "broker_value": 15911400,
+          "t12_value": 13800000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "NOI",
+          "broker_overstates": true,
+          "variance_abs": 1009086.8700000001,
+          "variance_pct": 0.4299999122602974,
+          "format": "currency",
+          "noi_impact_usd": 1009086.8700000001,
+          "explanation": "NOI: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [
+            {
+              "document_id": "b67bfdee",
+              "page": 12,
+              "field": "noi"
+            }
+          ],
+          "concept": "noi",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "noi",
+          "severity": "CRITICAL",
+          "broker_value": 3355801,
+          "t12_value": 2346714.13
+        }
+      ],
+      "status": {
+        "total_revenue": {
+          "status": "Accepted"
+        },
+        "noi": {
+          "status": "Resolved"
+        }
+      },
+      "expected": {
+        "rows": [
+          {
+            "id": "total_revenue",
+            "severity": "Critical",
+            "title": "Total revenue — broker overstates the actual by 15.3%",
+            "body": "Total revenue: broker materials report $15.9M against $13.8M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Revenue-line variance — NOI impact not estimated",
+            "raw": "concept total_revenue · impact basis revenue · 1 raw field consolidated · 1 excluded\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.total_revenue_usd · broker $15,911,400 vs actual $13,800,000 · p.4 · source OM Anglers OM.pdf\nexcluded · field ttm_summary_per_om.total_revenue · value $13,512,000 · source OM Anglers OM.pdf · the OM's own trailing history, not a broker projection",
+            "status": "Accepted",
+            "note": null,
+            "headline": "Total revenue — broker overstates the actual by 15.3% — variance accepted"
+          },
+          {
+            "id": "noi",
+            "severity": "Critical",
+            "title": "NOI — broker overstates the actual by 43.0%",
+            "body": "NOI: broker materials report $3.4M against $2.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual",
+            "raw": "concept noi · impact basis noi · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field noi · broker $3,355,801 vs actual $2,346,714 · p.12",
+            "status": "Resolved",
+            "note": null,
+            "headline": "NOI — broker overstates the actual by 43.0% — resolved"
+          }
+        ],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    },
+    {
+      "name": "mixed_statuses_singular_count",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "NOI",
+          "broker_overstates": true,
+          "variance_abs": 1009086.8700000001,
+          "variance_pct": 0.4299999122602974,
+          "format": "currency",
+          "noi_impact_usd": 1009086.8700000001,
+          "explanation": "NOI: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [
+            {
+              "document_id": "b67bfdee",
+              "page": 12,
+              "field": "noi"
+            }
+          ],
+          "concept": "noi",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "noi",
+          "severity": "CRITICAL",
+          "broker_value": 3355801,
+          "t12_value": 2346714.13
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "Rooms dept expense",
+          "broker_overstates": false,
+          "variance_abs": -223560,
+          "variance_pct": -0.081,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "Rooms dept expense: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "rooms_dept_expense",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "rooms_dept_expense",
+          "severity": "CRITICAL",
+          "broker_value": 2536440,
+          "t12_value": 2760000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "GOP margin",
+          "broker_overstates": true,
+          "variance_abs": 0.03999999999999998,
+          "variance_pct": 0.1052631578947368,
+          "format": "percent",
+          "noi_impact_usd": 0,
+          "explanation": "GOP margin: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "gop_margin",
+          "impact_basis": "other",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": "derived: GOP ÷ total revenue",
+          "raw_fields": [
+            {
+              "field": "broker_proforma.gop_margin_pct",
+              "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+              "severity": "Warn",
+              "broker": 0.42,
+              "actual": 0.38,
+              "delta": 0.04,
+              "delta_pct": 0.10526315789473684,
+              "source_page": 6,
+              "source_doc_type": null,
+              "source_document": null,
+              "unit_note": "percent read as a fraction",
+              "excluded_reason": null,
+              "basis_mismatch": false
+            }
+          ],
+          "metric": "gop_margin",
+          "severity": "WARN",
+          "broker_value": 0.42,
+          "t12_value": 0.38
+        }
+      ],
+      "status": {
+        "noi": {
+          "status": "Accepted"
+        },
+        "gop_margin": {
+          "status": "Resolved"
+        }
+      },
+      "expected": {
+        "rows": [
+          {
+            "id": "noi",
+            "severity": "Critical",
+            "title": "NOI — broker overstates the actual by 43.0%",
+            "body": "NOI: broker materials report $3.4M against $2.3M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual",
+            "raw": "concept noi · impact basis noi · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field noi · broker $3,355,801 vs actual $2,346,714 · p.12",
+            "status": "Accepted",
+            "note": null,
+            "headline": "NOI — broker overstates the actual by 43.0% — variance accepted"
+          },
+          {
+            "id": "rooms_dept_expense",
+            "severity": "Critical",
+            "title": "Rooms dept expense — broker understates the actual by 8.1%",
+            "body": "Rooms dept expense: broker materials report $2.5M against $2.8M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept rooms_dept_expense · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field rooms_dept_expense · broker $2,536,440 vs actual $2,760,000",
+            "status": "Open",
+            "note": null,
+            "headline": "Rooms dept expense — broker understates the actual by 8.1%"
+          },
+          {
+            "id": "gop_margin",
+            "severity": "Minor",
+            "title": "GOP margin — broker overstates the actual by 10.5 pts",
+            "body": "GOP margin: broker materials report 42.0% against 38.0% (derived: GOP ÷ total revenue) in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept gop_margin · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx · derived: GOP ÷ total revenue\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.gop_margin_pct · broker 42.0% vs actual 38.0% · p.6 · percent read as a fraction",
+            "status": "Resolved",
+            "note": null,
+            "headline": "GOP margin — broker overstates the actual by 10.5 pts — resolved"
+          }
+        ],
+        "open_critical": 1,
+        "summary": "1 critical diligence item remain open"
+      }
+    },
+    {
+      "name": "no_flags",
+      "flags": [],
+      "status": {},
+      "expected": {
+        "rows": [],
+        "open_critical": 0,
+        "summary": "All critical diligence items resolved"
+      }
+    }
+  ],
+  "mapped": [
+    {
+      "name": "noi_bare_row_derives_label_basis_impact_and_explanation",
+      "input": {
+        "field": "noi",
+        "rule_id": "USALI-NOI-01",
+        "severity": "critical",
+        "actual": 4181000,
+        "broker": 5200000,
+        "delta": 1019000,
+        "delta_pct": -0.196,
+        "source_page": 3,
+        "note": null
+      },
+      "index": 0,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "USALI-NOI-01-0",
+        "rule_id": "USALI-NOI-01",
+        "severity": "CRITICAL",
+        "metric": "noi",
+        "field_label": "NOI",
+        "broker_value": 5200000,
+        "t12_value": 4181000,
+        "variance_abs": 1019000,
+        "variance_pct": -0.196,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 1019000,
+        "explanation": "Broker pro forma 5200000 vs the actual 4181000 on NOI. Delta 1,019,000.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 3,
+            "field": "noi"
+          }
+        ],
+        "concept": "noi",
+        "impact_basis": "noi",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "occupancy_pct_path_is_percent_format",
+      "input": {
+        "field": "ttm_summary_per_om.occupancy_pct",
+        "rule_id": null,
+        "severity": "Warn",
+        "actual": 0.716,
+        "broker": 0.754,
+        "delta": 0.038,
+        "delta_pct": 0.0531,
+        "source_page": null,
+        "note": null,
+        "actual_source": "STR Trend Mar-25.xlsx"
+      },
+      "index": 1,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "flag-1",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "WARN",
+        "metric": "ttm_summary_per_om.occupancy_pct",
+        "field_label": "Occupancy",
+        "broker_value": 0.754,
+        "t12_value": 0.716,
+        "variance_abs": 0.038,
+        "variance_pct": 0.0531,
+        "format": "percent",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma 0.754 vs the actual (STR Trend Mar-25.xlsx) 0.716 on Occupancy. Delta 0.038.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [],
+        "concept": "occupancy",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": "STR Trend Mar-25.xlsx",
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "gop_margin_is_currency_format_on_the_web_too",
+      "input": {
+        "field": "gop_margin",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Warn",
+        "actual": 0.38,
+        "broker": 0.42,
+        "delta": 0.04,
+        "delta_pct": 0.10526315789473684,
+        "source_page": 6,
+        "note": "GOP margin: broker 42.0% vs actual 38.0%.",
+        "concept": "gop_margin",
+        "concept_label": "GOP margin",
+        "impact_basis": "other"
+      },
+      "index": 2,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-2",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "WARN",
+        "metric": "gop_margin",
+        "field_label": "GOP margin",
+        "broker_value": 0.42,
+        "t12_value": 0.38,
+        "variance_abs": 0.04,
+        "variance_pct": 0.10526315789473684,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "GOP margin: broker 42.0% vs actual 38.0%.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 6,
+            "field": "gop_margin"
+          }
+        ],
+        "concept": "gop_margin",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "consolidated_rooms_revenue_with_raw_rows_and_mismatch",
+      "input": {
+        "field": "rooms_revenue",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Critical",
+        "actual": 12300000,
+        "broker": 12950000,
+        "delta": 650000,
+        "delta_pct": 0.0528,
+        "source_page": 4,
+        "note": "Rooms revenue: broker proforma $12,950,000 vs T-12 actual $12,300,000 — broker overstates the T-12 by 5.3%.",
+        "concept": "rooms_revenue",
+        "concept_label": "Rooms revenue",
+        "impact_basis": "revenue",
+        "basis_mismatch": true,
+        "unit_note": "thousands read as dollars",
+        "source_doc_type": "OM",
+        "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+        "actual_basis": "derived: RevPAR × 132 keys × 366 days",
+        "raw_fields": [
+          {
+            "field": "broker_proforma.rooms_revenue_usd",
+            "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+            "severity": "Critical",
+            "broker": 12950000,
+            "actual": 12300000,
+            "delta": 650000,
+            "delta_pct": 0.0528,
+            "source_page": 4,
+            "source_doc_type": "OM",
+            "source_document": "Anglers OM.pdf"
+          },
+          {
+            "field": "broker.rooms_revenue",
+            "severity": "Warn",
+            "broker": 12900,
+            "unit_note": "thousands read as dollars",
+            "excluded_reason": "unit could not be established",
+            "basis_mismatch": true
+          }
+        ]
+      },
+      "index": 3,
+      "deal_id": "deal-2",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-3",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "CRITICAL",
+        "metric": "rooms_revenue",
+        "field_label": "Rooms revenue",
+        "broker_value": 12950000,
+        "t12_value": 12300000,
+        "variance_abs": 650000,
+        "variance_pct": 0.0528,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Rooms revenue: broker proforma $12,950,000 vs T-12 actual $12,300,000 — broker overstates the T-12 by 5.3%.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-2",
+            "page": 4,
+            "field": "rooms_revenue"
+          }
+        ],
+        "concept": "rooms_revenue",
+        "impact_basis": "revenue",
+        "basis_mismatch": true,
+        "unit_note": "thousands read as dollars",
+        "source_doc_type": "OM",
+        "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+        "actual_basis": "derived: RevPAR × 132 keys × 366 days",
+        "raw_fields": [
+          {
+            "field": "broker_proforma.rooms_revenue_usd",
+            "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+            "severity": "Critical",
+            "broker": 12950000,
+            "actual": 12300000,
+            "delta": 650000,
+            "delta_pct": 0.0528,
+            "source_page": 4,
+            "source_doc_type": "OM",
+            "source_document": "Anglers OM.pdf",
+            "unit_note": null,
+            "excluded_reason": null,
+            "basis_mismatch": false
+          },
+          {
+            "field": "broker.rooms_revenue",
+            "rule_id": null,
+            "severity": "Warn",
+            "broker": 12900,
+            "actual": null,
+            "delta": null,
+            "delta_pct": null,
+            "source_page": null,
+            "source_doc_type": null,
+            "source_document": null,
+            "unit_note": "thousands read as dollars",
+            "excluded_reason": "unit could not be established",
+            "basis_mismatch": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "vs_market_path_without_label_is_humanised_not_percent",
+      "input": {
+        "field": "broker_adr_growth_vs_market",
+        "rule_id": "BROKER_VS_CBRE_ADR_GROWTH",
+        "severity": "Warn",
+        "actual": 0.03,
+        "broker": 0.06,
+        "delta": 0.03,
+        "delta_pct": 1,
+        "source_page": null,
+        "note": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%"
+      },
+      "index": 4,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_CBRE_ADR_GROWTH-4",
+        "rule_id": "BROKER_VS_CBRE_ADR_GROWTH",
+        "severity": "WARN",
+        "metric": "broker_adr_growth_vs_market",
+        "field_label": "Broker Adr Growth Vs Market",
+        "broker_value": 0.06,
+        "t12_value": 0.03,
+        "variance_abs": 0.03,
+        "variance_pct": 1,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [],
+        "concept": "broker_adr_growth_vs_market",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "empty_row_omits_absent_numbers",
+      "input": {
+        "field": "occupancy",
+        "rule_id": null,
+        "severity": "info",
+        "actual": null,
+        "broker": null,
+        "delta": null,
+        "delta_pct": null,
+        "source_page": null,
+        "note": null
+      },
+      "index": 5,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "flag-5",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "INFO",
+        "metric": "occupancy",
+        "field_label": "Occupancy",
+        "format": "percent",
+        "broker_overstates": false,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma — vs the actual — on Occupancy. Delta —.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [],
+        "concept": "occupancy",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    }
+  ]
+}

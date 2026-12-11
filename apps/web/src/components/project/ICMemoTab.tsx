@@ -87,6 +87,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { History, RefreshCw, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { fmtCurrency, fmtPct, withArticle } from '@/lib/format';
+import { buildDiligenceRows, diligenceSummary, openCriticalCount, type DiligenceRow } from '@/lib/diligenceRows';
 import { stabilizedNoiAfterReserve, STABILIZED_NOI_LABEL } from '@/lib/engines/noi';
 import { EXIT_SCHEDULE_MISSING, EXIT_SCHEDULE_TITLE, headlineReturns } from '@/lib/engines/returns';
 import { ExitScheduleTable } from '@/components/project/ExitScheduleCard';
@@ -1234,109 +1235,17 @@ export default function ICMemoTab({ project }: { project: Project }) {
   };
 
   // ── diligence (one item per business concept, from the consolidated flags) ──
-  interface DilItem {
-    /** Concept key — the persisted `memo_diligence` key, stable across reloads. */
-    id: string;
-    severity: 'Critical' | 'Minor';
-    sevColor: string;
-    title: string;
-    body: string;
-    impact: string;
-    raw: string;
-  }
-  const dilItems: DilItem[] = useMemo(() => {
-    const flags = variance.flags ?? [];
-    const rank: Record<string, number> = { CRITICAL: 2, WARN: 1, INFO: 0 };
-    return [...flags]
-      .sort(
-        (a, b) =>
-          (rank[b.severity] ?? 0) - (rank[a.severity] ?? 0) ||
-          Math.abs(b.variance_abs ?? 0) - Math.abs(a.variance_abs ?? 0),
-      )
-      .slice(0, 6)
-      .map((f) => {
-        const critical = f.severity === 'CRITICAL';
-        const id = f.concept ?? f.metric;
-        const label = f.field_label || 'Broker vs actual';
-        const basis = f.impact_basis ?? 'other';
-        const isPercent = f.format === 'percent';
-        const isMarket = /_vs_market$/.test(id);
-        const fmtV = (v: number) => (isPercent ? fmtPct(v, 1) : fmtCurrency(v, { compact: true }));
-        const pctText =
-          f.variance_pct != null
-            ? isPercent
-              ? `${(Math.abs(f.variance_pct) * 100).toFixed(1)} pts`
-              : fmtPct(Math.abs(f.variance_pct), 1)
-            : null;
-
-        // FON-54a plausibility guard: the two figures are not on the same
-        // basis (a percent vs a fraction, a month vs a year) — say so, never
-        // dress it up as a variance with a severity.
-        const mismatch = f.basis_mismatch === true;
-
-        // FON-22 — the actual is named by its statement (the one the model
-        // uses), never an assumed "T-12"; a derived actual says how.
-        const actualIn = f.actual_source ?? 'the actuals statement';
-        const derivedNote = f.actual_basis ? ` (${f.actual_basis})` : '';
-
-        // Title: "{Concept} — broker overstates the actual by {pct}" (or understates).
-        const title = mismatch
-          ? `${label} — basis mismatch, needs review`
-          : isMarket
-            ? `${label} — broker projects ${pctText ? `${pctText} ` : ''}${f.broker_overstates ? 'above' : 'below'} the market forecast`
-            : `${label} — broker ${f.broker_overstates ? 'overstates' : 'understates'} the actual${pctText ? ` by ${pctText}` : ''}`;
-
-        // Body: business-readable, numbers from the flag itself.
-        const body =
-          mismatch || isMarket || f.broker_value == null || f.t12_value == null
-            ? f.explanation
-            : `${label}: broker materials report ${fmtV(f.broker_value)} against ${fmtV(f.t12_value)}${derivedNote} in ${actualIn}.`;
-
-        // Impact: a dollar figure ONLY for an NOI-basis flag.
-        const impact = mismatch
-          ? 'Basis mismatch — the broker and actual figures are not on the same basis; no variance severity assigned'
-          : basis === 'noi' && Math.abs(f.noi_impact_usd) > 0
-            ? `Estimated NOI impact ${fmtCurrency(Math.abs(f.noi_impact_usd), { compact: true })} · broker figure taken at face vs. the actual`
-            : basis === 'revenue'
-              ? 'Revenue-line variance — NOI impact not estimated'
-              : basis === 'expense'
-                ? 'Expense-line variance — NOI impact not estimated'
-                : isMarket
-                  ? 'Market-forecast variance — NOI impact not estimated'
-                  : 'NOI impact not estimated';
-
-        // Technical detail: the normalized concept, every raw path + rule id,
-        // its source document, any unit conversion, and the rows that were
-        // EXCLUDED from the comparison with the reason.
-        const fmtRaw = (v: number | null | undefined) =>
-          v == null ? '—' : isPercent ? fmtPct(v, 1) : `$${Math.round(v).toLocaleString()}`;
-        const allRows = f.raw_fields && f.raw_fields.length > 0
-          ? f.raw_fields
-          : [{ field: f.metric, rule_id: f.rule_id, severity: f.severity, broker: f.broker_value ?? null, actual: f.t12_value ?? null, source_page: f.source_documents[0]?.page ?? null }];
-        const admitted = allRows.filter((r) => !('excluded_reason' in r && r.excluded_reason));
-        const excluded = allRows.filter((r) => 'excluded_reason' in r && r.excluded_reason);
-        const src = (r: { source_doc_type?: string | null; source_document?: string | null }) =>
-          r.source_doc_type || r.source_document ? ` · source ${[r.source_doc_type, r.source_document].filter(Boolean).join(' ')}` : '';
-        const rawLines = admitted.map(
-          (r) =>
-            `rule ${r.rule_id ?? f.rule_id} · field ${r.field} · broker ${fmtRaw(r.broker)} vs actual ${fmtRaw(r.actual)}${r.source_page ? ` · p.${r.source_page}` : ''}${src(r)}${'unit_note' in r && r.unit_note ? ` · ${r.unit_note}` : ''}${'basis_mismatch' in r && r.basis_mismatch ? ' · basis mismatch' : ''}`,
-        );
-        const excludedLines = excluded.map(
-          (r) => `excluded · field ${r.field}${r.broker != null ? ` · value ${fmtRaw(r.broker)}` : ''}${src(r)} · ${r.excluded_reason}`,
-        );
-        const raw = [
-          `concept ${id} · impact basis ${basis} · ${admitted.length} raw field${admitted.length === 1 ? '' : 's'} consolidated${excluded.length ? ` · ${excluded.length} excluded` : ''}`,
-          ...(f.actual_source ? [`actual from ${f.actual_source}${f.actual_basis ? ` · ${f.actual_basis}` : ''}`] : []),
-          ...rawLines,
-          ...excludedLines,
-        ].join('\n');
-
-        return { id, severity: critical ? 'Critical' : 'Minor', sevColor: critical ? RED : AMBER, title, body, impact, raw };
-      });
-  }, [variance.flags]);
+  //    The rule set lives in lib/diligenceRows.ts (one implementation; the
+  //    memo PDF prints the same rows from its Python port, pinned by
+  //    __tests__/diligenceRowsParity.test.ts). The rows carry the analyst's
+  //    persisted status so the headline and the open-critical count read it.
+  const dilItems: DiligenceRow[] = useMemo(
+    () => buildDiligenceRows(variance.flags ?? [], dil),
+    [variance.flags, dil],
+  );
 
   const dilStatus = (id: string): DilState => dil[id] ?? { status: 'Open', details: false };
-  const openCritical = dilItems.filter((d) => d.severity === 'Critical' && dilStatus(d.id).status === 'Open').length;
+  const openCritical = openCriticalCount(dilItems);
   // Resolve / Accept / Reopen — persisted per concept so IC readiness (and the
   // Excel export) read the same status after a reload.
   const setDilStatus = (id: string, status: DilStatus) => {
@@ -1496,9 +1405,7 @@ export default function ICMemoTab({ project }: { project: Project }) {
     Expanded: 'Expanded — full detail + appendix',
   };
   const dilSummaryColor = openCritical ? RED : GREEN;
-  const dilSummary = openCritical
-    ? `${openCritical} critical diligence item${openCritical === 1 ? '' : 's'} remain open`
-    : 'All critical diligence items resolved';
+  const dilSummary = diligenceSummary(openCritical);
 
   // ═══════════════════════════ render ═════════════════════════════════════
   return (
@@ -1821,19 +1728,15 @@ export default function ICMemoTab({ project }: { project: Project }) {
               ) : (
                 dilItems.map((d) => {
                   const st = dilStatus(d.id);
-                  const open = st.status === 'Open';
-                  const title = open
-                    ? d.title
-                    : st.status === 'Accepted'
-                      ? `${d.title} — variance accepted`
-                      : `${d.title} — resolved`;
+                  const open = d.status === 'Open';
+                  const sevColor = d.severity === 'Critical' ? RED : AMBER;
                   return (
                     <div key={d.id} style={{ padding: '13px 16px', borderBottom: '1px solid #f7f6f3', display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-                      <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: d.sevColor, background: d.severity === 'Critical' ? 'oklch(97% 0.03 30)' : 'oklch(97% 0.03 75)', border: `1px solid ${d.severity === 'Critical' ? 'oklch(88% 0.06 30)' : 'oklch(90% 0.05 75)'}`, borderRadius: 4, padding: '3px 7px', whiteSpace: 'nowrap', marginTop: 1 }}>
+                      <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: sevColor, background: d.severity === 'Critical' ? 'oklch(97% 0.03 30)' : 'oklch(97% 0.03 75)', border: `1px solid ${d.severity === 'Critical' ? 'oklch(88% 0.06 30)' : 'oklch(90% 0.05 75)'}`, borderRadius: 4, padding: '3px 7px', whiteSpace: 'nowrap', marginTop: 1 }}>
                         {d.severity}
                       </span>
                       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: open ? palette.ink : palette.eyebrow }}>{title}</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: open ? palette.ink : palette.eyebrow }}>{d.headline}</span>
                         <span style={{ fontSize: 12.5, color: palette.textSecondary, lineHeight: 1.6 }}>{d.body}</span>
                         <span style={{ fontSize: 11.5, color: palette.eyebrow }}>{d.impact}</span>
                         {open ? (
