@@ -343,7 +343,7 @@ penetration index is held — no movement toward the stabilized target, whatever
 ADR is the T-12's at the year's market step. Whenever a closure, a displacement or the ramp moves
 Year 1, the model prices it once more with every lever off and the index held and quotes the cap on
 that; a deal with none reads its own Year 1, and a metric with no index today is left as it runs.
-The projection's own years are untouched. Beside it sits the **In-place cap (T-12)**: the basis
+The projection's own years are untouched. Beside it sits the **In-place Cap (T-12)**: the basis
 statement's own twelve-month NOI before the FF&E reserve ÷ purchase price — the in-place yield
 buyers and lenders anchor on. It is derived from nothing: a statement that states no such line, or
 covers less than twelve months, or a deal with no purchase price, prints "—". The basis is stated
