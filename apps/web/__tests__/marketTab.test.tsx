@@ -116,6 +116,9 @@ vi.mock('@/lib/api', async () => {
         data: vi.fn(async () => MARKET),
         overview: vi.fn(async () => null),
         transactionComps: vi.fn(async () => COMPS),
+        // QA round 6 — Index Analysis mounts inside this tab; its methodology read
+        // answers "nothing" (the span under test comes from the engine calendar).
+        indexMethodology: vi.fn(async () => null),
       },
       deals: {
         ...actual.api.deals,
@@ -177,7 +180,14 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
 
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
+// QA round 6 — the Index Analysis series span reads the historical baseline
+// too (document years, used only without a close date). Settled and empty here.
+vi.mock('@/lib/hooks/useHistoricalBaseline', () => ({
+  useHistoricalBaseline: () => ({ baseline: null, loading: false }),
+}));
+
 import MarketTab from '@/components/project/MarketTab';
+import { calDealYears } from './fixtures/dealYears';
 import { api } from '@/lib/api';
 import { resetRouter } from './helpers/mockRouter';
 
@@ -620,5 +630,62 @@ describe('MarketTab — a "median" of one observation is not a median (FON-60 §
     expect(
       screen.getByText('Range $265,000 – $410,000 · 2 observations'),
     ).toBeInTheDocument();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// QA round 6 (Sam, 2026-12-11) — "Full 2019–2033 series in Index Analysis →"
+// (Index Summary) and "Subject vs. competitive set · 2019–2033" (the sub-tab
+// caption) were hard-coded while the Index Analysis subtitle computed its span
+// from the column calendar ("2019–2030" on the live deal). All three now read
+// `indexSeriesSpan` over `indexSeriesInputs` — the same inputs — and omit the
+// span while those inputs are not loaded.
+// ─────────────────────────────────────────────────────────────────────────
+describe('MarketTab — the index series span is computed, never hard-coded (QA round 6)', () => {
+  /** The live deal's shape: a 2025 close, a six-year hold → 2019–2024 historical + 2025–2030 forecast. */
+  const KIMPTON_YEARS = [2025, 2026, 2027, 2028, 2029, 2030];
+  const kimptonOutputs = () => ({
+    deal_id: 'deal-uuid-1',
+    engines: {
+      revenue: {
+        outputs: {
+          years: KIMPTON_YEARS.map((_, i) => ({ year: i + 1, occupancy: 0.72, adr: 280 * 1.03 ** i, revpar: 0.72 * 280 * 1.03 ** i })),
+          projection_deal_years: calDealYears(KIMPTON_YEARS),
+        },
+      },
+    },
+  });
+  const mount = () => render(<MarketTab projectId="deal-uuid-1" />);
+
+  it('the Index Summary link prints the computed span ("2019–2030"), never the literal 2033', async () => {
+    mockOutputs = kimptonOutputs();
+    const { container } = mount();
+    expect(await screen.findByText('Full 2019–2030 series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2033');
+    expect(container.textContent).not.toContain('2019–2033');
+  });
+
+  it('the Index Analysis sub-tab caption and the Index Analysis subtitle print the same span', async () => {
+    mockOutputs = kimptonOutputs();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    const { container } = mount();
+    expect(await screen.findByText('Subject vs. competitive set · 2019–2030')).toBeInTheDocument();
+    // The subtitle inside Index Analysis derives its span from the same inputs.
+    expect(await screen.findByText('Historical and forecast index series, 2019–2030')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2033');
+  });
+
+  it('while the engine outputs are not loaded the sentences omit the span — no placeholder, no guessed years', async () => {
+    mockOutputs = null; // no run on this deal yet
+    const { container } = mount();
+    expect(await screen.findByText('Full series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2019');
+    expect(container.textContent).not.toContain('2033');
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Index Analysis' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument();
+    expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
   });
 });

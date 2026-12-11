@@ -28,7 +28,7 @@
 import type { EngineOutputsResponse, HistoricalBaselineResponse, IndexCompSetYear, IndexFigure } from '@/lib/api';
 import { getEngineField } from '@/lib/hooks/useEngineOutputs';
 import { toIndexPoints } from '@/lib/indexTarget';
-import type { DealYearSpan } from '@/lib/dealYears';
+import { asDealYears, type DealYearSpan } from '@/lib/dealYears';
 
 // ─────────────────────────── market-data envelope (worker) ───────────────────────────
 // Mirrors apps/worker/app/api/documents.py MarketDataResponse.
@@ -275,6 +275,43 @@ export function seriesSpanLabel(columns: readonly IaColumn[]): string {
   const endText = end != null ? String(end) : last.label;
   if (columns.length === 1) return startText;
   return `${startText}–${endText}`;
+}
+
+/**
+ * QA round 6 (Sam, 2026-12-11) — the Market tab's Index Summary link read "Full
+ * 2019–2033 series in Index Analysis →" and its sub-tab caption "Subject vs.
+ * competitive set · 2019–2033", both hard-coded, while the Index Analysis
+ * subtitle computed its span from the column calendar ("2019–2030" on the
+ * live deal). ONE builder for the inputs `deriveIndexColumns` reads — the
+ * revenue engine's deal years and horizon, the subject's document years, the
+ * STR TTM anchor and its period end — so every surface that prints the span
+ * derives it from the same facts. Nothing here guesses a year: no run and no
+ * documents → no columns → no span.
+ */
+export function indexSeriesInputs(
+  outputs: EngineOutputsResponse | null | undefined,
+  baseline: HistoricalBaselineResponse | null | undefined,
+  str: StrTrendAPI | null | undefined,
+): DeriveColumnsInput {
+  const revYears = getEngineField<RevenueYear[]>(outputs ?? null, 'revenue', 'years') ?? [];
+  return {
+    dealYears: asDealYears(getEngineField<unknown>(outputs ?? null, 'revenue', 'projection_deal_years')),
+    forecastCount: revYears.length,
+    documentYears: subjectDocumentYears(baseline ?? null, str),
+    hasStrTtm: !!str,
+    strTtmPeriodEnd: strTtmPeriodEnd(str),
+  };
+}
+
+/**
+ * The year span of the index series ("2019–2030") from the same inputs the
+ * Index Analysis columns are derived from — `seriesSpanLabel` over
+ * `deriveIndexColumns(inputs)`. Null when there are no columns to span, so a
+ * caller omits the span from its sentence rather than printing a placeholder.
+ */
+export function indexSeriesSpan(inputs: DeriveColumnsInput): string | null {
+  const span = seriesSpanLabel(deriveIndexColumns(inputs).columns);
+  return span === '' ? null : span;
 }
 
 /** "TTM May 2025" — the header of the dedicated STR TTM column, from the

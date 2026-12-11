@@ -22,6 +22,8 @@ import {
   daysForTtmWindow,
   deriveIndexColumns,
   emptySeries,
+  indexSeriesInputs,
+  indexSeriesSpan,
   MARKET_FORECAST_NONE_REASON,
   MARKET_FORECAST_UNPLACED_REASON,
   targetForColumn,
@@ -730,5 +732,48 @@ describe('seriesSpanLabel — the subtitle year span', () => {
   it('one column, or none, prints that column alone / nothing', () => {
     expect(seriesSpanLabel([hist(2019)])).toBe('2019');
     expect(seriesSpanLabel([])).toBe('');
+  });
+});
+
+// QA round 6 (Sam, 2026-12-11) — the Market tab's Index Summary link and sub-tab
+// caption said "2019–2033" (hard-coded) while the Index Analysis subtitle said
+// "2019–2030" (computed). One builder for the column inputs, one span over it.
+describe('indexSeriesInputs / indexSeriesSpan — one span for every surface (QA round 6)', () => {
+  const run = (years: number[]) => ({
+    deal_id: 'd',
+    engines: {
+      revenue: {
+        outputs: {
+          years: years.map((_, i) => ({ year: i + 1, occupancy: 0.7, adr: 250 })),
+          projection_deal_years: calDealYears(years),
+        },
+      },
+    },
+  }) as unknown as EngineOutputsResponse;
+
+  it('the live shape (2025 close, six-year hold) spans 2019–2030, and equals the subtitle\u2019s own derivation', () => {
+    const inputs = indexSeriesInputs(run([2025, 2026, 2027, 2028, 2029, 2030]), null, null);
+    expect(inputs.forecastCount).toBe(6);
+    expect(inputs.dealYears?.map((d) => d.label)[0]).toBe('Jan–Dec 2025');
+    expect(indexSeriesSpan(inputs)).toBe('2019–2030');
+    expect(indexSeriesSpan(inputs)).toBe(seriesSpanLabel(deriveIndexColumns(inputs).columns));
+    expect(indexSeriesSpan(inputs)).not.toContain('2033');
+  });
+
+  it('the STR TTM period end and the subject document years ride in the same inputs', () => {
+    const str: StrTrendAPI = { ttm_period_end: '2025-05-31', subject_annual: [{ calendar_year: 2022 } as never, { calendar_year: 2023 } as never] };
+    const baseline = { years: [{ fiscal_year: 2021 }] } as unknown as HistoricalBaselineResponse;
+    const inputs = indexSeriesInputs(null, baseline, str);
+    expect(inputs.hasStrTtm).toBe(true);
+    expect(inputs.strTtmPeriodEnd).toBe('2025-05-31');
+    expect(inputs.documentYears).toEqual([2021, 2022, 2023]);
+    // No run: the document years alone are the columns — 2021–2023, nothing guessed.
+    expect(indexSeriesSpan(inputs)).toBe('2021–2023');
+  });
+
+  it('nothing loaded → no columns → null, so the caller omits the span rather than printing a placeholder', () => {
+    const inputs = indexSeriesInputs(null, null, null);
+    expect(inputs).toEqual({ dealYears: [], forecastCount: 0, documentYears: [], hasStrTtm: false, strTtmPeriodEnd: null });
+    expect(indexSeriesSpan(inputs)).toBeNull();
   });
 });

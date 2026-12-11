@@ -70,13 +70,12 @@ import {
   fmtPct,
   growth,
   indexPoints,
+  indexSeriesInputs,
+  indexSeriesSpan,
   NO_CLOSE_DATE_NOTE,
   occFraction,
   posOrNull,
-  seriesSpanLabel,
   strPeriodLabel,
-  strTtmPeriodEnd,
-  subjectDocumentYears,
   ttmAnchorIndex,
   type CellSource,
   type ForecastBoundary,
@@ -573,20 +572,17 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const dealYears = asDealYears(getEngineField<unknown>(outputs, 'revenue', 'projection_deal_years'));
 
   // FON-94 — the columns come from the engine's calendar, never a constant.
-  const cols = useMemo(
-    () =>
-      deriveIndexColumns({
-        dealYears,
-        forecastCount: revYears.length,
-        documentYears: subjectDocumentYears(historicalBaseline, str),
-        hasStrTtm: !!str,
-        // Sam QA (2026-11-23) — the STR TTM window gets its own "TTM May
-        // 2025" column when it ends outside the last historical year.
-        strTtmPeriodEnd: strTtmPeriodEnd(str),
-      }),
+  // QA round 6 — built by `indexSeriesInputs`, the ONE builder the Market tab's
+  // Index Summary link and sub-tab caption also read, so the span they print is
+  // the span the subtitle below prints. (Sam QA 2026-11-23: the STR TTM window
+  // gets its own "TTM May 2025" column when it ends outside the last historical
+  // year — `strTtmPeriodEnd` rides in the same inputs.)
+  const seriesInputs = useMemo(
+    () => indexSeriesInputs(outputs, historicalBaseline, str),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dealYears.map((d) => d.label).join(','), revYears.length, historicalBaseline, str],
   );
+  const cols = useMemo(() => deriveIndexColumns(seriesInputs), [seriesInputs]);
 
   const subject = useMemo(
     () => buildSubjectSeries(cols, outputs, historicalBaseline, str),
@@ -851,8 +847,9 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   }
 
   // QA round 5 — the span's years from the column metadata ("2019–2030"), never
-  // the two header labels joined ("2019–Oct 2029–Sep 2030").
-  const seriesSpan = seriesSpanLabel(cols.columns);
+  // the two header labels joined ("2019–Oct 2029–Sep 2030"). QA round 6 — the
+  // same call the Market tab makes (`indexSeriesSpan`), on the same inputs.
+  const seriesSpan = indexSeriesSpan(seriesInputs);
   const marketTitle = market.segment
     ? `Market — ${market.segment.replace(/_/g, ' ')} segment`
     : 'Market';
@@ -905,7 +902,7 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
         <div>
           <h3 className="text-[14px] font-semibold text-ink-900">Subject vs Competitive Set vs Market Index</h3>
           <p className="text-[11.5px] text-ink-500 mt-0.5">
-            Historical and forecast index series, {seriesSpan}
+            {seriesSpan ? `Historical and forecast index series, ${seriesSpan}` : 'Historical and forecast index series'}
           </p>
         </div>
         <Badge tone="blue" uppercase>

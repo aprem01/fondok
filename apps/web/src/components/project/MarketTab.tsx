@@ -37,6 +37,7 @@ import {
 } from '@/lib/api';
 import { useDeal } from '@/lib/hooks/useDeal';
 import { useEngineOutputs, getEngineField } from '@/lib/hooks/useEngineOutputs';
+import { useHistoricalBaseline } from '@/lib/hooks/useHistoricalBaseline';
 import { useSource } from '@/lib/hooks/useDealProvenance';
 import { useToplineStatus } from '@/lib/hooks/useToplineStatus';
 import { isGrowthOnly } from '@/lib/topline';
@@ -53,7 +54,7 @@ import {
   StatementTable,
 } from '@/components/design';
 import IndexAnalysisSection from './pl/IndexAnalysisSection';
-import { compSetKeys } from './pl/indexAnalysisModel';
+import { compSetKeys, indexSeriesInputs, indexSeriesSpan, type StrTrendAPI } from './pl/indexAnalysisModel';
 import { PL_SUB_LABEL, TAB_LABEL } from '@/lib/projectTabs';
 
 // ─── worker payload shapes ──────────────────────────────────────────────────
@@ -68,7 +69,10 @@ interface StrCompRow {
   revpar_usd: number | null;
   status?: 'active' | 'closed' | null;
 }
-interface StrTrend {
+// QA round 6 — the three fields the Index Analysis series span reads
+// (`indexSeriesInputs`): the STR TTM period end / report month and the
+// subject's annual rows. Same worker payload as the model's `StrTrendAPI`.
+interface StrTrend extends Pick<StrTrendAPI, 'ttm_period_end' | 'report_month' | 'subject_annual'> {
   subject_occupancy_pct: number | null;
   subject_adr_usd: number | null;
   subject_revpar_usd: number | null;
@@ -1328,7 +1332,15 @@ function SubjectVsCompSet({
 }
 
 // ─── §5 Index Summary ───────────────────────────────────────────────────────
-function IndexSummary({ strTrend, onOpenIndex, state }: { strTrend: StrTrend; onOpenIndex: () => void; state: ValueState }) {
+function IndexSummary({ strTrend, onOpenIndex, state, seriesSpan }: {
+  strTrend: StrTrend;
+  onOpenIndex: () => void;
+  state: ValueState;
+  /** QA round 6 — the Index Analysis series span ("2019–2030"), computed from the
+   *  same inputs as that tab's subtitle (`indexSeriesSpan`); null while the
+   *  inputs are loading or when there is nothing to span → no years are printed. */
+  seriesSpan: string | null;
+}) {
   const items = [
     { key: 'MPI', label: 'Occupancy Index / MPI', v: idxPoints(strTrend.mpi_occupancy_index) },
     { key: 'ARI', label: 'ADR Index / ARI', v: idxPoints(strTrend.ari_adr_index) },
@@ -1337,7 +1349,7 @@ function IndexSummary({ strTrend, onOpenIndex, state }: { strTrend: StrTrend; on
   if (!items.some((i) => i.v != null)) return null;
   const note = (
     <span onClick={onOpenIndex} style={{ color: palette.linkBlue, fontWeight: 600, cursor: 'pointer' }}>
-      Full 2019–2033 series in Index Analysis →
+      {seriesSpan ? `Full ${seriesSpan} series in Index Analysis →` : 'Full series in Index Analysis →'}
     </span>
   );
   return (
@@ -2184,7 +2196,16 @@ export default function MarketTab({ projectId }: { projectId: number | string })
     (dealProv?.engines?.[engine]?.[path]?.state as ValueState | undefined) ?? fallback;
 
   // Engine outputs — entry basis / cap for the comps context callouts.
-  const { outputs } = useEngineOutputs(dealId);
+  const { outputs, loading: outputsLoading } = useEngineOutputs(dealId);
+  // QA round 6 (Sam, 2026-12-11) — the Index Analysis series span the Index
+  // Summary link and the sub-tab caption print ("2019–2030"), from the SAME
+  // inputs the Index Analysis subtitle derives it from (`indexSeriesInputs` /
+  // `indexSeriesSpan`): the revenue engine's deal years and horizon, the
+  // subject's document years, the STR TTM anchor. Both sentences used to carry
+  // a hard-coded "2019–2033". Null until the market data, the engine outputs
+  // and the historical baseline have all loaded — the sentence then omits the
+  // span rather than printing a placeholder or a span that flips as data lands.
+  const { baseline: historicalBaseline, loading: baselineLoading } = useHistoricalBaseline(liveDeal ? dealId : null);
   const entryPerKey = getEngineField<number>(outputs, 'capital', 'price_per_key') ?? null;
   const entryCapRaw = getEngineField<number>(outputs, 'capital', 'entry_cap_rate') ?? null;
   const exitCapRaw = getEngineField<number>(outputs, 'returns', 'exit_cap_rate') ?? null;
@@ -2195,6 +2216,8 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const exitCapPct = asPct(exitCapRaw);
 
   const strTrend = marketData?.str_trend ?? null;
+  const indexSeriesInputsLoaded = marketData != null && outputs != null && !outputsLoading && !baselineLoading;
+  const seriesSpan = indexSeriesInputsLoaded ? indexSeriesSpan(indexSeriesInputs(outputs, historicalBaseline, strTrend)) : null;
   const hasStr = !!(strTrend && (strTrend.subject_occupancy_pct != null || strTrend.subject_adr_usd != null));
   const derivedComp = deriveCompSet(strTrend);
   // FON-61 (E-009) — ONE derivation for the hotel count AND the keys: the
@@ -2269,7 +2292,9 @@ export default function MarketTab({ projectId }: { projectId: number | string })
         ? compCount != null
           ? `${compCount} comp${compCount === 1 ? '' : 's'} extracted from OMs`
           : 'Extracted from Offering Memorandums'
-        : 'Subject vs. competitive set · 2019–2033';
+        : seriesSpan
+          ? `Subject vs. competitive set · ${seriesSpan}`
+          : 'Subject vs. competitive set';
   const ttmLabel = 'TTM';
 
   return (
@@ -2337,6 +2362,7 @@ export default function MarketTab({ projectId }: { projectId: number | string })
               strTrend={strTrend}
               onOpenIndex={() => setTab('index-analysis')}
               state={stateOf('revenue', 'rgi_revpar_index', 'document_sourced')}
+              seriesSpan={seriesSpan}
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(400px,1fr))', gap: 14 }}>
               <SupplyPipeline compKeyCount={compKeyCount} supply={workerMarket?.supply_growth ?? null} />
