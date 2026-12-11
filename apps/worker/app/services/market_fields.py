@@ -52,6 +52,12 @@ class FieldRow:
     #: ``;pv=vN`` suffix of ``extraction_results.agent_version``); None for a
     #: legacy / mock / fixture stamp that carries none.
     pipeline_version: int | None = None
+    #: QA round 6 — the extractor's ``raw_text`` for the field (the cell or
+    #: sentence the value was read from). The market-study reader decides a
+    #: listed project's stage from it ("Other high-profile renovation projects
+    #: include the 193-room …" is an existing hotel under renovation, not
+    #: pipeline supply). None for callers / fixtures that don't carry it.
+    raw_text: str | None = None
 
     @property
     def lname(self) -> str:
@@ -253,6 +259,11 @@ def parse_extraction_records(records: Iterable[Mapping[str, Any]]) -> list[Field
                         str(precision).strip().lower() if isinstance(precision, str) and precision.strip() else None
                     ),
                     pipeline_version=pv,
+                    raw_text=(
+                        f["raw_text"].strip()
+                        if isinstance(f.get("raw_text"), str) and f["raw_text"].strip()
+                        else None
+                    ),
                 )
             )
     return out

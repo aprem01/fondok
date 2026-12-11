@@ -62,6 +62,15 @@ Export filter rules (live export: 30 rows, 3 with a ``market`` /
   distinct ``market`` values) mis-reads its own header ("Miami Airport"),
   so its self-stated submarket is never a term.
 
+Renovation projects (QA round 6, Sam 2026-12-11): a listed project whose
+EVIDENCE — the ``raw_text`` of its status ref, or of its name / rooms refs
+when it has no status ref — or whose status value carries renovation
+language (renovat*, refurbish*, repositioning, "temporarily closed",
+"closed for", re-open) is an existing hotel, not pipeline supply: bucket
+``renovation``, never in a stage count or the stated-0 → summed rule,
+listed apart as ``renovation_hotels`` with ``renovation_rooms_listed`` and
+the report's own stated ``renovation_rooms_temporarily_closed``.
+
 Performance by class (FON-116, ``read_class_forecast``): the appendix series
 ``market_study.class.<bucket>.<YYYY>.*`` / ``market_study.trend.<YYYY>.*``
 (occupancy, ADR, RevPAR, their YoY changes, the class supply / demand
@@ -162,8 +171,31 @@ PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "prospective", 
 NOT_PIPELINE_STATUS_TOKENS = frozenset(
     {"abandoned", "canceled", "cancelled", "completed", "delivered", "open", "opened", "existing", "operating"}
 )
+#: QA round 6 (Sam, 2026-12-11, deal b67bfdee, doc 9f4630fa) — renovation
+#: language in a listed project's EVIDENCE (the status ref's ``raw_text``, or
+#: the name / rooms refs' when the project has no status ref) or in its status
+#: value. The CoStar submarket PDF listed five hotels (Delano, SLS, Raleigh,
+#: Shore Club, Royal Palm — 1,137 rooms) from the sentence "Other high-profile
+#: renovation projects include the 193-room Delano South Beach …" with status
+#: "planned"; the stated-0 → summed rule then printed "Planned 1,137 rooms".
+#: Those rooms are EXISTING inventory closed for renovation, not new supply:
+#: such a project is bucketed ``renovation``, kept out of every stage count
+#: and of the summing rule, and listed apart.
+RENOVATION_EVIDENCE_RE = re.compile(
+    r"renovat|refurbish|repositioning|temporarily closed|closed for|\bre-?open", re.IGNORECASE
+)
+#: Path tokens of the report's own stated renovation figure (live:
+#: ``market_study.supply.renovation_rooms_temporarily_closed = 2000``).
+RENOVATION_PATH_TOKENS = frozenset({"renovation", "renovations", "renovated", "renovating", "refurbishment"})
 
-Bucket = Literal["under_construction", "final_planning", "planned"]
+
+def _is_renovation(text: str | None) -> bool:
+    return bool(text) and RENOVATION_EVIDENCE_RE.search(text) is not None  # type: ignore[arg-type]
+
+
+#: ``renovation`` is not a pipeline stage: a listed project in it is an existing
+#: hotel under renovation / temporarily closed (QA round 6), never summed.
+Bucket = Literal["under_construction", "final_planning", "planned", "renovation"]
 ShareBasis = Literal["reported", "computed"]
 #: FON-126 — where a pipeline ROOM total came from: ``"reported"`` = the
 #: report's own stated total row (``under_construction.total_rooms``,
@@ -278,6 +310,10 @@ class PipelineHotel:
     page: int | None
     source_prefix: str
     keys_ref: FieldRef | None = None
+    #: QA round 6 — the extractor's raw text the stage was decided from (the
+    #: status ref's ``raw_text``; the name / rooms refs' when there is no
+    #: status ref). None when the extraction carries no raw text.
+    evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -353,6 +389,14 @@ class SupplyReading:
     final_planning_reason: str | None = None
     planned_reason: str | None = None
     supply_change_reason: str | None = None
+    #: QA round 6 — listed projects whose evidence is renovation language
+    #: (existing hotels closed / being renovated): bucket ``renovation``, kept
+    #: out of ``pipeline_hotels`` and of every stage count; their listed keys
+    #: summed; and the report's own stated temporarily-closed-for-renovation
+    #: room count when it prints one (None when it does not).
+    renovation_hotels: list[PipelineHotel] | None = None
+    renovation_rooms_listed: int | None = None
+    renovation_rooms_temporarily_closed: int | None = None
 
 
 # ───────────────────────────── growth candidates ─────────────────────────────
@@ -711,7 +755,17 @@ def _pick_reported_share(
 # ───────────────────────────── pipeline rows ─────────────────────────────
 
 
-def _bucket_for(status: str | None, *, default: Bucket | None) -> Bucket | None:
+def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | None = None) -> Bucket | None:
+    """The stage a listed project belongs to.
+
+    QA round 6: renovation language in the project's evidence (the raw text
+    its status — or, without one, its name / rooms — was read from) or in the
+    status value itself makes it a ``renovation`` project — an existing hotel,
+    not pipeline supply — whatever stage word the extractor chose. The three
+    supply stages are read from the status as before.
+    """
+    if _is_renovation(status) or _is_renovation(evidence):
+        return "renovation"
     if not status or not status.strip():
         return default
     s = set(_tokens(status))
@@ -754,13 +808,48 @@ def _matches_market(hotel_market: str | None, hotel_submarket: str | None, terms
     return any(_geo_matches(t, g) for t in terms if t for g in geo)
 
 
+def _renovation_evidence(g: Mapping[str, object]) -> str | None:
+    """QA round 6 — the raw text a listed project's stage is decided from: the
+    status ref's ``raw_text`` when the project has a status ref (the status
+    decides, whatever its name's sentence says); otherwise the name / rooms
+    refs' ``raw_text``. None when the extraction carries no raw text."""
+    if "status" in g:
+        raw = g.get("status_raw")
+        return raw.strip() if isinstance(raw, str) and raw.strip() else None
+    parts = [t.strip() for t in (g.get("name_raw"), g.get("keys_raw")) if isinstance(t, str) and t.strip()]
+    return " ".join(dict.fromkeys(parts)) or None
+
+
+#: Every word a PRINTED stage / status cell carries ("UNDER CONSTRUCTION",
+#: "PLANNED", "Final Planning", "Open", "temporarily closed" …).
+_STAGE_WORD_TOKENS = (
+    PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
+    | RENOVATION_PATH_TOKENS | frozenset({"closed", "reopening", "reopen"})
+)
+
+
+def _status_is_inferred(g: Mapping[str, object]) -> bool:
+    """QA round 6 — the extractor stored a status whose ``raw_text`` is a prose
+    fragment with NO stage word in it ("the 140-room SLS South Beach Miami"):
+    the stage was inferred from the sentence the fragment belongs to, not
+    printed for this project. False without a status ref or without raw text
+    (no evidence either way), and for a printed cell ("UNDER CONSTRUCTION")."""
+    raw = g.get("status_raw")
+    if "status" not in g or not isinstance(raw, str) or not raw.strip():
+        return False
+    return not (set(_tokens(raw)) & _STAGE_WORD_TOKENS)
+
+
 def _collect_pipeline_hotels(
     rows: Sequence[FieldRow], market_terms: Sequence[str]
-) -> tuple[list[PipelineHotel], PipelineFilter | None]:
+) -> tuple[list[PipelineHotel], list[PipelineHotel], PipelineFilter | None]:
     """Every pipeline project row, with the export narrowed to the market.
 
-    Returns the hotels that count for this deal plus the filter record for
-    the export. Which rows count (FON-61 E-008, FON-60 Sam 2026-11-16):
+    Returns the hotels that count for this deal, the listed RENOVATION
+    projects (QA round 6 — existing hotels whose evidence is renovation
+    language, bucket ``renovation``; they pass the same market gate but never
+    count as supply), plus the filter record for the export. Which rows count
+    (FON-61 E-008, FON-60 Sam 2026-11-16):
 
     * A row that names a market / submarket which is not the deal's is never
       listed, whatever document it came from (``other_market_rows``).
@@ -806,14 +895,19 @@ def _collect_pipeline_hotels(
             kind = "export"
         g = grouped.setdefault(key, {"kind": kind, "doc_name": r.doc_name, "doc_id": r.doc_id, "page": r.page})
         if attr == "name" and isinstance(r.value, str):
-            g.setdefault("name", r.value.strip())
+            if "name" not in g:
+                g["name"] = r.value.strip()
+                g["name_raw"] = r.raw_text
         elif attr in _KEYS_ATTRS:
             v = coerce_int(r.value)
             if v is not None and v > 0 and "keys" not in g:
                 g["keys"] = v
                 g["keys_ref"] = FieldRef.of(r)
+                g["keys_raw"] = r.raw_text
         elif attr in _STATUS_ATTRS and isinstance(r.value, str):
-            g.setdefault("status", r.value.strip())
+            if "status" not in g:
+                g["status"] = r.value.strip()
+                g["status_raw"] = r.raw_text
         elif attr == "market" and isinstance(r.value, str):
             g.setdefault("market", r.value.strip())
         elif attr == "submarket" and isinstance(r.value, str):
@@ -822,6 +916,7 @@ def _collect_pipeline_hotels(
             g.setdefault("expected_open", str(r.value).strip())
 
     hotels: list[PipelineHotel] = []
+    renovations: list[PipelineHotel] = []
     export_total = 0
     export_matched = 0
     export_unknown = 0
@@ -830,14 +925,16 @@ def _collect_pipeline_hotels(
     export_has_geo = any(
         g["kind"] == "export" and (g.get("market") or g.get("submarket")) for g in grouped.values()
     )
+    built: list[tuple[str, PipelineHotel, bool]] = []
     for (prefix, _doc), g in grouped.items():
         kind = str(g["kind"])
         default: Bucket | None = "under_construction" if kind == "canonical" or prefix.startswith(UNDER_CONSTRUCTION_PREFIX) else None
+        evidence = _renovation_evidence(g)
         hotel = PipelineHotel(
             name=g.get("name"),  # type: ignore[arg-type]
             keys=g.get("keys"),  # type: ignore[arg-type]
             status=g.get("status"),  # type: ignore[arg-type]
-            bucket=_bucket_for(g.get("status"), default=default),  # type: ignore[arg-type]
+            bucket=_bucket_for(g.get("status"), default=default, evidence=evidence),  # type: ignore[arg-type]
             market=g.get("market"),  # type: ignore[arg-type]
             submarket=g.get("submarket"),  # type: ignore[arg-type]
             expected_open=g.get("expected_open"),  # type: ignore[arg-type]
@@ -846,7 +943,38 @@ def _collect_pipeline_hotels(
             page=g.get("page"),  # type: ignore[arg-type]
             source_prefix=prefix,
             keys_ref=g.get("keys_ref"),  # type: ignore[arg-type]
+            evidence=evidence,
         )
+        built.append((kind, hotel, _status_is_inferred(g)))
+    # QA round 6 — sentence siblings. The live extraction split ONE sentence
+    # ("Other high-profile renovation projects include the 193-room Delano
+    # South Beach, the 140-room SLS South Beach Miami, …") into five projects:
+    # only the first carries the renovation words in its status raw text; the
+    # next four carry prose fragments with no stage word at all ("the 140-room
+    # SLS South Beach Miami") and the same extracted status, on the same page,
+    # in report order. Such a fragment's stage was inferred from the sentence
+    # its renovation sibling opened, so it inherits the sibling's bucket. A
+    # printed status ("PLANNED"), a missing raw text, another page or another
+    # status value breaks the chain: nothing is inherited without that evidence.
+    prev: PipelineHotel | None = None
+    for i, (kind, hotel, inferred) in enumerate(built):
+        if (
+            hotel.bucket != "renovation"
+            and inferred
+            and prev is not None
+            and prev.bucket == "renovation"
+            and prev.doc_id == hotel.doc_id
+            and prev.page is not None
+            and prev.page == hotel.page
+            and (hotel.status or "").strip().lower() == (prev.status or "").strip().lower()
+        ):
+            hotel = replace(hotel, bucket="renovation")
+            built[i] = (kind, hotel, inferred)
+        prev = hotel
+    for kind, hotel, _inferred in built:
+        # QA round 6 — a renovation project passes the same market gate but is
+        # listed apart: never a stage's project, never summed.
+        target = renovations if hotel.bucket == "renovation" else hotels
         names_geo = bool(hotel.market or hotel.submarket)
         if kind != "export":
             # The submarket report's own list — unless the row itself names
@@ -854,7 +982,7 @@ def _collect_pipeline_hotels(
             if names_geo and terms and not _matches_market(hotel.market, hotel.submarket, terms):
                 other_market += 1
                 continue
-            hotels.append(hotel)
+            target.append(hotel)
             continue
         export_total += 1
         if hotel.doc_name and hotel.doc_name not in export_docs:
@@ -867,7 +995,7 @@ def _collect_pipeline_hotels(
             continue
         if terms and _matches_market(hotel.market, hotel.submarket, terms):
             export_matched += 1
-            hotels.append(hotel)
+            target.append(hotel)
         # An export row naming another market is simply unmatched — the
         # "N of M rows … are in <market>" line already says so.
 
@@ -921,7 +1049,7 @@ def _collect_pipeline_hotels(
             market_unknown_rows=export_unknown, other_market_rows=other_market,
             listed_count=len(hotels), listed_docs=listed_docs,
         )
-    return hotels, pfilter
+    return hotels, renovations, pfilter
 
 
 def _end_sentence(s: str) -> str:
@@ -966,6 +1094,22 @@ def stated_zero_summed_sentence(stage_key: str) -> str:
     was overridden by the listed projects' sum — so the row that prints the sum
     (and the card's footer) says the report stated 0."""
     return f"{STAGE_ROW_KEY[stage_key]}: the report states 0 rooms; the listed projects were summed instead."
+
+
+def renovation_excluded_sentence(count: int, rooms: int | None) -> str:
+    """QA round 6 — the detail sentence for listed projects whose evidence is
+    renovation language: they are existing inventory and are kept out of every
+    stage row. Unkeyed on purpose (it is about no one row) and worded so the
+    Market tab's word-routing never drags it onto a row: it says neither
+    "planned" nor "existing submarket inventory"; it leads the detail so a
+    keyed sentence after it cannot absorb it (``mergeKeyedFragments``)."""
+    many = count != 1
+    verb = "are" if many else "is"
+    rooms_part = f" ({rooms:,} rooms)" if rooms else ""
+    return (
+        f"{count} listed renovation project{'s' if many else ''}{rooms_part} {verb} existing inventory "
+        f"and {verb} not counted as new supply."
+    )
 
 
 def _stage_rooms(
@@ -1090,7 +1234,7 @@ def read_supply_growth(
         )
     inputs: list[FieldRef] = []
 
-    hotels, pfilter = _collect_pipeline_hotels(rows, market_terms)
+    hotels, renovations, pfilter = _collect_pipeline_hotels(rows, market_terms)
     sums = _sum_by_bucket(hotels)
 
     existing = _pick_existing_rooms(rows, as_of_year=as_of)
@@ -1141,6 +1285,23 @@ def read_supply_growth(
     planned_stage = _stage_rooms(planned, sums.get("planned"), listed["planned"], inputs)
     planned_rooms, planned_rooms_basis = planned_stage.rooms, planned_stage.basis
 
+    # QA round 6 — the listed renovation projects are not in ``hotels``, so no
+    # stage above counted or summed them (a stated Planned 0 beside five of
+    # them stays the report's 0). Their keys are summed for the sentence and
+    # the API; the report's own stated temporarily-closed figure is passed
+    # through when it prints one (live: ``market_study.supply.
+    # renovation_rooms_temporarily_closed = 2000``, "Fifteen properties,
+    # totaling over 2,000 rooms, are temporarily closed …").
+    renovation_rooms_listed = sum(h.keys for h in renovations if h.keys) or None
+    renovation_stated = _pick_rooms(
+        [r for r in rows if set(_path_tokens(r.field_name)) & RENOVATION_PATH_TOKENS],
+        prefixes=("market_study.", "property_overview."),
+        forbid=NOT_SUBMARKET_TOKENS | PLANNED_TOKENS | frozenset({"under", "construction", "final", "planning", "pipeline"}),
+        as_of_year=as_of,
+    )
+    if renovation_stated is not None:
+        inputs.append(renovation_stated[2])
+
     def share(n: int | None) -> float | None:
         if n is None or not existing_rooms or existing_rooms <= 0:
             return None
@@ -1181,6 +1342,9 @@ def read_supply_growth(
 
     reason: str | None = None
     details: list[str] = []
+    # QA round 6 — first, so no keyed sentence after it can absorb it on the web.
+    if renovations:
+        details.append(renovation_excluded_sentence(len(renovations), renovation_rooms_listed))
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.
@@ -1285,6 +1449,9 @@ def read_supply_growth(
         under_construction_rooms_basis=uc_rooms_basis,
         final_planning_rooms_basis=fp_rooms_basis,
         planned_rooms_basis=planned_rooms_basis,
+        renovation_hotels=renovations,
+        renovation_rooms_listed=renovation_rooms_listed,
+        renovation_rooms_temporarily_closed=renovation_stated[0] if renovation_stated else None,
     )
 
 

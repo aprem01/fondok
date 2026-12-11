@@ -1583,6 +1583,22 @@ export function SupplyPipeline({
   const footer =
     [sourceDoc ? `${shareNote} Source: ${sourceDoc}.` : null, footerDetail].filter(Boolean).join(' ') ||
     'Submarket inventory and pipeline populate from a CoStar submarket report (Market Study).';
+  // QA round 6 (Sam, 2026-12-11, deal b67bfdee) — the CoStar list named five
+  // "planned" hotels whose evidence was the sentence "Other high-profile
+  // renovation projects include the 193-room Delano South Beach …": existing
+  // inventory closed for renovation, which the stated-0 → summed rule turned
+  // into "Planned 1,137 rooms". The worker now keeps such projects out of every
+  // stage row (`renovation_hotels`); this footnote says so from the API's own
+  // count and listed keys, and is omitted when the list is empty.
+  const renovations = supply?.renovation_hotels ?? [];
+  const renovationRooms =
+    supply?.renovation_rooms_listed ?? renovations.reduce((acc, h) => acc + (h.keys ?? 0), 0);
+  const renovationNote =
+    renovations.length > 0
+      ? `${renovations.length} listed renovation ${plural(renovations.length, 'project', 'projects')}${
+          renovationRooms > 0 ? ` (${renovationRooms.toLocaleString('en-US')} rooms)` : ''
+        } ${renovations.length === 1 ? 'is' : 'are'} existing inventory, not new supply`
+      : null;
   return (
     <SectionCard title="Supply Pipeline" note="CoStar Hospitality">
       <div style={{ marginTop: 10 }}>
@@ -1606,6 +1622,14 @@ export function SupplyPipeline({
           </div>
         ))}
       </div>
+      {renovationNote && (
+        <div
+          data-testid="pipeline-renovation-note"
+          style={{ fontSize: 11, color: palette.textMuted, marginTop: 6, lineHeight: 1.45 }}
+        >
+          {renovationNote}
+        </div>
+      )}
       <div data-testid="pipeline-footer" style={{ fontSize: 11, color: palette.textMuted, marginTop: 8, lineHeight: 1.45 }}>
         {footer}
       </div>
