@@ -130,7 +130,8 @@ def js_locale_number(v: float | int) -> str:
     """``Number.prototype.toLocaleString()`` with the en-US default options —
     grouping separators, at most three fraction digits, half-expand rounding."""
     q = _HALF_UP.quantize(Decimal(v), Decimal("0.001")).normalize()
-    sign = "-" if q < 0 else ""
+    # Intl keeps the sign of a negative value that rounds to zero ("-0").
+    sign = "-" if q.is_signed() else ""
     q = abs(q)
     whole = int(q)
     frac = q - whole
@@ -331,6 +332,11 @@ def _one_row(f: dict[str, Any], status: dict[str, dict[str, Any]]) -> dict[str, 
     derived_note = f" ({f['actual_basis']})" if _truthy(f.get("actual_basis")) else ""
     overstates = _truthy(f.get("broker_overstates"))
 
+    broker_value, t12_value = f.get("broker_value"), f.get("t12_value")
+    # Review pass 2 (F12): no broker figure or no actual → no direction to
+    # state; the title is the label alone (the web's ``noFigures`` branch).
+    no_figures = broker_value is None or t12_value is None
+
     if mismatch:
         title = f"{label} — basis mismatch, needs review"
     elif is_market:
@@ -338,14 +344,15 @@ def _one_row(f: dict[str, Any], status: dict[str, dict[str, Any]]) -> dict[str, 
             f"{label} — broker projects {pct_text + ' ' if pct_text else ''}"
             f"{'above' if overstates else 'below'} the market forecast"
         )
+    elif no_figures:
+        title = str(label)
     else:
         title = (
             f"{label} — broker {'overstates' if overstates else 'understates'} the actual"
             f"{' by ' + pct_text if pct_text else ''}"
         )
 
-    broker_value, t12_value = f.get("broker_value"), f.get("t12_value")
-    if mismatch or is_market or broker_value is None or t12_value is None:
+    if mismatch or is_market or no_figures:
         body = f.get("explanation")
     else:
         body = (

@@ -92,11 +92,19 @@ export function buildDiligenceRows(
       const actualIn = f.actual_source ?? 'the actuals statement';
       const derivedNote = f.actual_basis ? ` (${f.actual_basis})` : '';
 
+      // Review pass 2 (F12): with no broker figure or no actual there is no
+      // direction to state — `broker_overstates` would read (0 > 0) = false
+      // and print "understates", which nothing in the data supports. The
+      // title is the label alone; the body carries the flag's own explanation.
+      const noFigures = f.broker_value == null || f.t12_value == null;
+
       const title = mismatch
         ? `${label} — basis mismatch, needs review`
         : isMarket
           ? `${label} — broker projects ${pctText ? `${pctText} ` : ''}${f.broker_overstates ? 'above' : 'below'} the market forecast`
-          : `${label} — broker ${f.broker_overstates ? 'overstates' : 'understates'} the actual${pctText ? ` by ${pctText}` : ''}`;
+          : noFigures
+            ? label
+            : `${label} — broker ${f.broker_overstates ? 'overstates' : 'understates'} the actual${pctText ? ` by ${pctText}` : ''}`;
 
       const body =
         mismatch || isMarket || f.broker_value == null || f.t12_value == null
@@ -119,7 +127,7 @@ export function buildDiligenceRows(
       // its source document, any unit conversion, and the rows that were
       // EXCLUDED from the comparison with the reason.
       const fmtRaw = (v: number | null | undefined) =>
-        v == null ? '—' : isPercent ? fmtPct(v, 1) : `$${Math.round(v).toLocaleString()}`;
+        v == null ? '—' : isPercent ? fmtPct(v, 1) : `$${Math.round(v).toLocaleString('en-US')}`;
       const allRows =
         f.raw_fields && f.raw_fields.length > 0
           ? f.raw_fields

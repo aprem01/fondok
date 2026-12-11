@@ -161,6 +161,32 @@ const SORT_TIES: VarianceFlag[] = [
   flag({ metric: 'parking_revenue', severity: 'INFO', field_label: 'Parking revenue', impact_basis: 'revenue', broker_value: 240_000, t12_value: 140_000 }),
 ];
 
+/**
+ * Review pass 2 (F12): a flag with no broker figure, no actual, or neither
+ * states no direction — the title is the label alone. The Kimpton export
+ * fixture's "Insurance / Key" row (a value against a threshold band) is the
+ * live example that printed "broker understates the actual".
+ */
+const THRESHOLD_BAND = flag({
+  metric: 'insurance_per_key',
+  severity: 'INFO',
+  field_label: 'Insurance / Key',
+  value: 3803,
+  threshold_min: 2500,
+  threshold_max: 8000,
+  explanation: 'Acceptable for Miami Beach coastal exposure.',
+  actual_source: null,
+});
+const NULL_BROKER = flag({ metric: 'adr', severity: 'WARN', field_label: 'ADR', t12_value: 385, explanation: 'ADR: the broker materials state no ADR.' });
+const NULL_ACTUAL = flag({
+  metric: 'revpar',
+  severity: 'WARN',
+  field_label: 'RevPAR',
+  broker_value: 298.5,
+  variance_pct: 0.05,
+  explanation: 'RevPAR: no actual RevPAR is stated in the T-12.',
+});
+
 export const CASES: { name: string; flags: VarianceFlag[]; status: DiligenceStatusMap }[] = [
   { name: 'kimpton_b67_six_critical_all_open', flags: KIMPTON_FLAGS, status: {} },
   { name: 'percent_format_gop_margin', flags: [PERCENT_GOP_MARGIN], status: {} },
@@ -178,6 +204,9 @@ export const CASES: { name: string; flags: VarianceFlag[]; status: DiligenceStat
     flags: [KIMPTON_FLAGS[0], KIMPTON_FLAGS[1], PERCENT_GOP_MARGIN],
     status: { noi: { status: 'Accepted' }, gop_margin: { status: 'Resolved' } },
   },
+  { name: 'threshold_band_flag_has_no_direction', flags: [THRESHOLD_BAND], status: {} },
+  { name: 'null_broker_only_has_no_direction', flags: [NULL_BROKER], status: {} },
+  { name: 'null_actual_only_has_no_direction_even_with_a_pct', flags: [NULL_ACTUAL], status: {} },
   { name: 'no_flags', flags: [], status: {} },
 ];
 
@@ -240,6 +269,21 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     name: 'empty_row_omits_absent_numbers',
     input: { field: 'occupancy', rule_id: null, severity: 'info', actual: null, broker: null, delta: null, delta_pct: null, source_page: null, note: null },
     index: 5,
+    dealId: 'deal-1',
+  },
+  {
+    // Review pass 2 (F14): String(n) keeps fixed notation down to 1e-6 — "0.00001",
+    // never "1e-05" — and Delta is toLocaleString('en-US') ("-0" for -0.00001).
+    name: 'tiny_figures_print_as_javascript_string_does',
+    input: { field: 'noi', rule_id: null, severity: 'Warn', actual: 0.00002, broker: 0.00001, delta: -0.00001, delta_pct: -0.5, source_page: null, note: null },
+    index: 6,
+    dealId: 'deal-1',
+  },
+  {
+    // …and up to 1e21 — "200000000000000000", never "2e+17".
+    name: 'huge_figures_print_as_javascript_string_does',
+    input: { field: 'total_revenue', rule_id: null, severity: 'Info', actual: 1.5e17, broker: 2e17, delta: 5e16, delta_pct: 0.3333, source_page: null, note: null },
+    index: 7,
     dealId: 'deal-1',
   },
 ];
@@ -340,5 +384,32 @@ describe('diligence rows parity fixture', () => {
       'GOP margin — broker overstates the actual by 10.5 pts — resolved',
     ]);
     expect(diligenceSummary(openCriticalCount(rows))).toBe('1 critical diligence item remains open');
+  });
+
+  it('a flag with no broker figure or no actual is titled by its label alone — no direction, no percentage', () => {
+    const [band] = buildDiligenceRows([THRESHOLD_BAND], {});
+    expect(band.title).toBe('Insurance / Key');
+    expect(band.body).toBe('Acceptable for Miami Beach coastal exposure.');
+    expect(band.impact).toBe('NOI impact not estimated');
+    const [noBroker] = buildDiligenceRows([NULL_BROKER], {});
+    expect(noBroker.title).toBe('ADR');
+    expect(noBroker.body).toBe(NULL_BROKER.explanation);
+    const [noActual] = buildDiligenceRows([NULL_ACTUAL], {});
+    expect(noActual.title).toBe('RevPAR');
+    expect(noActual.title).not.toContain('by 5.0%');
+    for (const row of [band, noBroker, noActual]) {
+      expect(row.title).not.toMatch(/overstates|understates/);
+    }
+  });
+
+  it('Technical detail and the mapped explanation format numbers in en-US, whatever the analyst locale', () => {
+    const [row] = buildDiligenceRows([KIMPTON_FLAGS[2]], {});
+    expect(row.raw).toContain('broker $15,911,400 vs actual $13,800,000');
+    const tiny = MAPPED.find((m) => m.name === 'tiny_figures_print_as_javascript_string_does')!;
+    expect(mapWorkerFlag(tiny.input, tiny.index, tiny.dealId).explanation).toBe('Broker pro forma 0.00001 vs the actual 0.00002 on NOI. Delta -0.');
+    const huge = MAPPED.find((m) => m.name === 'huge_figures_print_as_javascript_string_does')!;
+    expect(mapWorkerFlag(huge.input, huge.index, huge.dealId).explanation).toBe(
+      'Broker pro forma 200000000000000000 vs the actual 150000000000000000 on Total Revenue. Delta 50,000,000,000,000,000.',
+    );
   });
 });

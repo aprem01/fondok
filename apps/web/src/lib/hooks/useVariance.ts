@@ -216,7 +216,7 @@ export function mapWorkerFlag(
     noi_impact_usd,
     explanation:
       f.note ??
-      `Broker pro forma ${broker_value !== undefined ? broker_value : '—'} vs the actual${f.actual_source ? ` (${f.actual_source})` : ''} ${t12_value !== undefined ? t12_value : '—'} on ${label}. Delta ${delta !== undefined ? delta.toLocaleString() : '—'}.`,
+      `Broker pro forma ${broker_value !== undefined ? broker_value : '—'} vs the actual${f.actual_source ? ` (${f.actual_source})` : ''} ${t12_value !== undefined ? t12_value : '—'} on ${label}. Delta ${delta !== undefined ? delta.toLocaleString('en-US') : '—'}.`,
     recommended_action:
       'Review the cited actual line and re-underwrite the broker assumption.',
     source_documents: f.source_page
