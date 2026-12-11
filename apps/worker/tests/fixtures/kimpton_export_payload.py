@@ -250,8 +250,8 @@ def kimpton_model() -> dict[str, Any]:
             "total_equity_usd": 19_625_984,
             "lp_pref_pct": 0.08,
             "waterfall_tiers": [
-                {"label": "Tier 1 — Pref + Promote", "hurdle_rate": 0.12, "gp_split": 0.20},
-                {"label": "Tier 2 — Catch-up + Promote", "hurdle_rate": 0.18, "gp_split": 0.30},
+                {"label": "Tier 1 — Pref + Promote", "hurdle_rate": 0.12, "gp_split": 0.20, "lp_split": 0.80},
+                {"label": "Tier 2 — Catch-up + Promote", "hurdle_rate": 0.18, "gp_split": 0.30, "lp_split": 0.70},
             ],
             "lp_irr_after_promote": 0.1820,
             "gp_irr_after_promote": 0.4870,
