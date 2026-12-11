@@ -39,19 +39,24 @@ export function useHistoricalBaseline(
 
   useEffect(() => {
     setSettled(false);
+    // Review pass 2 (F11): a skip path owns `loading` too — the aborted request
+    // of a previous id no longer clears it (see `finally`), so clear it here.
     if (!dealId) {
       setBaseline(null);
+      setLoading(false);
       setSettled(true);
       return;
     }
     if (!isWorkerConnected()) {
       setBaseline(null);
+      setLoading(false);
       setSettled(true);
       return;
     }
     // Numeric ids are mock projects — skip the worker call.
     if (/^\d+$/.test(dealId)) {
       setBaseline(null);
+      setLoading(false);
       setSettled(true);
       return;
     }
@@ -70,10 +75,13 @@ export function useHistoricalBaseline(
         setBaseline(null);
       })
       .finally(() => {
+        // An aborted request (id changed / unmounted) settles nothing and
+        // clears nothing: the effect run for the new id owns `loading` and
+        // `settled` from here (F11 — it used to clear `loading` while the new
+        // id's request was still in flight).
+        if (ctrl.signal.aborted) return;
         setLoading(false);
-        // An aborted request (id changed / unmounted) settles nothing: the
-        // effect run for the new id owns `settled` from here.
-        if (!ctrl.signal.aborted) setSettled(true);
+        setSettled(true);
       });
     return () => ctrl.abort();
   }, [dealId]);

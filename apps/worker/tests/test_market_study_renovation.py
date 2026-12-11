@@ -674,3 +674,47 @@ def test_review_f2_renovated_rooms_is_not_the_temporarily_closed_figure() -> Non
     ]
     s3 = read_supply_growth(rows3, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s3.renovation_rooms_temporarily_closed == 1800
+
+
+def test_review_f8_prose_with_everyday_stage_words_is_still_read_by_the_renovation_regex() -> None:
+    """Review pass 2 (F8): the F1b printed-cell rule fired on everyday words
+    ("planned", "open", "existing"), so a renovation written as PROSE with an
+    extractor-guessed status "planned" skipped the regex and was summed into
+    Planned supply. Prose is a cell only when it reads like one."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    delano = "The 193-room Delano South Beach closed for renovation in 2024 and is planned to re-open in 2026"
+    assert not _is_printed_stage_cell(delano)
+    assert _bucket_for("planned", default=None, evidence=delano) == "renovation"
+    # Short prose that merely contains a stage word is not a cell either.
+    short = "Delano closed for renovation, planned to re-open 2026"
+    assert not _is_printed_stage_cell(short)
+    assert _bucket_for("planned", default=None, evidence=short) == "renovation"
+    assert _bucket_for("under_construction", default=None, evidence="existing hotel closed for a refurbishment") == "renovation"
+    # The printed cells still win (F1b intact): led by a stage token, or upper-case cell style.
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    assert _is_printed_stage_cell(bank)
+    assert _bucket_for("under_construction", default=None, evidence=bank) == "under_construction"
+    assert _is_printed_stage_cell("Planned") and _is_printed_stage_cell("FINAL PLANNING")
+    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") == "planned"
+    # An upper-case cell that itself says renovation is not a stage cell.
+    assert not _is_printed_stage_cell("CLOSED FOR RENOVATION")
+    assert _bucket_for("planned", default=None, evidence="CLOSED FOR RENOVATION") == "renovation"
+    # The original round-6 case is unchanged.
+    assert _bucket_for("under_construction", default=None, evidence="closed for a full refurbishment") == "renovation"
+
+    # End to end: the Delano prose beside the stated Planned 0 → renovation, Planned stays 0.
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Delano South Beach", rooms=193, status="planned", page=15, status_raw=delano),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert [(h.name, h.basis) for h in (s.renovation_hotels or [])] == [("Delano South Beach", "stated")]
+    assert s.planned_rooms == 0 and s.planned_rooms_basis == "reported"
+    assert s.renovation_rooms_listed == 193
+    # The live b67bfdee shape still holds.
+    live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
+    assert len(live.renovation_hotels or []) == 5
+    assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4

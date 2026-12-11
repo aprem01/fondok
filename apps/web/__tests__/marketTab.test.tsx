@@ -213,6 +213,8 @@ beforeEach(() => {
   mockBaselineSettled = true;
   engineRunSpy.mockClear();
   vi.mocked(api.deals.update).mockClear();
+  // Review pass 2 (F10): a test may hold the market fetch pending; every test starts resolved.
+  vi.mocked(api.market.data).mockImplementation(async () => MARKET);
 });
 
 
@@ -771,6 +773,22 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
     mount();
     expect(await screen.findByText('Subject vs. competitive set · STR TTM')).toBeInTheDocument();
     expect(await screen.findByText('Historical and forecast index series, STR TTM')).toBeInTheDocument();
+  });
+
+  it('while the market-data fetch is pending neither surface prints a span, even with outputs settled (one shared gate)', async () => {
+    // Review pass 2 (F10): the Index Analysis subtitle used to paint a span from
+    // its own inputs before `str_trend` landed, then flip when it did.
+    mockOutputs = kimptonOutputs();
+    mockOutputsSettled = true;
+    vi.mocked(api.market.data).mockImplementation(() => new Promise(() => {})); // never lands
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    const { container } = mount();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Index Analysis' })).toHaveAttribute('aria-selected', 'true'));
+    expect(await screen.findByText('Historical and forecast index series')).toBeInTheDocument();
+    expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
+    expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument();
+    expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
+    expect(container.textContent).not.toContain('2019–2030');
   });
 
   it('while the historical baseline has not settled the Market tab omits the span (a null baseline is not "no documents")', async () => {

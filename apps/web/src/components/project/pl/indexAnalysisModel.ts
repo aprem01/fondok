@@ -314,6 +314,33 @@ export function indexSeriesSpan(inputs: DeriveColumnsInput): string | null {
   return span === '' ? null : span;
 }
 
+/** The load state of the three sources `indexSeriesInputs` reads. */
+export interface IndexSeriesGateFlags {
+  /** The market-data fetch (`api.market.data`) has completed — with or without a payload. */
+  marketSettled: boolean;
+  /** `useEngineOutputs`: the first fetch for THIS deal id has completed. */
+  outputsSettled: boolean;
+  /** `useEngineOutputs.loading` — a re-run refresh in flight. */
+  outputsLoading: boolean;
+  /** `useHistoricalBaseline`: the fetch for THIS deal id has completed (or there was nothing to fetch). */
+  baselineSettled: boolean;
+  /** `useHistoricalBaseline.loading`. */
+  baselineLoading: boolean;
+}
+
+/**
+ * QA round 6 review pass 2 (F10) — the ONE gate every surface that prints the
+ * index series span passes (the Market tab's Index Summary link and sub-tab
+ * caption, the Index Analysis subtitle): the market data, the engine outputs
+ * and the historical baseline have all settled for this deal and neither hook
+ * is mid-refresh. Until then a surface omits the span rather than printing one
+ * that flips as a source lands — and because both surfaces share this
+ * expression they can never disagree about whether to show it.
+ */
+export function indexSeriesSpanReady(f: IndexSeriesGateFlags): boolean {
+  return f.marketSettled && f.outputsSettled && !f.outputsLoading && f.baselineSettled && !f.baselineLoading;
+}
+
 /** "TTM May 2025" — the header of the dedicated STR TTM column, from the
  *  document's stated period end; null when there is none to state. */
 export function ttmColumnLabel(iso: string | null | undefined): string | null {

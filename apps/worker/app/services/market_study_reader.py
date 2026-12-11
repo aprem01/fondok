@@ -781,15 +781,17 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     QA round 6: renovation language in the project's evidence (the raw text
     its status — or, without one, its name / rooms — was read from) or in the
     status value itself makes it a ``renovation`` project — an existing hotel,
-    not pipeline supply. Review (F1b): when the evidence itself carries a
-    supply-stage word it is a PRINTED cell ("UNDER CONSTRUCTION — adaptive
-    reuse / renovation of the former bank tower"), and the printed stage wins:
-    the renovation regex is then consulted on the status VALUE only. The
-    three supply stages are read from the status as before.
+    not pipeline supply. Review (F1b, narrowed by F8): when the evidence READS
+    like a printed stage cell (``_is_printed_stage_cell`` — short, led by a
+    stage token or in upper-case cell style: "UNDER CONSTRUCTION — adaptive
+    reuse / renovation of the former bank tower") the printed stage wins and
+    the renovation regex is consulted on the status VALUE only; prose evidence
+    of any length is read by the regex, whatever everyday stage words it
+    carries. The three supply stages are read from the status as before.
     """
     if _is_renovation(status):
         return "renovation"
-    if evidence and not _carries_stage_word(evidence) and _is_renovation(evidence):
+    if evidence and not _is_printed_stage_cell(evidence) and _is_renovation(evidence):
         return "renovation"
     if not status or not status.strip():
         return default
@@ -851,13 +853,36 @@ _STAGE_WORD_TOKENS = (
     PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
     | RENOVATION_PATH_TOKENS | frozenset({"closed", "reopening", "reopen"})
 )
-#: The SUPPLY-stage words alone (no renovation / closed words): evidence that
-#: carries one is a printed stage cell, and the printed stage wins (F1b).
+#: The SUPPLY-stage words alone (no renovation / closed words): a printed stage
+#: cell leads with one ("UNDER CONSTRUCTION", "Final Planning", "Planned").
 _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
 
 
-def _carries_stage_word(text: str) -> bool:
-    return bool(set(_tokens(text)) & _PRINTED_STAGE_TOKENS)
+def _is_printed_stage_cell(text: str) -> bool:
+    """Review pass 2 (F8) — evidence is a PRINTED stage cell only when it reads
+    like one: short (≤ ``SIBLING_FRAGMENT_MAX_WORDS`` words) and either led by
+    a supply-stage token ("UNDER CONSTRUCTION — adaptive reuse / renovation of
+    the former bank tower", "Planned") or set in upper-case cell style with a
+    stage token and no renovation phrase ("FINAL PLANNING"). Prose that merely
+    contains an everyday stage word — "The 193-room Delano South Beach closed
+    for renovation in 2024 and is planned to re-open in 2026" — is NOT a cell:
+    the renovation regex reads it (F1b narrowed)."""
+    words = text.split()
+    if not words or len(words) > SIBLING_FRAGMENT_MAX_WORDS:
+        return False
+    toks = _tokens(text)
+    if not toks:
+        return False
+    if toks[0] in _PRINTED_STAGE_TOKENS:
+        # Led by a stage word. In upper-case cell style ("UNDER CONSTRUCTION —
+        # adaptive reuse / renovation …") the cell is printed whatever its note
+        # says; a lower-case everyday word ("existing hotel closed for a
+        # refurbishment", "open … closed for renovation") is prose when a
+        # renovation phrase follows it.
+        lead = words[0]
+        return (lead == lead.upper()) or not _is_renovation(text)
+    upper_style = text == text.upper() and any(c.isalpha() for c in text)
+    return upper_style and bool(set(toks) & _PRINTED_STAGE_TOKENS) and not _is_renovation(text)
 
 
 def _is_sentence_fragment(raw: str) -> bool:

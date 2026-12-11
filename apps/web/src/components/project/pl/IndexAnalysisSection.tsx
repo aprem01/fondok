@@ -72,6 +72,7 @@ import {
   indexPoints,
   indexSeriesInputs,
   indexSeriesSpan,
+  indexSeriesSpanReady,
   NO_CLOSE_DATE_NOTE,
   occFraction,
   posOrNull,
@@ -520,10 +521,17 @@ function Row({
 }
 
 export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
-  const { outputs, settled: outputsSettled } = useEngineOutputs(dealId);
+  const { outputs, settled: outputsSettled, loading: outputsLoading } = useEngineOutputs(dealId);
   const { deal } = useDeal(dealId);
-  const { baseline: historicalBaseline, settled: baselineSettled } = useHistoricalBaseline(dealId);
+  const {
+    baseline: historicalBaseline,
+    settled: baselineSettled,
+    loading: baselineLoading,
+  } = useHistoricalBaseline(dealId);
   const [marketData, setMarketData] = useState<MarketDataAPIResponse | null>(null);
+  // Review pass 2 (F10) — the market fetch has completed for this deal: one of
+  // the three flags the shared index-span gate reads (`indexSeriesSpanReady`).
+  const [marketSettled, setMarketSettled] = useState(false);
   const [methodology, setMethodology] = useState<IndexMethodologyResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -535,7 +543,8 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const toplineByYear = getEngineField<ToplineYearRecord[]>(outputs, 'revenue', 'topline_by_year') ?? [];
 
   useEffect(() => {
-    if (!liveMode) return;
+    setMarketSettled(false);
+    if (!liveMode) { setMarketSettled(true); return; }
     const ctrl = new AbortController();
     setLoading(true);
     // Route through the authenticated api helper (attaches Authorization +
@@ -545,10 +554,12 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
       .then((json) => {
         if (json) setMarketData(json as MarketDataAPIResponse);
         setLoading(false);
+        setMarketSettled(true);
       })
       .catch((e) => {
         if ((e as Error).name === 'AbortError') return;
         setLoading(false);
+        setMarketSettled(true);
       });
     // The analyst's MPI / ARI targets feed "Revenue Opportunity at Target".
     // The methodology panel below does its own read; this one only needs the
@@ -853,7 +864,13 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   // the historical baseline have settled, so this subtitle and the Market
   // tab's caption agree in both states (a document-only deal prints its
   // document span on both; nothing settled prints a span on neither).
-  const seriesSpan = outputsSettled && baselineSettled ? indexSeriesSpan(seriesInputs) : null;
+  // Review pass 2 (F10) — the ONE gate the Market tab also passes
+  // (`indexSeriesSpanReady`), the market fetch and both loading flags included.
+  const seriesSpan = indexSeriesSpanReady({
+    marketSettled, outputsSettled, outputsLoading, baselineSettled, baselineLoading,
+  })
+    ? indexSeriesSpan(seriesInputs)
+    : null;
   const marketTitle = market.segment
     ? `Market — ${market.segment.replace(/_/g, ' ')} segment`
     : 'Market';

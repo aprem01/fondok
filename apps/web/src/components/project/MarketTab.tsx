@@ -54,7 +54,7 @@ import {
   StatementTable,
 } from '@/components/design';
 import IndexAnalysisSection from './pl/IndexAnalysisSection';
-import { compSetKeys, indexSeriesInputs, indexSeriesSpan, type StrTrendAPI } from './pl/indexAnalysisModel';
+import { compSetKeys, indexSeriesInputs, indexSeriesSpan, indexSeriesSpanReady, type StrTrendAPI } from './pl/indexAnalysisModel';
 import { PL_SUB_LABEL, TAB_LABEL } from '@/lib/projectTabs';
 
 // ─── worker payload shapes ──────────────────────────────────────────────────
@@ -2186,13 +2186,18 @@ export default function MarketTab({ projectId }: { projectId: number | string })
 
   // Real aggregated STR/CoStar market data.
   const [marketData, setMarketData] = useState<MarketDataResp | null>(null);
+  // Review pass 2 (F10) — the market fetch has completed for this deal (payload
+  // or not): one of the three flags the shared index-span gate reads.
+  const [marketSettled, setMarketSettled] = useState(false);
   useEffect(() => {
-    if (!isWorkerConnected() || !liveDeal) return;
+    setMarketSettled(false);
+    if (!isWorkerConnected() || !liveDeal) { setMarketSettled(true); return; }
     const ctrl = new AbortController();
     api.market
       .data(dealId, ctrl.signal)
       .then((d) => { if (d) setMarketData(d as MarketDataResp); })
-      .catch(() => { /* silent — empty state covers it */ });
+      .catch(() => { /* silent — empty state covers it */ })
+      .finally(() => { if (!ctrl.signal.aborted) setMarketSettled(true); });
     return () => ctrl.abort();
   }, [dealId, liveDeal]);
 
@@ -2265,8 +2270,12 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const exitCapPct = asPct(exitCapRaw);
 
   const strTrend = marketData?.str_trend ?? null;
-  const indexSeriesInputsLoaded =
-    marketData != null && outputsSettled && !outputsLoading && baselineSettled && !baselineLoading;
+  // Review pass 2 (F10) — the ONE gate the Index Analysis subtitle also passes
+  // (`indexSeriesSpanReady`): the two surfaces cannot disagree on whether to
+  // print the span.
+  const indexSeriesInputsLoaded = indexSeriesSpanReady({
+    marketSettled, outputsSettled, outputsLoading, baselineSettled, baselineLoading,
+  });
   const seriesSpan = indexSeriesInputsLoaded ? indexSeriesSpan(indexSeriesInputs(outputs, historicalBaseline, strTrend)) : null;
   const hasStr = !!(strTrend && (strTrend.subject_occupancy_pct != null || strTrend.subject_adr_usd != null));
   const derivedComp = deriveCompSet(strTrend);

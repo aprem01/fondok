@@ -28,6 +28,44 @@ beforeEach(() => {
   connected = true;
 });
 
+// QA round 6 review pass 2 (F11) — an aborted request for the previous id must
+// not clear `loading` while the new id's request is still in flight.
+describe('useHistoricalBaseline · loading across an id change', () => {
+  it('keeps loading=true until the NEW id resolves, even though the old request aborted', async () => {
+    const pending = new Map<string, (v: unknown) => void>();
+    historicalBaseline.mockImplementation((id: string, signal?: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        pending.set(id, resolve);
+        signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      }),
+    );
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useHistoricalBaseline(id), {
+      initialProps: { id: 'deal-1' },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    rerender({ id: 'deal-2' }); // aborts deal-1's request
+    await waitFor(() => expect(pending.has('deal-2')).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    // The failure scenario: the aborted request's finally used to flip loading false here.
+    expect(result.current.loading).toBe(true);
+    expect(result.current.settled).toBe(false);
+    pending.get('deal-2')!(BASELINE);
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('a switch to an id with nothing to fetch clears loading itself', async () => {
+    historicalBaseline.mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ id }: { id: string | null }) => useHistoricalBaseline(id), {
+      initialProps: { id: 'deal-1' as string | null },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    rerender({ id: null });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.loading).toBe(false);
+  });
+});
+
 describe('useHistoricalBaseline · settled', () => {
   it('starts unsettled with a null baseline and settles once the fetch resolves', async () => {
     let resolve!: (v: unknown) => void;

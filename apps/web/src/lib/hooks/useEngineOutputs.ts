@@ -120,15 +120,36 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRunAt, setLastRunAt] = useState<Date | null>(null);
+  // QA round 6 review pass 2 (F9) — the deal id this hook currently serves. A
+  // response for another id (the deal was switched while its fetch was in
+  // flight) is dropped, never written over the new deal's state.
+  const activeIdRef = useRef<string>(String(dealId));
+
+  // F9 — a deal switch without a remount starts over: `settled` false and no
+  // outputs, so no consumer prints the previous deal's figures (the Market
+  // tab's index span, the Index Analysis subtitle) during the first render
+  // for the new id. Mirrors useHistoricalBaseline.
+  useEffect(() => {
+    if (activeIdRef.current === String(dealId)) return;
+    activeIdRef.current = String(dealId);
+    setSettled(false);
+    setOutputs(null);
+    setPrevious(null);
+    previousRef.current = null;
+    setError(null);
+    setLastRunAt(null);
+  }, [dealId]);
 
   const refresh = useCallback(async () => {
+    const id = String(dealId);
     if (!isWorkerConnected() || !dealId) {
       setSettled(true);
       return;
     }
     setLoading(true);
     try {
-      const data = await api.engines.getAll(String(dealId));
+      const data = await api.engines.getAll(id);
+      if (activeIdRef.current !== id) return; // stale: the deal changed meanwhile
       setError(null);
       // Snapshot previous before swapping.
       setPrevious(previousRef.current);
@@ -142,12 +163,17 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
       );
       if (latest > 0) setLastRunAt(new Date(latest));
     } catch (err: unknown) {
+      if (activeIdRef.current !== id) return; // stale failure: not this deal's
       // Keep the last good snapshot on screen, and say the refresh failed —
       // a failed read is never dressed up as "model not run".
       setError(userMessage(err));
     } finally {
-      setLoading(false);
-      setSettled(true);
+      // A stale request settles nothing: the new id's own refresh owns
+      // `loading` and `settled` from here.
+      if (activeIdRef.current === id) {
+        setLoading(false);
+        setSettled(true);
+      }
     }
   }, [dealId]);
 

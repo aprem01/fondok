@@ -25,6 +25,52 @@ beforeEach(() => {
   connected = true;
 });
 
+// QA round 6 review pass 2 (F9) — a deal switch without a remount must not show
+// the previous deal's outputs as settled for the new id.
+describe('useEngineOutputs · deal id change', () => {
+  it('resets settled and clears outputs when the id changes, then settles again for the new id', async () => {
+    const pending = new Map<string, (v: unknown) => void>();
+    getAll.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useEngineOutputs(id), {
+      initialProps: { id: 'deal-1' },
+    });
+    await waitFor(() => expect(pending.has('deal-1')).toBe(true));
+    pending.get('deal-1')!({ deal_id: 'deal-1', engines: {} });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.outputs?.deal_id).toBe('deal-1');
+
+    rerender({ id: 'deal-2' });
+    // The failure scenario: for the first render(s) of the new id the hook used
+    // to report settled=true with deal-1's outputs still in hand.
+    await waitFor(() => expect(pending.has('deal-2')).toBe(true));
+    expect(result.current.settled).toBe(false);
+    expect(result.current.outputs).toBeNull();
+    pending.get('deal-2')!({ deal_id: 'deal-2', engines: {} });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.outputs?.deal_id).toBe('deal-2');
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('a late response for the previous id is dropped — it never settles or populates the new id', async () => {
+    const pending = new Map<string, (v: unknown) => void>();
+    getAll.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useEngineOutputs(id), {
+      initialProps: { id: 'deal-1' },
+    });
+    await waitFor(() => expect(pending.has('deal-1')).toBe(true));
+    rerender({ id: 'deal-2' });
+    await waitFor(() => expect(pending.has('deal-2')).toBe(true));
+    pending.get('deal-1')!({ deal_id: 'deal-1', engines: {} }); // arrives after the switch
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.settled).toBe(false);
+    expect(result.current.outputs).toBeNull();
+    expect(result.current.loading).toBe(true);
+    pending.get('deal-2')!({ deal_id: 'deal-2', engines: {} });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.outputs?.deal_id).toBe('deal-2');
+  });
+});
+
 describe('useEngineOutputs · settled', () => {
   it('starts unsettled, settles with outputs after a successful fetch', async () => {
     let resolve!: (v: unknown) => void;
