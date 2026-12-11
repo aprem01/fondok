@@ -1,0 +1,613 @@
+"""The IC memo's drafted narrative, ported from the web (QA round 6).
+
+Sam's round-6 finding: the memo PDF printed "•—" under Investment Highlights
+and Key Risks and no Investment Thesis, and deck slide 2 was "•—", while the
+IC Memo tab showed six highlights, five risks and a thesis. The tab builds
+that narrative IN THE BROWSER with a deterministic rule set
+(``buildRecommendation`` in ``apps/web/src/components/project/ICMemoTab.tsx``)
+over the engine outputs; the exports looked for ``key_insights`` /
+``risk_assessment`` memo sections that nothing live ever writes.
+
+This module is the worker-side port of that rule set, string for string:
+
+* :func:`fmt_currency` / :func:`fmt_pct` / :func:`indefinite_article` /
+  :func:`with_article` mirror ``apps/web/src/lib/format.ts`` — including
+  JavaScript's ``toFixed`` rounding (half-up on the exact binary value) and
+  ``toLocaleString('en-US', {currency: 'USD', maximumFractionDigits: 0})``;
+* :func:`build_recommendation` mirrors ``buildRecommendation`` branch for
+  branch, over a ``DealMetrics`` dict with the web's camelCase keys;
+* :func:`extract_metrics` reads those metrics off the export payload
+  (``model``), from the same engine outputs the web's ``extractMetrics``
+  reads (the mapping table is on the function);
+* :func:`effective_narrative` applies the tab's precedence — the analyst's
+  persisted ``memo_thesis`` / ``memo_highlights`` / ``memo_risks`` override
+  wins, else the generated recommendation, else nothing (the builders print
+  "—" and say why).
+
+``tests/fixtures/memo_narrative_parity.json`` is generated from the
+TypeScript rules (``apps/web/__tests__/memoNarrativeParity.test.ts``) and
+``tests/test_memo_narrative_parity.py`` asserts this port reproduces every
+expected string byte for byte. The TypeScript is the source of truth: a rule
+change lands there first, regenerates the fixture, and is then mirrored here.
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import ROUND_HALF_UP, Context, Decimal
+from typing import Any
+
+from .labels import ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE
+from .labels import (
+    ENTRY_NOI_BASIS_EARLIER_RUN as _CODE_EARLIER_RUN,
+)
+from .labels import (
+    ENTRY_NOI_BASIS_PROJECTED as _CODE_PROJECTED,
+)
+from .labels import (
+    ENTRY_NOI_BASIS_RUN_RATE as _CODE_RUN_RATE,
+)
+
+# ─────────────────────────── web constants mirrored ───────────────────────────
+
+#: ``ICMemoTab.IN_PLACE_T12_SOURCE`` — the in-place sentence names its source.
+IN_PLACE_T12_SOURCE = ", per the T-12 P&L"
+#: ``purchasePrice.NOT_YET_OPEN`` / ``NO_PRICE_NA`` — what the web prints for the cap.
+NOT_YET_OPEN = "n/a, not yet open"
+NO_PRICE_NA = "n/a, no purchase price"
+
+IRR_STRONG = 0.15
+IRR_FLOOR = 0.12
+MULT_STRONG = 1.8
+MULT_FLOOR = 1.4
+DSCR_STRONG = 1.3
+DSCR_FLOOR = 1.2
+
+VERDICT_PROCEED = "Proceed"
+VERDICT_CONDITIONS = "Proceed with Conditions"
+VERDICT_DO_NOT = "Do Not Proceed"
+
+_TONE = {VERDICT_PROCEED: "green", VERDICT_CONDITIONS: "amber", VERDICT_DO_NOT: "red"}
+
+#: ``returns.ts`` — the monthly IRR solver's sentinels (10.0 with no outflow,
+#: -0.9999 with no inflow) are never printed as a rate.
+IRR_SENTINEL_HIGH = 10.0
+IRR_SENTINEL_LOW = -0.9999
+
+#: The DealMetrics keys, in the web's order (``ICMemoTab.DealMetrics``).
+DEAL_METRICS_KEYS: tuple[str, ...] = (
+    "propertyName", "location", "propertyType", "keys", "purchasePrice", "pricePerKey",
+    "noi", "capRate", "capNa", "capOnRunRate", "entryBasis", "entryNoi", "inPlaceCap",
+    "t12Ebitda", "t12OutOfDate", "revpar", "adr", "occupancy", "t12Occupancy", "t12Adr",
+    "leveredIrr", "unleveredIrr", "equityMultiple", "dscr", "debtYield", "equity",
+    "holdYears", "renovation", "revenueCagr", "totalRevenue", "totalCost", "loanAmount",
+    "interestRate", "noiMargin", "exitValue", "hasModel",
+)
+
+
+# ─────────────────────────── JavaScript number formatting ───────────────────────────
+
+_DECIMAL_CTX = Context(prec=60, rounding=ROUND_HALF_UP)
+
+
+def to_fixed(x: float | int, digits: int) -> str:
+    """``Number.prototype.toFixed`` — round the EXACT binary value half-up
+    (ties toward the larger magnitude) to ``digits`` decimals.
+
+    ``Decimal(x)`` is the exact binary value, so ``1.005`` rounds to ``1.00``
+    exactly as JavaScript does (the double is a hair under 1.005). A negative
+    value that rounds to zero keeps its sign (``"-0"``), as in JavaScript.
+    """
+    d = Decimal(x) if not isinstance(x, Decimal) else x
+    q = _DECIMAL_CTX.quantize(d, Decimal(1).scaleb(-digits))
+    text = f"{q:f}"
+    if digits == 0 and "." in text:
+        text = text.split(".")[0]
+    return text
+
+
+def js_number_str(v: float | int) -> str:
+    """``String(n)`` for the numbers that reach the narrative (a hold of 5.0 reads "5")."""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def fmt_currency(n: float | int, *, compact: bool = False) -> str:
+    """``format.ts`` ``fmtCurrency``."""
+    if compact:
+        if abs(n) >= 1e9:
+            return f"${to_fixed(n / 1e9, 2)}B"
+        if abs(n) >= 1e6:
+            return f"${to_fixed(n / 1e6, 1)}M"
+        if abs(n) >= 1e3:
+            return f"${to_fixed(n / 1e3, 0)}K"
+        return f"${to_fixed(n, 0)}"
+    # toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}):
+    # half-expand on the exact value, thousands separators, "-$1,234" for negatives.
+    q = _DECIMAL_CTX.quantize(Decimal(n), Decimal(1))
+    sign = "-" if q < 0 else ""
+    return f"{sign}${abs(int(q)):,}"
+
+
+def fmt_pct(n: float | int, decimals: int = 1) -> str:
+    """``format.ts`` ``fmtPct`` — ``(n * 100).toFixed(decimals) + '%'``; the
+    product is taken in double arithmetic first, as the browser does."""
+    return f"{to_fixed(float(n) * 100, decimals)}%"
+
+
+_LEADING_DIGITS = re.compile(r"^(\d+)")
+
+
+def indefinite_article(phrase: str) -> str:
+    """``format.ts`` ``indefiniteArticle`` — "an 8.3%", "an 11%", "an 18-year", "a 7%"."""
+    s = re.sub(r"^[$€£]", "", phrase.strip())
+    m = _LEADING_DIGITS.match(s)
+    if m:
+        digits = m.group(1)
+        whole = int(digits)
+        if whole in (11, 18):
+            return "an"
+        if digits.startswith("8"):
+            return "an"
+        return "a"
+    return "an" if re.match(r"^[aeiou]", s, re.IGNORECASE) else "a"
+
+
+def with_article(phrase: str) -> str:
+    return f"{indefinite_article(phrase)} {phrase}"
+
+
+# ─────────────────────────── the rule set ───────────────────────────
+
+
+def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
+    """``ICMemoTab.buildRecommendation`` over a ``DealMetrics`` dict.
+
+    Returns ``{"verdict", "tone", "thesis", "highlights", "risks"}`` or
+    ``None`` when the deal has no model (``hasModel`` false). Every branch,
+    threshold and sentence is the web's.
+    """
+    if not m.get("hasModel"):
+        return None
+
+    irr = m.get("leveredIrr")
+    mult = m.get("equityMultiple")
+    dscr = m.get("dscr")
+
+    fails_hurdle = (
+        (irr is not None and irr < IRR_FLOOR)
+        or (mult is not None and mult < MULT_FLOOR)
+        or (dscr is not None and dscr < DSCR_FLOOR)
+    )
+    clears_strong = (
+        irr is not None and irr >= IRR_STRONG
+        and mult is not None and mult >= MULT_STRONG
+        and (dscr is None or dscr >= DSCR_STRONG)
+    )
+    if fails_hurdle:
+        verdict = VERDICT_DO_NOT
+    elif clears_strong:
+        verdict = VERDICT_PROCEED
+    else:
+        verdict = VERDICT_CONDITIONS
+    tone = _TONE[verdict]
+
+    hold = m.get("holdYears") if m.get("holdYears") is not None else 5
+    hold_txt = js_number_str(hold)
+    price_per_key = m.get("pricePerKey")
+    basis = f"{fmt_currency(price_per_key, compact=True)}/key" if price_per_key is not None else None
+
+    purchase = m.get("purchasePrice")
+    noi = m.get("noi")
+    entry_noi = m.get("entryNoi")
+    cap_rate = m.get("capRate")
+
+    thesis_bits: list[str] = []
+    if purchase is not None:
+        amount = fmt_currency(purchase, compact=True)
+        thesis_bits.append(f"At {with_article(amount)} basis{f' ({basis})' if basis else ''}")
+    hold_phrase = with_article(f"{hold_txt}-year hold")
+    if irr is not None and mult is not None:
+        thesis_bits.append(
+            f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR and "
+            f"{with_article(f'{to_fixed(mult, 2)}x')} equity multiple over {hold_phrase}"
+        )
+    elif irr is not None:
+        thesis_bits.append(f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR over {hold_phrase}")
+    if cap_rate is not None:
+        cap = f"entering on {with_article(fmt_pct(cap_rate, 1))} entry cap"
+        if m.get("capOnRunRate") and entry_noi is not None:
+            not_the = (
+                f", not the {fmt_currency(noi, compact=True)} projected Year-1 NOI" if noi is not None else ""
+            )
+            thesis_bits.append(
+                f"{cap} against {fmt_currency(entry_noi, compact=True)} of entry NOI ({ENTRY_NOI_BASIS}){not_the}"
+            )
+        elif m.get("entryBasis") == "earlier_run" and entry_noi is not None:
+            thesis_bits.append(
+                f"{cap} against {fmt_currency(entry_noi, compact=True)} of entry NOI ({ENTRY_NOI_EARLIER_RUN_NOTE})"
+            )
+        elif entry_noi is not None or noi is not None:
+            # `!= null`, not truthiness: an entry NOI of exactly $0 still prints "$0".
+            figure = entry_noi if entry_noi is not None else noi
+            thesis_bits.append(f"{cap} against {fmt_currency(figure, compact=True)} of Year-1 NOI")
+        else:
+            thesis_bits.append(cap)
+    thesis = f"{', '.join(thesis_bits)}. " if thesis_bits else ""
+    if verdict == VERDICT_PROCEED:
+        thesis += (
+            "Returns clear our institutional hurdles with debt-service coverage in hand — "
+            "the basis and cash flow support a recommendation to advance."
+        )
+    elif verdict == VERDICT_CONDITIONS:
+        thesis += (
+            "Returns are attractive but sit inside the band where terms, capital plan, or "
+            "downside protection should be firmed up before committing."
+        )
+    else:
+        thesis += (
+            "On the current underwriting the deal does not clear our return or coverage hurdles; "
+            "it should be repriced or restructured before it can be advanced."
+        )
+
+    highlights: list[str] = []
+    if irr is not None:
+        verb = "clears" if irr >= IRR_STRONG else ("approaches" if irr >= IRR_FLOOR else "sits below")
+        highlights.append(
+            f"Levered IRR of {fmt_pct(irr, 1)} {verb} {with_article(f'{round(IRR_STRONG * 100)}%')} "
+            f"target over {with_article(f'{hold_txt}-year hold')}."
+        )
+    if mult is not None:
+        highlights.append(
+            f"Equity multiple of {to_fixed(mult, 2)}x returns {to_fixed(mult, 2)}× invested capital across the hold."  # noqa: RUF001 — the web's glyph
+        )
+    if basis:
+        total = f" ({fmt_currency(purchase, compact=True)} total)" if purchase is not None else ""
+        highlights.append(f"Entry basis of {basis}{total}.")
+    if dscr is not None:
+        quality = "ample" if dscr >= 1.5 else ("solid" if dscr >= DSCR_STRONG else "thin")
+        highlights.append(f"Year-1 DSCR of {to_fixed(dscr, 2)}x provides {quality} debt-service coverage.")
+    revpar = m.get("revpar")
+    occupancy = m.get("occupancy")
+    adr = m.get("adr")
+    if revpar is not None:
+        occ_txt = f" at {fmt_pct(occupancy, 0)} occupancy" if occupancy is not None else ""
+        adr_txt = f" ({fmt_currency(adr)} ADR)" if adr is not None else ""
+        highlights.append(f"Year 1 RevPAR of {fmt_currency(revpar)}{occ_txt}{adr_txt}.")
+    t12_occ = m.get("t12Occupancy")
+    t12_adr = m.get("t12Adr")
+    if t12_occ is not None and t12_adr is not None:
+        highlights.append(
+            f"In-place (T-12) occupancy of {fmt_pct(t12_occ, 0)} at {fmt_currency(t12_adr)} ADR{IN_PLACE_T12_SOURCE}."
+        )
+    debt_yield = m.get("debtYield")
+    if debt_yield is not None and len(highlights) < 5:
+        floors = " clears typical lender floors" if debt_yield >= 0.1 else ""
+        highlights.append(f"Year-1 debt yield of {fmt_pct(debt_yield, 1)}{floors}.")
+
+    risks: list[str] = []
+    if irr is not None and irr < IRR_STRONG:
+        where = "below" if irr < IRR_FLOOR else "near the low end of"
+        risks.append(
+            f"Levered IRR of {fmt_pct(irr, 1)} is {where} our return hurdle — limited margin for underwriting slippage."
+        )
+    if dscr is not None and dscr < DSCR_STRONG:
+        risks.append(f"Year-1 DSCR of {to_fixed(dscr, 2)}x is tight; a NOI shortfall would pressure debt service.")
+    renovation = m.get("renovation")
+    if renovation is not None and renovation > 0:
+        risks.append(
+            f"Business plan requires {fmt_currency(renovation, compact=True)} of renovation — "
+            "execution, timing, and displacement risk to the ramp."
+        )
+    if occupancy is not None and occupancy >= 0.8:
+        risks.append(
+            f"Year 1 occupancy of {fmt_pct(occupancy, 0)} leaves limited occupancy upside; "
+            "RevPAR growth must come from ADR."
+        )
+    cagr = m.get("revenueCagr")
+    if cagr is not None and cagr > 0:
+        risks.append(
+            f"Pro forma assumes {with_article(fmt_pct(cagr, 1))} revenue CAGR — "
+            "a softer demand environment compresses returns."
+        )
+    if debt_yield is not None and debt_yield < 0.1:
+        risks.append(
+            f"Debt yield of {fmt_pct(debt_yield, 1)} is thin — refinance risk if rates stay elevated at exit."
+        )
+    if len(risks) < 3:
+        risks.append(
+            "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple."
+        )
+    if len(risks) < 3:
+        risks.append("Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma.")
+
+    return {
+        "verdict": verdict,
+        "tone": tone,
+        "thesis": thesis,
+        "highlights": highlights[:6],
+        "risks": risks[:6],
+    }
+
+
+# ─────────────────────────── metrics off the export payload ───────────────────────────
+
+
+def _num(v: Any) -> float | None:
+    """The web's ``num``: a finite number or ``None`` (booleans are not numbers)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    f = float(v)
+    if f != f or f in (float("inf"), float("-inf")):
+        return None
+    return f
+
+
+def irr_value(v: Any) -> float | None:
+    """``returns.ts`` ``irrValue`` — a finite, non-sentinel IRR or ``None``."""
+    f = _num(v)
+    if f is None or f >= IRR_SENTINEL_HIGH or f <= IRR_SENTINEL_LOW:
+        return None
+    return f
+
+
+def _closed_at_entry(inv: dict[str, Any]) -> bool:
+    """The payload's record of a closed-at-purchase hotel: ``_build_investment``
+    writes the cap under ``entry_cap_rate_run_rate`` for one, or one of its two
+    closed-only refusals (the dated T-12, "not yet open")."""
+    return (
+        inv.get("entry_cap_rate_run_rate") is not None
+        or bool(inv.get("entry_cap_not_yet_open"))
+        or bool(inv.get("entry_cap_t12_out_of_date"))
+    )
+
+
+def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The web's ``extractMetrics`` over the export payload.
+
+    Every field is read from the block ``load_live_payload`` built from the
+    same engine output the web reads — nothing is re-derived here beyond what
+    the web itself derives (``noiMargin``, the price fallback):
+
+    ======================  ==============================================  ==================================================
+    web field               web source (engine output)                      payload source (``model`` / ``deal``)
+    ======================  ==============================================  ==================================================
+    propertyName            deal.name / project.name                        deal["name"] / model["deal_name"]
+    location                deal.city                                       deal["city"] / model["location"]
+    propertyType            deal.brand · deal.service                       deal["brand"] · deal["service"]
+    keys                    deal.keys (> 0)                                 model["keys"] / deal["keys"]
+    purchasePrice           capital.uses[/purchase/].amount                 investment_engine.purchase_price_usd
+                            ?? price_per_key x keys                         ?? price_per_key_usd x keys
+    pricePerKey             capital.price_per_key                           investment_engine.price_per_key_usd
+    noi                     expense.years[0].noi_institutional ?? .noi      investment_engine.year1_noi_before_reserve_usd
+    capRate                 closedAtEntry().cap ?? noi ÷ price              investment_engine.entry_cap_rate_run_rate
+                                                                            ?? entry_cap_rate_year1_uw
+    capNa                   closedAtEntry().na                              entry_cap_t12_out_of_date / _not_yet_open / _no_price
+    capOnRunRate            closedAtEntry().normalized                      entry_noi_basis == run_rate and (closed or
+                                                                            |entry NOI - Year-1 NOI| > 0.5)
+    entryBasis              closedAtEntry().entryBasis                      entry_noi_basis → held_index / earlier_run /
+                                                                            projected; "closed" with no entry NOI
+    entryNoi                expense.run_rate_noi_at_entry                   entry_noi_usd when basis is run_rate / earlier_run
+    inPlaceCap              t12_ebitda ÷ price                              investment_engine.entry_cap_rate_t12
+    t12Ebitda               expense.t12_ebitda                              investment_engine.t12_noi_before_reserve_usd
+    t12OutOfDate            closedAtEntry().outOfDate                       investment_engine.entry_cap_t12_out_of_date
+    revpar / adr /          revenue.years[0].revpar / adr / occupancy       revenue_engine.year1_revpar_usd / year1_adr_usd /
+    occupancy               (adr null when occupancy is 0)                  year1_occupancy (same rule)
+    t12Occupancy / t12Adr   revenue.topline_by_year[0].t12_occupancy/_adr   revenue_engine.t12_occupancy / t12_adr
+    leveredIrr/unleveredIrr headlineReturns(returns) (sentinel-free)         returns_engine.levered_irr / unlevered_irr
+    equityMultiple          returns.equity_multiple                         returns_engine.equity_multiple
+    holdYears               returns.hold_years                              returns_engine.hold_years
+    exitValue               returns.gross_sale_price                        returns_engine.gross_sale_price_usd
+    dscr / debtYield        debt.year_one_dscr / year_one_debt_yield        debt_engine.year1_dscr / year1_debt_yield
+    interestRate            debt.interest_rate                              debt_engine.interest_rate_pct
+    loanAmount              capital.debt_amount                             debt_engine.loan_amount_usd
+    equity                  capital.equity_amount                           sources[label == Equity].amount
+    renovation              capital.uses[/renovat/].amount                  investment_engine.renovation_budget_usd
+    revenueCagr             revenue.total_revenue_cagr                      revenue_engine.total_revenue_cagr
+    totalRevenue            revenue.years[0].total_revenue                  revenue_engine.year1_total_revenue_usd
+    totalCost               capital.total_capital                           investment_engine.total_capital_usd
+    noiMargin               noi ÷ totalRevenue                              same
+    hasModel                leveredIrr ?? equityMultiple ?? revpar          same
+    ======================  ==============================================  ==================================================
+
+    Two readings the payload cannot separate are documented here rather than
+    guessed: ``capNa`` prints "n/a, no purchase price" for ``entry_cap_no_price``
+    whether the hotel is closed or open (the web says it only for a closed
+    one); and the purchase-price fallback multiplies the payload's
+    ``price_per_key_usd`` (the web multiplies ``capital.price_per_key``) —
+    the same engine figure under its export name.
+    """
+    deal = deal or {}
+    inv = model.get("investment_engine") or {}
+    ret = model.get("returns_engine") or {}
+    debt = model.get("debt_engine") or {}
+    rev = model.get("revenue_engine") or {}
+
+    keys_raw = model.get("keys") if model.get("keys") is not None else deal.get("keys")
+    keys = int(keys_raw) if isinstance(keys_raw, (int, float)) and not isinstance(keys_raw, bool) and keys_raw > 0 else None
+
+    price_per_key = _num(inv.get("price_per_key_usd"))
+    purchase = _num(inv.get("purchase_price_usd"))
+    if purchase is None and price_per_key is not None and keys is not None:
+        purchase = price_per_key * keys
+
+    noi = _num(inv.get("year1_noi_before_reserve_usd"))
+    entry_noi_usd = _num(inv.get("entry_noi_usd"))
+    code = inv.get("entry_noi_basis") if entry_noi_usd is not None else None
+    closed = _closed_at_entry(inv)
+    if code == _CODE_RUN_RATE:
+        entry_basis = "held_index"
+    elif code == _CODE_EARLIER_RUN or (entry_noi_usd is not None and code != _CODE_PROJECTED):
+        # An entry NOI with no stamp at all is an earlier run's (``labels.entry_basis_is_earlier_run``).
+        entry_basis = "earlier_run"
+    elif entry_noi_usd is not None:
+        entry_basis = "projected"
+    else:
+        entry_basis = "closed" if closed else "projected"
+    # The web's ``entryNoi`` is the engine's ``run_rate_noi_at_entry`` only; the
+    # projected fallback leaves it null and ``noi`` stands in downstream.
+    entry_noi = entry_noi_usd if entry_basis in ("held_index", "earlier_run") else None
+
+    cap_rate = _num(inv.get("entry_cap_rate_run_rate"))
+    if cap_rate is None:
+        cap_rate = _num(inv.get("entry_cap_rate_year1_uw"))
+    out_of_date = inv.get("entry_cap_t12_out_of_date")
+    out_of_date = out_of_date if isinstance(out_of_date, str) and out_of_date else None
+    if out_of_date is not None:
+        cap_na: str | None = f"n/a, {out_of_date}"
+    elif inv.get("entry_cap_not_yet_open"):
+        cap_na = NOT_YET_OPEN
+    elif inv.get("entry_cap_no_price"):
+        cap_na = NO_PRICE_NA
+    else:
+        cap_na = None
+    cap_on_run_rate = (
+        entry_basis == "held_index"
+        and entry_noi is not None
+        and (closed or (noi is not None and abs(entry_noi - noi) > 0.5))
+    )
+
+    levered = irr_value(ret.get("levered_irr"))
+    unlevered = irr_value(ret.get("unlevered_irr"))
+    equity_multiple = _num(ret.get("equity_multiple"))
+
+    revpar = _num(rev.get("year1_revpar_usd"))
+    occupancy = _num(rev.get("year1_occupancy"))
+    adr = _num(rev.get("year1_adr_usd")) if occupancy != 0 else None
+    total_revenue = _num(rev.get("year1_total_revenue_usd"))
+
+    equity = None
+    for row in model.get("sources") or []:
+        if isinstance(row, dict) and str(row.get("label", "")).strip().lower() == "equity":
+            equity = _num(row.get("amount"))
+            break
+
+    brand = deal.get("brand") or model.get("brand")
+    service = deal.get("service")
+    type_parts = [p for p in (brand, service) if isinstance(p, str) and p]
+    property_type = " · ".join(type_parts) if type_parts else (service if isinstance(service, str) else None)
+
+    name = deal.get("name") or model.get("deal_name") or "Untitled deal"
+    location = deal.get("city") or deal.get("location") or model.get("location")
+
+    return {
+        "propertyName": str(name),
+        "location": str(location) if location else None,
+        "propertyType": property_type,
+        "keys": keys,
+        "purchasePrice": purchase,
+        "pricePerKey": price_per_key,
+        "noi": noi,
+        "capRate": cap_rate,
+        "capNa": cap_na,
+        "capOnRunRate": cap_on_run_rate,
+        "entryBasis": entry_basis,
+        "entryNoi": entry_noi,
+        "inPlaceCap": _num(inv.get("entry_cap_rate_t12")),
+        "t12Ebitda": _num(inv.get("t12_noi_before_reserve_usd")),
+        "t12OutOfDate": out_of_date,
+        "revpar": revpar,
+        "adr": adr,
+        "occupancy": occupancy,
+        "t12Occupancy": _num(rev.get("t12_occupancy")),
+        "t12Adr": _num(rev.get("t12_adr")),
+        "leveredIrr": levered,
+        "unleveredIrr": unlevered,
+        "equityMultiple": equity_multiple,
+        "dscr": _num(debt.get("year1_dscr")),
+        "debtYield": _num(debt.get("year1_debt_yield")),
+        "equity": equity,
+        "holdYears": _num(ret.get("hold_years")),
+        "renovation": _num(inv.get("renovation_budget_usd")),
+        "revenueCagr": _num(rev.get("total_revenue_cagr")),
+        "totalRevenue": total_revenue,
+        "totalCost": _num(inv.get("total_capital_usd")),
+        "loanAmount": _num(debt.get("loan_amount_usd")),
+        "interestRate": _num(debt.get("interest_rate_pct")),
+        "noiMargin": noi / total_revenue if noi is not None and total_revenue else None,
+        "exitValue": _num(ret.get("gross_sale_price_usd")),
+        "hasModel": levered is not None or equity_multiple is not None or revpar is not None,
+    }
+
+
+# ─────────────────────────── the effective narrative ───────────────────────────
+
+#: Why the narrative is empty — the one honest sentence every builder prints.
+NARRATIVE_EMPTY_DETAIL = (
+    "no analyst text recorded on the deal and no completed model run to draft one from"
+)
+
+
+def effective_narrative(
+    model: dict[str, Any],
+    overrides: dict[str, Any] | None,
+    deal: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The narrative the IC Memo tab shows, with its precedence.
+
+    ``effThesis = thesisText ?? rec?.thesis``, ``effHighlights = highlights ??
+    rec.highlights``, ``effRisks = risks ?? rec.risks`` (ICMemoTab): the
+    analyst's persisted override wins per section, else the generated
+    recommendation, else empty. ``source`` names which one each section is
+    (``"analyst"`` / ``"generated"`` / ``None`` for empty) so a reader can
+    tell drafted prose from the analyst's.
+    """
+    from ..memo_overrides import _clean_str, _points
+
+    ovr = overrides if isinstance(overrides, dict) else {}
+    rec = build_recommendation(extract_metrics(model, deal))
+
+    thesis_override = _clean_str(ovr.get("memo_thesis"))
+    highlights_override = _points(ovr.get("memo_highlights"))
+    risks_override = _points(ovr.get("memo_risks"))
+
+    thesis = thesis_override or (rec["thesis"] if rec else "")
+    highlights = highlights_override or (list(rec["highlights"]) if rec else [])
+    risks = risks_override or (list(rec["risks"]) if rec else [])
+
+    def src(override_present: bool, generated_present: bool) -> str | None:
+        if override_present:
+            return "analyst"
+        return "generated" if generated_present else None
+
+    return {
+        "thesis": thesis,
+        "highlights": highlights,
+        "risks": risks,
+        "verdict": rec["verdict"] if rec else None,
+        "tone": rec["tone"] if rec else None,
+        "source": {
+            "thesis": src(thesis_override is not None, bool(rec and rec["thesis"])),
+            "highlights": src(bool(highlights_override), bool(rec and rec["highlights"])),
+            "risks": src(bool(risks_override), bool(rec and rec["risks"])),
+        },
+    }
+
+
+def narrative_for(model: dict[str, Any], deal: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What a builder prints: the payload's ``memo_narrative`` when the live
+    loader wrote one, else the generated narrative off the payload's own
+    figures (no overrides are known on this path)."""
+    narrative = model.get("memo_narrative")
+    if isinstance(narrative, dict):
+        return narrative
+    return effective_narrative(model, None, deal)
+
+
+__all__ = [
+    "DEAL_METRICS_KEYS",
+    "IN_PLACE_T12_SOURCE",
+    "NARRATIVE_EMPTY_DETAIL",
+    "build_recommendation",
+    "effective_narrative",
+    "extract_metrics",
+    "fmt_currency",
+    "fmt_pct",
+    "indefinite_article",
+    "irr_value",
+    "js_number_str",
+    "narrative_for",
+    "to_fixed",
+    "with_article",
+]
