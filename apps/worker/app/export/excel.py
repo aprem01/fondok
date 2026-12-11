@@ -357,17 +357,49 @@ def _write_value(
     0 / 0% / $0 carrying a number format.
     """
     if value is None:
-        c = ws.cell(row=row, column=col, value=unavailable(code, missing, concept))
-        c.font = _NA_FONT
+        _write_text(ws, row, col, unavailable(code, missing, concept), font=_NA_FONT)
+        return
+    if isinstance(value, str):
+        # A payload string is prose, never a formula (Sam QA round 6).
+        _write_text(ws, row, col, value, fmt=fmt)
         return
     c = ws.cell(row=row, column=col, value=value)
     if fmt:
         c.number_format = fmt
 
 
-def _write_note(ws: Worksheet, row: int, col: int, text: str) -> None:
+def _write_text(
+    ws: Worksheet,
+    row: int,
+    col: int,
+    text: Any,
+    *,
+    font: Font | None = None,
+    fmt: str | None = None,
+):
+    """Write a cell whose string value is TEXT, never a formula.
+
+    openpyxl types any string that starts with ``=`` as a formula, so a note
+    such as ``"= Entry NOI ÷ Purchase Price"`` (Assumptions C18 / C20) opened
+    in Excel as ``#N/A`` and a repair prompt (Sam QA round 6, 2026-12-10).
+    Every string this module writes that is prose — notes, labels, payload
+    strings — goes through here and is pinned to the shared-string type
+    ``"s"``; the three real formulas (``_write_ratio``, the two ``=SUM``
+    totals) are written with ``ws.cell`` directly and stay typed ``"f"``.
+    A non-string ``text`` (a number, ``None``) is written as-is.
+    """
     c = ws.cell(row=row, column=col, value=text)
-    c.font = _NA_FONT
+    if isinstance(text, str):
+        c.data_type = "s"
+    if font is not None:
+        c.font = font
+    if fmt:
+        c.number_format = fmt
+    return c
+
+
+def _write_note(ws: Worksheet, row: int, col: int, text: str) -> None:
+    _write_text(ws, row, col, text, font=_NA_FONT)
 
 
 def _is_number(v: Any) -> bool:
@@ -970,7 +1002,8 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                 )
             else:
                 _write_value(ws, row, 2, val, fmt, concept=concept, missing=missing)
-            ws.cell(row=row, column=3, value=note)
+            # The note is prose even when it reads "= Entry NOI ÷ Purchase Price".
+            _write_text(ws, row, 3, note)
             row_of[label] = row
             row += 1
         if section_name == "Senior Debt" and src.get("benchmark_note"):
@@ -988,7 +1021,7 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
         _style_subhead_row(ws, row, 3)
         row += 1
         for s in synthesized:
-            ws.cell(row=row, column=1, value=str(s.get("field") or s.get("line")))
+            _write_text(ws, row, 1, str(s.get("field") or s.get("line")))
             _write_value(ws, row, 2, s.get("value"), USD_FMT, concept="expense.synthesized_line",
                          missing="synthesized line carries no value")
             _write_note(
@@ -1034,7 +1067,7 @@ def _su_table(
     total = _sum_strict(*amounts)
     first = row
     for x, amt in zip(lines, amounts, strict=True):
-        ws.cell(row=row, column=1, value=str(x.get("label", "")))
+        _write_text(ws, row, 1, str(x.get("label", "")))
         _write_value(
             ws, row, 2, amt, USD_FMT, concept=concept,
             missing=f"{x.get('label', what)} line carries no amount",
@@ -1095,7 +1128,7 @@ def _build_proforma(wb: Workbook, model: dict[str, Any]) -> None:
             code=ReasonCode.ENGINE_SKIPPED,
         )
     for r, line in enumerate(lines, start=2):
-        ws.cell(row=r, column=1, value=line["label"])
+        _write_text(ws, r, 1, line["label"])
         for i, key in enumerate(["y1", "y2", "y3", "y4", "y5"], start=2):
             v = _as_float(line.get(key))
             _write_value(
@@ -1111,7 +1144,7 @@ def _build_proforma(wb: Workbook, model: dict[str, Any]) -> None:
 
     period_row = len(lines) + 3
     ws.cell(row=period_row, column=1, value="Period:").font = Font(italic=True)
-    ws.cell(row=period_row, column=2, value=pl.get("year1_period", "")).font = Font(italic=True)
+    _write_text(ws, period_row, 2, pl.get("year1_period", ""), font=Font(italic=True))
     ws.cell(row=period_row + 1, column=1, value="Note: figures in USD (whole dollars).").font = Font(italic=True, color="6B7280")
 
     _autosize(ws, [30, 16, 16, 16, 16, 16, 12])
@@ -1266,7 +1299,7 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
             if not isinstance(r, dict):
                 continue
             concept = f"returns.exit_schedule[{i}]"
-            ws.cell(row=row, column=1, value=exit_row_label(r, model.get("deal_years")))
+            _write_text(ws, row, 1, exit_row_label(r, model.get("deal_years")))
             if r.get("status") != "computed":
                 code = coerce_reason(r.get("reason"))
                 _write_note(
@@ -1377,7 +1410,7 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         return
 
     ws.cell(row=row, column=1, value="Structure").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=p.get("structure") or refuse(
+    _write_text(ws, row, 2, p.get("structure") or refuse(
         ReasonCode.NO_SOURCE, "no structure on the partnership engine output", "partnership.structure"
     ))
     row += 1
@@ -1412,7 +1445,7 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         )
         row += 1
     for t in tiers:
-        ws.cell(row=row, column=1, value=str(t.get("label") or refuse(
+        _write_text(ws, row, 1, str(t.get("label") or refuse(
             ReasonCode.NO_SOURCE, "waterfall tier has no label", "partnership.waterfall.label"
         )))
         _write_value(ws, row, 2, t.get("hurdle_rate"), PCT_FMT, concept="partnership.waterfall.hurdle",
@@ -1468,32 +1501,32 @@ def _build_variance(wb: Workbook, model: dict[str, Any]) -> None:
     }
 
     for r, f in enumerate(flags, start=2):
-        ws.cell(row=r, column=1, value=f.get("flag_id", ""))
+        _write_text(ws, r, 1, f.get("flag_id", ""))
         sev = f.get("severity", "INFO")
-        sev_cell = ws.cell(row=r, column=2, value=sev)
+        sev_cell = _write_text(ws, r, 2, sev)
         sev_cell.fill = severity_fills.get(sev, severity_fills["INFO"])
         sev_cell.font = Font(bold=True)
-        ws.cell(row=r, column=3, value=f.get("metric", ""))
+        _write_text(ws, r, 3, f.get("metric", ""))
         if "broker_value" in f:
-            ws.cell(row=r, column=4, value=f["broker_value"])
+            _write_text(ws, r, 4, f["broker_value"])
         elif "value" in f:
-            ws.cell(row=r, column=4, value=f["value"])
+            _write_text(ws, r, 4, f["value"])
         if "t12_value" in f:
-            ws.cell(row=r, column=5, value=f["t12_value"])
+            _write_text(ws, r, 5, f["t12_value"])
         elif "threshold_max" in f:
-            ws.cell(row=r, column=5, value=f"{f.get('threshold_min','')}–{f.get('threshold_max','')}")
+            _write_text(ws, r, 5, f"{f.get('threshold_min','')}–{f.get('threshold_max','')}")
         if "variance_pct" in f:
             v = ws.cell(row=r, column=6, value=f["variance_pct"])
             v.number_format = PCT_FMT
         elif "variance_pct_pts" in f:
             ws.cell(row=r, column=6, value=f"{f['variance_pct_pts']} pts")
-        ws.cell(row=r, column=7, value=f.get("recommended_action", ""))
+        _write_text(ws, r, 7, f.get("recommended_action", ""))
         ws.cell(row=r, column=7).alignment = Alignment(wrap_text=True, vertical="top")
         if f.get("diligence_status"):
             dil = str(f["diligence_status"])
             if f.get("diligence_note"):
                 dil = f"{dil} — {f['diligence_note']}"
-            ws.cell(row=r, column=8, value=dil)
+            _write_text(ws, r, 8, dil)
             ws.cell(row=r, column=8).alignment = Alignment(wrap_text=True, vertical="top")
         tech_parts: list[str] = []
         if f.get("rule_id"):
@@ -1501,7 +1534,7 @@ def _build_variance(wb: Workbook, model: dict[str, Any]) -> None:
         if f.get("raw_fields"):
             tech_parts.append("fields " + ", ".join(str(p) for p in f["raw_fields"]))
         if tech_parts:
-            ws.cell(row=r, column=9, value=" · ".join(tech_parts))
+            _write_text(ws, r, 9, " · ".join(tech_parts))
             ws.cell(row=r, column=9).alignment = Alignment(wrap_text=True, vertical="top")
 
     _autosize(ws, [10, 12, 22, 18, 18, 14, 60, 22, 48])
@@ -1518,13 +1551,13 @@ def _build_market_comps(wb: Workbook, model: dict[str, Any]) -> None:
     _style_header_row(ws, 1, len(headers))
 
     for r, c in enumerate(comps, start=2):
-        ws.cell(row=r, column=1, value=c.get("name", ""))
+        _write_text(ws, r, 1, c.get("name", ""))
         ws.cell(row=r, column=2, value=c.get("keys")).number_format = INT_FMT
-        ws.cell(row=r, column=3, value=c.get("date", ""))
-        ws.cell(row=r, column=4, value=c.get("price", ""))
-        ws.cell(row=r, column=5, value=c.get("per_key", c.get("perKey", "")))
-        ws.cell(row=r, column=6, value=c.get("cap", ""))
-        ws.cell(row=r, column=7, value=c.get("buyer", ""))
+        _write_text(ws, r, 3, c.get("date", ""))
+        _write_text(ws, r, 4, c.get("price", ""))
+        _write_text(ws, r, 5, c.get("per_key", c.get("perKey", "")))
+        _write_text(ws, r, 6, c.get("cap", ""))
+        _write_text(ws, r, 7, c.get("buyer", ""))
 
     _autosize(ws, [32, 8, 14, 14, 14, 12, 26])
     _freeze_top(ws, row=2)
@@ -1674,10 +1707,10 @@ def _build_renovation_plan(wb: Workbook, pip: dict[str, Any] | None) -> bool:
 
     row = 2
     ws.cell(row=row, column=1, value="Closure Strategy").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=strategy_label)
+    _write_text(ws, row, 2, strategy_label)
     row += 1
     ws.cell(row=row, column=1, value="Brand").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=pip.get("brand") or refuse(
+    _write_text(ws, row, 2, pip.get("brand") or refuse(
         ReasonCode.NO_SOURCE, "PIP spec carries no brand", "pip.brand"
     ))
     row += 1
@@ -1842,13 +1875,13 @@ def _build_op_ratio_provenance(wb: Workbook, op_prov: dict[str, Any] | None) -> 
             "op_ratio.document_id",
         )
 
-        ws.cell(row=row, column=1, value=field)
+        _write_text(ws, row, 1, field)
         # Value-formatting heuristic — fractions get pct, big numbers get $.
         fmt = PCT_FMT if isinstance(value, (int, float)) and 0 <= value <= 1 else USD_FMT
         _write_value(ws, row, 2, value, fmt, concept="op_ratio.value",
                      missing=f"{field} resolved without a value")
-        ws.cell(row=row, column=3, value=_SOURCE_DISPLAY(source))
-        ws.cell(row=row, column=4, value=str(doc))
+        _write_text(ws, row, 3, _SOURCE_DISPLAY(source))
+        _write_text(ws, row, 4, str(doc))
 
         # Row tint by source
         fill = _SOURCE_ROW_FILL.get(source)
@@ -1864,10 +1897,10 @@ def _build_op_ratio_provenance(wb: Workbook, op_prov: dict[str, Any] | None) -> 
         _style_subhead_row(ws, row, len(headers))
         row += 1
         for s in synthesized:
-            ws.cell(row=row, column=1, value=str(s.get("field") or s.get("line")))
+            _write_text(ws, row, 1, str(s.get("field") or s.get("line")))
             _write_value(ws, row, 2, s.get("value"), USD_FMT, concept="expense.synthesized_line",
                          missing="synthesized line carries no value")
-            ws.cell(row=row, column=3, value=_SOURCE_DISPLAY(str(s.get("source") or "seed")))
+            _write_text(ws, row, 3, _SOURCE_DISPLAY(str(s.get("source") or "seed")))
             _write_note(ws, row, 4, str(s.get("reason") or ""))
             row += 1
 
@@ -2161,7 +2194,7 @@ def _build_comparable_sales(wb: Workbook, comp_sales: dict[str, Any] | None) -> 
     _style_subhead_row(ws, row, 6)
     row += 1
     for note in comp_sales.get("weighting_notes") or []:
-        ws.cell(row=row, column=1, value=str(note)).alignment = Alignment(wrap_text=True)
+        _write_text(ws, row, 1, str(note)).alignment = Alignment(wrap_text=True)
         row += 1
     row += 1
 
@@ -2176,10 +2209,10 @@ def _build_comparable_sales(wb: Workbook, comp_sales: dict[str, Any] | None) -> 
     row += 1
     excluded_fill = PatternFill("solid", fgColor="FEE2E2")
     for txn in txns:
-        ws.cell(row=row, column=1, value=txn.get("property_name") or "")
-        ws.cell(row=row, column=2, value=txn.get("city") or "")
+        _write_text(ws, row, 1, txn.get("property_name") or "")
+        _write_text(ws, row, 2, txn.get("city") or "")
         date_val = txn.get("sale_date") or ""
-        ws.cell(row=row, column=3, value=str(date_val))
+        _write_text(ws, row, 3, str(date_val))
         keys_v = _as_float(txn.get("keys"))
         ws.cell(row=row, column=4, value=int(keys_v) if keys_v is not None else None).number_format = INT_FMT
         for col, key in ((5, "sale_price_usd"), (6, "sale_price_per_key_usd"), (7, "noi_usd")):
@@ -2288,7 +2321,7 @@ def _build_historical_baseline(wb: Workbook, baseline: dict[str, Any] | None) ->
         row += 1
         walk_start = row
         for d in walk[:5]:
-            ws.cell(row=row, column=1, value=line_label(d.get("line")))
+            _write_text(ws, row, 1, line_label(d.get("line")))
             yr = _as_float(d.get("year"))
             ws.cell(row=row, column=2, value=int(yr) if yr is not None else None)
             ws.cell(row=row, column=3, value=_as_float(d.get("value"))).number_format = USD_FMT
@@ -2335,7 +2368,7 @@ def _build_str_forecast(wb: Workbook, str_forecast: dict[str, Any] | None) -> bo
     row = 2
     # Historical rows
     for m in historical:
-        ws.cell(row=row, column=1, value=str(m.get("period") or ""))
+        _write_text(ws, row, 1, str(m.get("period") or ""))
         ws.cell(row=row, column=2, value=_as_float(m.get("revpar"))).number_format = USD_FMT
         # Forecast columns left blank for historical rows; a month without
         # a comp-set reading stays blank too.
@@ -2353,7 +2386,7 @@ def _build_str_forecast(wb: Workbook, str_forecast: dict[str, Any] | None) -> bo
         b = base[i] if i < len(base) else {}
         u = upside[i] if i < len(upside) else {}
         period = b.get("period") or d.get("period") or u.get("period") or ""
-        ws.cell(row=row, column=1, value=str(period))
+        _write_text(ws, row, 1, str(period))
         # Historical RevPAR column intentionally blank for forecast rows.
         if d:
             ws.cell(row=row, column=3, value=_as_float(d.get("revpar"))).number_format = USD_FMT
@@ -2410,7 +2443,7 @@ def _build_named_scenarios(
     ws.cell(row=2, column=1, value="Description").font = Font(italic=True)
     col = 2
     for s in [base] + others:
-        cell = ws.cell(row=2, column=col, value=s.get("description") or "")
+        cell = _write_text(ws, 2, col, s.get("description") or "")
         cell.alignment = Alignment(wrap_text=True)
         cell.font = Font(italic=True, color="6B7280")
         col += 2
@@ -2476,7 +2509,7 @@ def _build_loi_appendix(wb: Workbook, loi: dict[str, Any] | None) -> bool:
         if line.strip() == "---":
             row += 1
             continue
-        cell = ws.cell(row=row, column=1, value=line)
+        cell = _write_text(ws, row, 1, line)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
         if line.startswith("# "):
             cell.value = line[2:].strip()
@@ -2545,11 +2578,11 @@ def _build_refusals(wb: Workbook, refusals: list[Any] | None) -> bool:
 
     row = 3
     for concept, where, code, meaning in rows:
-        ws.cell(row=row, column=1, value=concept)
-        cell = ws.cell(row=row, column=2, value=where)
+        _write_text(ws, row, 1, concept)
+        cell = _write_text(ws, row, 2, where)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-        ws.cell(row=row, column=3, value=code)
-        ws.cell(row=row, column=4, value=meaning)
+        _write_text(ws, row, 3, code)
+        _write_text(ws, row, 4, meaning)
         row += 1
 
     ws.cell(
