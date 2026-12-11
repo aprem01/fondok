@@ -534,9 +534,13 @@ def _model_with(refi: dict | None, exit_fee: float | None = None) -> dict:
     else:
         model["refi_engine"] = refi
     if exit_fee is not None:
+        # Sam QA round 6: the column is "Exit costs" = selling + transfer tax +
+        # lender fee; with the other two components 0 / absent, the lender fee
+        # is the whole figure, so $123,456 is what both exports print.
         ret = dict(model["returns_engine"])
         ret["exit_schedule"] = [
-            {**r, "loan_exit_fee_usd": exit_fee} for r in ret.get("exit_schedule") or []
+            {**r, "loan_exit_fee_usd": exit_fee, "selling_costs_usd": 0.0, "transfer_tax_usd": None}
+            for r in ret.get("exit_schedule") or []
         ]
         model["returns_engine"] = ret
     return model
@@ -573,9 +577,11 @@ def test_excel_and_memo_exit_tables_show_the_exit_fee(tmp_path: Path) -> None:
     model = _model_with(None, exit_fee=123_456.0)
     out = build_excel("x", model, tmp_path / "e.xlsx")
     flat = [v for r in _flat(out, "Returns") for v in r]
-    assert "Exit fees" in flat and 123_456.0 in flat
+    assert "Exit costs" in flat and 123_456.0 in flat
+    assert "Exit fees" not in flat
     html_out = _render_html_body(kimpton_memo(), model)
-    assert "Exit fees" in html_out and "$123,456" in html_out
+    assert "Exit costs" in html_out and "$123,456" in html_out
+    assert "Exit fees" not in html_out
 
 
 def test_memo_states_the_refinance_or_that_none_is_modelled() -> None:

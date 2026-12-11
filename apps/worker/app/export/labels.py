@@ -304,12 +304,100 @@ EXIT_SCHEDULE_COLUMNS: tuple[str, ...] = (
     "Exit NOI",
     "Gross sale",
     "Loan payoff",
-    "Exit fees",
+    "Exit costs",
     "Net proceeds",
     "Unlevered IRR",
     "Levered IRR",
     "Equity multiple",
 )
+#: Sam QA round 6 (2026-12-10) — the schedule's fifth column read "Exit fees"
+#: and printed the LENDER exit fee alone ($0 on Kimpton) while the selling
+#: costs it subtracts ($940,941) appeared nowhere, so gross - payoff - fees did
+#: not foot to net. The column is now every cost the sale bears, and the
+#: caption under the table (Excel and memo) says how the columns tie.
+EXIT_COST_COMPONENTS: tuple[str, ...] = ("selling_costs_usd", "transfer_tax_usd", "loan_exit_fee_usd")
+EXIT_COSTS_NOTE = (
+    "Exit costs = selling costs + transfer tax + lender exit fee; "
+    "Net proceeds = gross sale − exit costs − loan payoff."  # noqa: RUF001 — typographic minus, as on the web
+)
+#: Excel Partnership sheet (Sam QA round 6) — the tier table's share columns
+#: and the sentence under it. ``gp_split`` is the GP's WHOLE share of a band,
+#: co-invest included; the promote is only the part above its pro-rata.
+PARTNERSHIP_TIER_GP_SHARE = "GP share of tier"
+PARTNERSHIP_TIER_LP_SHARE = "LP share of tier"
+PARTNERSHIP_TIER_SHARE_NOTE = (
+    "The GP's tier share includes its co-invest; "
+    "the promote is the GP share above its pro-rata."
+)
+#: Excel Returns / Assumptions (Sam QA round 6) — the web's two names for the
+#: two sale figures: "Net Sale Proceeds" is gross sale - selling costs (before
+#: the loan payoff, the Returns tab's definition); "Net exit proceeds" is the
+#: engine's ``net_proceeds``, net to equity after the payoff.
+NET_SALE_PROCEEDS_LABEL = "Net Sale Proceeds"
+NET_SALE_PROCEEDS_NOTE = "= Gross Sale Price − Selling Costs (before the loan payoff)"  # noqa: RUF001
+NET_SALE_PROCEEDS_MISSING = "gross sale price or selling costs not on the deal's returns engine output"
+NET_EXIT_PROCEEDS_LABEL = "Net exit proceeds"
+NET_EXIT_PROCEEDS_NOTE = "Net to equity after the loan payoff (the engine's net proceeds)"
+EXIT_LOAN_PAYOFF_LABEL = "Loan payoff"
+EXIT_LOAN_PAYOFF_NOTE = "Balance repaid at the selected exit (Returns by Exit Year)"
+EXIT_LOAN_PAYOFF_MISSING = "no loan payoff on the selected exit-year row of the deal's returns engine output"
+
+
+def exit_costs_usd(row: Any) -> float | None:
+    """Every cost an exit-year row's sale bears — selling costs + transfer tax
+    + lender exit fee — summed over the components the payload STATES, rounded
+    to cents; ``None`` when the row carries none of the three (rendered as the
+    dash / "not available"), never a 0 standing in for a missing figure."""
+    if not isinstance(row, dict):
+        return None
+    parts: list[float] = []
+    for key in EXIT_COST_COMPONENTS:
+        v = row.get(key)
+        if v is None or v == "":
+            continue
+        try:
+            parts.append(abs(float(v)))
+        except (TypeError, ValueError):
+            continue
+    if not parts:
+        return None
+    return round(sum(parts), 2)
+
+
+def net_sale_proceeds_usd(ret: Any) -> float | None:
+    """The web Returns tab's "Net Sale Proceeds": gross sale price - |selling
+    costs| (transfer tax is NOT subtracted there), from the payload's own two
+    figures; ``None`` when either is absent."""
+    if not isinstance(ret, dict):
+        return None
+    gross, selling = ret.get("gross_sale_price_usd"), ret.get("selling_costs_usd")
+    if gross is None or selling is None or gross == "" or selling == "":
+        return None
+    try:
+        return round(float(gross) - abs(float(selling)), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def selected_exit_loan_payoff_usd(ret: Any) -> float | None:
+    """The loan payoff of the deal's OWN exit: ``loan_payoff_usd`` on the
+    selected, computed row of ``returns_engine.exit_schedule``; ``None`` when
+    the payload has no such row (an old run) or the row carries no payoff."""
+    if not isinstance(ret, dict):
+        return None
+    rows = ret.get("exit_schedule")
+    if not isinstance(rows, list):
+        return None
+    for r in rows:
+        if isinstance(r, dict) and r.get("is_selected") and r.get("status") == "computed":
+            v = r.get("loan_payoff_usd")
+            if v is None or v == "":
+                return None
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+    return None
 
 
 def deal_year_label(deal_years: Any, year: int) -> str | None:

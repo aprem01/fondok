@@ -87,10 +87,22 @@ from openpyxl.worksheet.worksheet import Worksheet
 from .labels import (
     COMP_CAP_METHOD_DISPLAY,
     COMP_COVERAGE_DISPLAY,
+    EXIT_COSTS_NOTE,
+    EXIT_LOAN_PAYOFF_LABEL,
+    EXIT_LOAN_PAYOFF_MISSING,
+    EXIT_LOAN_PAYOFF_NOTE,
     EXIT_SCHEDULE_COLUMNS,
     EXIT_SCHEDULE_NO_RETURNS_NOTE,
     EXIT_SCHEDULE_STALE_NOTE,
     EXIT_SCHEDULE_TITLE,
+    NET_EXIT_PROCEEDS_LABEL,
+    NET_EXIT_PROCEEDS_NOTE,
+    NET_SALE_PROCEEDS_LABEL,
+    NET_SALE_PROCEEDS_MISSING,
+    NET_SALE_PROCEEDS_NOTE,
+    PARTNERSHIP_TIER_GP_SHARE,
+    PARTNERSHIP_TIER_LP_SHARE,
+    PARTNERSHIP_TIER_SHARE_NOTE,
     NOI_BEFORE_RESERVE_DEFINITION,
     NOI_HEADLINE_LABELS,
     SOLVER_STATUS_NOTE,
@@ -107,6 +119,9 @@ from .labels import (
     entry_cap_sub,
     entry_noi_label,
     entry_noi_note,
+    exit_costs_usd,
+    net_sale_proceeds_usd,
+    selected_exit_loan_payoff_usd,
 )
 from .refusals import (
     as_float,
@@ -1316,7 +1331,6 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                 (2, "terminal_noi_usd", USD_FMT),
                 (3, "gross_sale_price_usd", USD_FMT),
                 (4, "loan_payoff_usd", USD_FMT),
-                (5, "loan_exit_fee_usd", USD_FMT),
                 (6, "net_sale_proceeds_usd", USD_FMT),
                 (7, "unlevered_irr", PCT_FMT),
                 (8, "levered_irr", PCT_FMT),
@@ -1327,10 +1341,21 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                     concept=f"{concept}.{key}",
                     missing=f"no {key.replace('_usd', '').replace('_', ' ')} on the exit-year row",
                 )
+            # Sam QA round 6 — "Exit costs": selling costs + transfer tax +
+            # lender exit fee over the components the row states (the column
+            # used to print the lender fee alone: $0 on Kimpton). Net proceeds
+            # stays the payload's own figure; the caption says how they tie.
+            _write_value(
+                ws, row, 5, exit_costs_usd(r), USD_FMT,
+                concept=f"{concept}.exit_costs",
+                missing="no selling costs, transfer tax or lender exit fee on the exit-year row",
+            )
             basis = r.get("exit_noi_period_label")
             if basis:
                 _write_note(ws, row, ncols + 1, str(basis))
             row += 1
+        _write_note(ws, row, 1, EXIT_COSTS_NOTE)
+        row += 1
     row += 1
 
     ws.cell(row=row, column=1, value="CASH FLOW WATERFALL ($)")
