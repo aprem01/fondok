@@ -76,6 +76,11 @@ from .cap_tiles import (
     noi_behind,
     t12_noi_behind,
 )
+from .diligence_rows import (
+    diligence_rows_from_payload,
+    diligence_summary,
+    open_critical_count,
+)
 from .labels import (
     ENTRY_CAP_LABEL,
     EXIT_SCHEDULE_COLUMNS,
@@ -90,13 +95,7 @@ from .labels import (
     line_label,
     source_display,
 )
-from .memo_narrative import (
-    NARRATIVE_EMPTY_DETAIL,
-    fmt_currency,
-    narrative_for,
-    to_fixed,
-)
-from .memo_narrative import fmt_pct as fmt_pct_web
+from .memo_narrative import NARRATIVE_EMPTY_DETAIL, narrative_for
 from .readiness import readiness_footer
 from .refusals import (
     as_float,
@@ -1395,7 +1394,6 @@ def _strip_highlights_block(body: str) -> str:
     return text[:idx] if idx >= 0 else text
 
 
-_SEVERITY_RANK = {"CRITICAL": 2, "WARN": 1, "INFO": 0}
 DILIGENCE_TITLE = "Critical diligence items"
 DILIGENCE_NONE = (
     "No broker-vs-actual variance flags on this deal — diligence items surface here once an "
@@ -1403,89 +1401,35 @@ DILIGENCE_NONE = (
 )
 
 
-def _diligence_sort_key(row: dict[str, Any]) -> tuple[int, float]:
-    sev = _SEVERITY_RANK.get(str(row.get("severity", "")).upper(), 0)
-    size = _as_float(row.get("variance_abs"))
-    if size is None:
-        broker, actual = _as_float(row.get("broker_value")), _as_float(row.get("t12_value"))
-        size = broker - actual if broker is not None and actual is not None else 0.0
-    return (-sev, -abs(size))
-
-
-def _is_percent_flag(row: dict[str, Any]) -> bool:
-    text = f"{row.get('concept', '')} {row.get('metric', '')}".lower()
-    return "occupancy" in text
-
-
-def _diligence_rows(flags: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """The IC Memo tab's diligence items off the payload's ``variance_flags``:
-    severity first, then the larger absolute variance, the top six — each with
-    its label, one-line detail and the analyst's persisted status
-    (``memo_diligence`` → ``diligence_status``; absent is Open)."""
-    out: list[dict[str, str]] = []
-    for row in sorted(flags, key=_diligence_sort_key)[:6]:
-        label = str(row.get("metric") or "Broker vs actual")
-        severity = "Critical" if str(row.get("severity", "")).upper() == "CRITICAL" else "Minor"
-        broker, actual = _as_float(row.get("broker_value")), _as_float(row.get("t12_value"))
-        pct = _as_float(row.get("variance_pct"))
-        percent = _is_percent_flag(row)
-
-        def fmt_v(v: float, *, percent: bool = percent) -> str:
-            return fmt_pct_web(v, 1) if percent else fmt_currency(v, compact=True)
-
-        if pct is not None:
-            pct_text = f"{to_fixed(abs(pct) * 100, 1)} pts" if percent else fmt_pct_web(abs(pct), 1)
-        elif row.get("variance_pct_pts") is not None:
-            pct_text = f"{row['variance_pct_pts']} pts"
-        else:
-            pct_text = None
-        if broker is not None and actual is not None:
-            direction = "overstates" if broker > actual else "understates"
-            title = f"{label} — broker {direction} the actual" + (f" by {pct_text}" if pct_text else "")
-            where = str(row.get("actual_source") or "the actuals statement")
-            detail = f"Broker materials report {fmt_v(broker)} against {fmt_v(actual)} in {where}."
-        elif row.get("value") is not None and (row.get("threshold_min") is not None or row.get("threshold_max") is not None):
-            title = label
-            detail = (
-                f"Reported {row['value']} against a {row.get('threshold_min', '')} to {row.get('threshold_max', '')} band."
-            )
-        else:
-            title = label
-            detail = str(row.get("recommended_action") or "")
-        basis = str(row.get("impact_basis") or "")
-        size = _as_float(row.get("variance_abs"))
-        if basis == "noi" and size is not None and abs(size) > 0:
-            impact = f"Estimated NOI impact {fmt_currency(abs(size), compact=True)}"
-        elif basis == "revenue":
-            impact = "Revenue-line variance — NOI impact not estimated"
-        elif basis == "expense":
-            impact = "Expense-line variance — NOI impact not estimated"
-        else:
-            impact = "NOI impact not estimated"
-        status = str(row.get("diligence_status") or "Open")
-        if row.get("diligence_note"):
-            status = f"{status} — {row['diligence_note']}"
-        out.append({"severity": severity, "title": title, "detail": f"{detail} {impact}.".strip(), "status": status})
-    return out
-
-
 def _render_diligence(flags: Any) -> str:
     """QA round 6 (Sam): the memo omitted the critical diligence items the IC
-    Memo tab lists. Rendered from ``model["variance_flags"]`` (the same rows the
-    Excel Variance sheet prints); one honest line when there are none."""
+    Memo tab lists. Review pass 1: the rows ARE the tab's — the Python port of
+    the tab's rule (``diligence_rows.diligence_rows_from_payload``, parity-
+    tested against the TypeScript) over ``model["variance_flags"]``, which
+    carry every field the rule reads (the web's own ``format`` /
+    ``field_label`` / ``noi_impact_usd`` / ``basis_mismatch`` / status).
+    Per row the tab's title, detail (body + impact line) and status; above the
+    table the tab's own open-critical count. One honest line when there are
+    no flags. Nothing here recomputes a figure or a word."""
     rows = [f for f in (flags or []) if isinstance(f, dict)]
     if not rows:
         return f"<h2>{DILIGENCE_TITLE}</h2><p class='cite'>{html.escape(DILIGENCE_NONE)}</p>"
-    body = "".join(
-        f"<tr><td>{html.escape(r['severity'])}</td><td>{html.escape(r['title'])}</td>"
-        f"<td>{html.escape(r['detail'])}</td><td>{html.escape(r['status'])}</td></tr>"
-        for r in _diligence_rows(rows)
-    )
+    items = diligence_rows_from_payload(rows)
+    summary = diligence_summary(open_critical_count(items))
+    cells = []
+    for r in items:
+        status = r["status"] + (f" — {r['note']}" if r["note"] else "")
+        cells.append(
+            f"<tr><td>{html.escape(r['severity'])}</td><td>{html.escape(r['title'])}</td>"
+            f"<td>{html.escape(r['body'] or '')}<br>{html.escape(r['impact'])}</td>"
+            f"<td>{html.escape(status)}</td></tr>"
+        )
     return (
         f"<h2>{DILIGENCE_TITLE}</h2>"
+        f"<p class='cite'>{html.escape(summary)}</p>"
         '<table class="mini diligence">'
         "<thead><tr><th>Severity</th><th>Item</th><th>Detail</th><th>Status</th></tr></thead>"
-        f"<tbody>{body}</tbody></table>"
+        f"<tbody>{''.join(cells)}</tbody></table>"
     )
 
 
