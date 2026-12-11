@@ -584,6 +584,37 @@ def test_excel_and_memo_exit_tables_show_the_exit_fee(tmp_path: Path) -> None:
     assert "Exit fees" not in html_out
 
 
+def test_excel_and_memo_exit_costs_refuse_when_the_row_states_no_selling_costs(tmp_path: Path) -> None:
+    """QA round 6 review (F3): an older exit-year row carrying only the lender
+    fee must not print the fee alone under "Exit costs" (the caption asserts
+    selling + transfer + fee). Both exports take the existing refusal path and
+    the caption is unchanged."""
+    from fondok_schemas.reasons import REFUSAL_GLYPH
+
+    from app.export import build_excel
+    from app.export.labels import EXIT_COSTS_NO_SELLING_COSTS, EXIT_COSTS_NOTE
+    from app.export.memo_pdf import _render_exit_schedule, _render_html_body
+    from tests.fixtures.kimpton_export_payload import kimpton_memo
+
+    model = _model_with(None, exit_fee=123_456.0)
+    ret = dict(model["returns_engine"])
+    ret["exit_schedule"] = [
+        {k: v for k, v in r.items() if k not in ("selling_costs_usd", "transfer_tax_usd")}
+        for r in ret["exit_schedule"]
+    ]
+    model["returns_engine"] = ret
+    out = build_excel("x", model, tmp_path / "f3.xlsx")
+    flat = [v for r in _flat(out, "Returns") for v in r]
+    assert "Exit costs" in flat and 123_456.0 not in flat
+    assert f"not available: {EXIT_COSTS_NO_SELLING_COSTS}" in flat
+    assert EXIT_COSTS_NOTE in flat
+    html_out = _render_html_body(kimpton_memo(), model)
+    assert "Exit costs" in html_out and "$123,456" not in html_out
+    assert "Exit costs = selling costs + transfer tax + lender exit fee" in html_out
+    table = _render_exit_schedule(model["returns_engine"], model.get("deal_years"))
+    assert REFUSAL_GLYPH in table
+
+
 def test_memo_states_the_refinance_or_that_none_is_modelled() -> None:
     from app.export.memo_pdf import _render_html_body
     from tests.fixtures.kimpton_export_payload import kimpton_memo

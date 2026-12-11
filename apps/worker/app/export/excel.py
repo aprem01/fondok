@@ -87,6 +87,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from .labels import (
     COMP_CAP_METHOD_DISPLAY,
     COMP_COVERAGE_DISPLAY,
+    EXIT_COSTS_NO_SELLING_COSTS,
     EXIT_COSTS_NOTE,
     EXIT_LOAN_PAYOFF_LABEL,
     EXIT_LOAN_PAYOFF_MISSING,
@@ -1370,13 +1371,15 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                     missing=f"no {key.replace('_usd', '').replace('_', ' ')} on the exit-year row",
                 )
             # Sam QA round 6 — "Exit costs": selling costs + transfer tax +
-            # lender exit fee over the components the row states (the column
-            # used to print the lender fee alone: $0 on Kimpton). Net proceeds
+            # lender exit fee (the column used to print the lender fee alone:
+            # $0 on Kimpton). Review (F3): without stated selling costs there
+            # is no sum to print — the cell refuses rather than showing the
+            # fee alone under a caption that asserts the sum. Net proceeds
             # stays the payload's own figure; the caption says how they tie.
             _write_value(
                 ws, row, 5, exit_costs_usd(r), USD_FMT,
                 concept=f"{concept}.exit_costs",
-                missing="no selling costs, transfer tax or lender exit fee on the exit-year row",
+                missing=EXIT_COSTS_NO_SELLING_COSTS,
             )
             basis = r.get("exit_noi_period_label")
             if basis:
@@ -1510,14 +1513,10 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         gp_split = _as_float(t.get("gp_split"))
         _write_value(ws, row, 3, gp_split, PCT_FMT, concept="partnership.waterfall.gp_split",
                      missing="tier carries no GP split")
-        # The LP share: the payload's own ``lp_split`` when it carries one, else
-        # the complement — ``WaterfallTier`` validates gp_split + lp_split == 1
-        # on every tier, so this is the schema's identity on the same row, not
-        # a figure from another sheet. No GP split → nothing to complement.
-        lp_split = _as_float(t.get("lp_split"))
-        if lp_split is None and gp_split is not None:
-            lp_split = round(1.0 - gp_split, 6)
-        _write_value(ws, row, 4, lp_split, PCT_FMT, concept="partnership.waterfall.lp_split",
+        # The LP share is the payload's own ``lp_split`` (the export payload
+        # carries it on every tier since 23a4ce4e). QA round 6 review (F4): no
+        # complement is derived here — a tier without one refuses, never 1 - GP.
+        _write_value(ws, row, 4, _as_float(t.get("lp_split")), PCT_FMT, concept="partnership.waterfall.lp_split",
                      missing="tier carries no LP split")
         row += 1
     _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE)
