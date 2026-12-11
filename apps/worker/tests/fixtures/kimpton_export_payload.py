@@ -139,6 +139,22 @@ def kimpton_model() -> dict[str, Any]:
             "refi_costs_usd": 320_000,
             "cash_out_to_equity_usd": 9_500_000,
         },
+        # QA round 6 (Sam): the Year-1 topline the IC Memo tab's extractMetrics
+        # reads (live: ``_build_revenue_headline`` off the revenue engine). Every
+        # figure is this fixture's own: Year-1 RevPAR = Room Revenue Y1 ($11.12M)
+        # / (132 keys x 365); base-case occupancy 77.5% is what VF-002's
+        # recommended action caps it at (T-12 76.2% + 130 bps); ADR = RevPAR /
+        # occupancy; total revenue and its CAGR are the proforma's Total Revenue
+        # row; the T-12 pair is the 2024 historical_baseline row (the T-12 P&L).
+        "revenue_engine": {
+            "year1_revpar_usd": 11_120_000 / (132 * 365),
+            "year1_occupancy": 0.775,
+            "year1_adr_usd": 11_120_000 / (132 * 365) / 0.775,
+            "year1_total_revenue_usd": 15_080_000,
+            "total_revenue_cagr": 0.05,
+            "t12_occupancy": 0.762,
+            "t12_adr": 385.0,
+        },
         "cash_flow_engine": {
             "year1_cf_after_debt_usd": 3_095_000,
             "year2_cf_after_debt_usd": 3_456_000,
