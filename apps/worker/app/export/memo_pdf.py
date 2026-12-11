@@ -1322,6 +1322,12 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
     year-end. A row the engine did not price renders the glyph + its reason
     label (and records the refusal); a payload with no table says why.
     """
+    # Sam QA round 6 — "Exit costs" is every cost the sale bears (selling
+    # costs + transfer tax + lender exit fee), not the lender fee alone, and
+    # the caption says how the columns tie. Local import: this function is the
+    # one seam of the file this fix owns.
+    from .labels import EXIT_COSTS_NOTE, exit_costs_usd
+
     title = f"<h2>{html.escape(EXIT_SCHEDULE_TITLE)}</h2>"
     if not ret:
         note = unavailable(
@@ -1366,7 +1372,7 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
             f"<td class='num'>{_fmt_usd(row.get('terminal_noi_usd'), concept=f'{concept}.terminal_noi')}{basis_html}</td>"
             f"<td class='num'>{_fmt_usd(row.get('gross_sale_price_usd'), concept=f'{concept}.gross_sale_price')}</td>"
             f"<td class='num'>{_fmt_usd(row.get('loan_payoff_usd'), concept=f'{concept}.loan_payoff')}</td>"
-            f"<td class='num'>{_fmt_usd(row.get('loan_exit_fee_usd'), concept=f'{concept}.loan_exit_fee')}</td>"
+            f"<td class='num'>{_fmt_usd(exit_costs_usd(row), concept=f'{concept}.exit_costs')}</td>"
             f"<td class='num'>{_fmt_usd(row.get('net_sale_proceeds_usd'), concept=f'{concept}.net_proceeds')}</td>"
             f"<td class='num'>{_fmt_pct(row.get('unlevered_irr'), concept=f'{concept}.unlevered_irr')}</td>"
             f"<td class='num'>{_fmt_pct(row.get('levered_irr'), concept=f'{concept}.levered_irr')}</td>"
@@ -1375,6 +1381,7 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
     return (
         f"{title}<table class='mini'><thead><tr>{head}</tr></thead>"
         f"<tbody>{body}</tbody></table>"
+        f"<p class='cite'>{html.escape(EXIT_COSTS_NOTE)}</p>"
         "<p class='cite'>Each row sells the same projection at that year-end: "
         "operating cash, draws, debt service and refinance timing are held fixed; "
         "only the sale date and the loan payoff move. The selected row is the "

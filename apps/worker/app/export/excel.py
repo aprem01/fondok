@@ -87,10 +87,22 @@ from openpyxl.worksheet.worksheet import Worksheet
 from .labels import (
     COMP_CAP_METHOD_DISPLAY,
     COMP_COVERAGE_DISPLAY,
+    EXIT_COSTS_NOTE,
+    EXIT_LOAN_PAYOFF_LABEL,
+    EXIT_LOAN_PAYOFF_MISSING,
+    EXIT_LOAN_PAYOFF_NOTE,
     EXIT_SCHEDULE_COLUMNS,
     EXIT_SCHEDULE_NO_RETURNS_NOTE,
     EXIT_SCHEDULE_STALE_NOTE,
     EXIT_SCHEDULE_TITLE,
+    NET_EXIT_PROCEEDS_LABEL,
+    NET_EXIT_PROCEEDS_NOTE,
+    NET_SALE_PROCEEDS_LABEL,
+    NET_SALE_PROCEEDS_MISSING,
+    NET_SALE_PROCEEDS_NOTE,
+    PARTNERSHIP_TIER_GP_SHARE,
+    PARTNERSHIP_TIER_LP_SHARE,
+    PARTNERSHIP_TIER_SHARE_NOTE,
     NOI_BEFORE_RESERVE_DEFINITION,
     NOI_HEADLINE_LABELS,
     SOLVER_STATUS_NOTE,
@@ -107,6 +119,9 @@ from .labels import (
     entry_cap_sub,
     entry_noi_label,
     entry_noi_note,
+    exit_costs_usd,
+    net_sale_proceeds_usd,
+    selected_exit_loan_payoff_usd,
 )
 from .refusals import (
     as_float,
@@ -357,17 +372,49 @@ def _write_value(
     0 / 0% / $0 carrying a number format.
     """
     if value is None:
-        c = ws.cell(row=row, column=col, value=unavailable(code, missing, concept))
-        c.font = _NA_FONT
+        _write_text(ws, row, col, unavailable(code, missing, concept), font=_NA_FONT)
+        return
+    if isinstance(value, str):
+        # A payload string is prose, never a formula (Sam QA round 6).
+        _write_text(ws, row, col, value, fmt=fmt)
         return
     c = ws.cell(row=row, column=col, value=value)
     if fmt:
         c.number_format = fmt
 
 
-def _write_note(ws: Worksheet, row: int, col: int, text: str) -> None:
+def _write_text(
+    ws: Worksheet,
+    row: int,
+    col: int,
+    text: Any,
+    *,
+    font: Font | None = None,
+    fmt: str | None = None,
+):
+    """Write a cell whose string value is TEXT, never a formula.
+
+    openpyxl types any string that starts with ``=`` as a formula, so a note
+    such as ``"= Entry NOI ÷ Purchase Price"`` (Assumptions C18 / C20) opened
+    in Excel as ``#N/A`` and a repair prompt (Sam QA round 6, 2026-12-10).
+    Every string this module writes that is prose — notes, labels, payload
+    strings — goes through here and is pinned to the shared-string type
+    ``"s"``; the three real formulas (``_write_ratio``, the two ``=SUM``
+    totals) are written with ``ws.cell`` directly and stay typed ``"f"``.
+    A non-string ``text`` (a number, ``None``) is written as-is.
+    """
     c = ws.cell(row=row, column=col, value=text)
-    c.font = _NA_FONT
+    if isinstance(text, str):
+        c.data_type = "s"
+    if font is not None:
+        c.font = font
+    if fmt:
+        c.number_format = fmt
+    return c
+
+
+def _write_note(ws: Worksheet, row: int, col: int, text: str) -> None:
+    _write_text(ws, row, col, text, font=_NA_FONT)
 
 
 def _is_number(v: Any) -> bool:
@@ -936,7 +983,19 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                 item("Terminal NOI", ret, "terminal_noi_usd", USD_FMT, "", "terminal_noi", "returns engine"),
                 item("Gross Sale Price", ret, "gross_sale_price_usd", USD_FMT, "", "gross_sale_price", "returns engine"),
                 item("Selling Costs", ret, "selling_costs_usd", USD_FMT, "", "selling_costs", "returns engine"),
-                item("Net Sale Proceeds", ret, "net_sale_proceeds_usd", USD_FMT, "", "net_proceeds", "returns engine"),
+                # Sam QA round 6 — the web's two names for the two sale figures:
+                # "Net Sale Proceeds" is gross - selling costs (before the payoff,
+                # the Returns tab's definition); the engine's net-to-equity figure
+                # the sheet used to print under that name is "Net exit proceeds".
+                (
+                    NET_SALE_PROCEEDS_LABEL, net_sale_proceeds_usd(ret), USD_FMT, NET_SALE_PROCEEDS_NOTE,
+                    "net_sale_proceeds", NET_SALE_PROCEEDS_MISSING,
+                ),
+                (
+                    EXIT_LOAN_PAYOFF_LABEL, selected_exit_loan_payoff_usd(ret), USD_FMT, EXIT_LOAN_PAYOFF_NOTE,
+                    "exit_loan_payoff", EXIT_LOAN_PAYOFF_MISSING,
+                ),
+                item(NET_EXIT_PROCEEDS_LABEL, ret, "net_sale_proceeds_usd", USD_FMT, NET_EXIT_PROCEEDS_NOTE, "net_proceeds", "returns engine"),
             ],
         ),
     ]
@@ -970,7 +1029,8 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                 )
             else:
                 _write_value(ws, row, 2, val, fmt, concept=concept, missing=missing)
-            ws.cell(row=row, column=3, value=note)
+            # The note is prose even when it reads "= Entry NOI ÷ Purchase Price".
+            _write_text(ws, row, 3, note)
             row_of[label] = row
             row += 1
         if section_name == "Senior Debt" and src.get("benchmark_note"):
@@ -988,7 +1048,7 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
         _style_subhead_row(ws, row, 3)
         row += 1
         for s in synthesized:
-            ws.cell(row=row, column=1, value=str(s.get("field") or s.get("line")))
+            _write_text(ws, row, 1, str(s.get("field") or s.get("line")))
             _write_value(ws, row, 2, s.get("value"), USD_FMT, concept="expense.synthesized_line",
                          missing="synthesized line carries no value")
             _write_note(
@@ -1034,7 +1094,7 @@ def _su_table(
     total = _sum_strict(*amounts)
     first = row
     for x, amt in zip(lines, amounts, strict=True):
-        ws.cell(row=row, column=1, value=str(x.get("label", "")))
+        _write_text(ws, row, 1, str(x.get("label", "")))
         _write_value(
             ws, row, 2, amt, USD_FMT, concept=concept,
             missing=f"{x.get('label', what)} line carries no amount",
@@ -1095,7 +1155,7 @@ def _build_proforma(wb: Workbook, model: dict[str, Any]) -> None:
             code=ReasonCode.ENGINE_SKIPPED,
         )
     for r, line in enumerate(lines, start=2):
-        ws.cell(row=r, column=1, value=line["label"])
+        _write_text(ws, r, 1, line["label"])
         for i, key in enumerate(["y1", "y2", "y3", "y4", "y5"], start=2):
             v = _as_float(line.get(key))
             _write_value(
@@ -1111,7 +1171,7 @@ def _build_proforma(wb: Workbook, model: dict[str, Any]) -> None:
 
     period_row = len(lines) + 3
     ws.cell(row=period_row, column=1, value="Period:").font = Font(italic=True)
-    ws.cell(row=period_row, column=2, value=pl.get("year1_period", "")).font = Font(italic=True)
+    _write_text(ws, period_row, 2, pl.get("year1_period", ""), font=Font(italic=True))
     ws.cell(row=period_row + 1, column=1, value="Note: figures in USD (whole dollars).").font = Font(italic=True, color="6B7280")
 
     _autosize(ws, [30, 16, 16, 16, 16, 16, 12])
@@ -1203,25 +1263,41 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
     _style_header_row(ws, 1, 2)
 
     items = [
-        ("Hold Period (yrs)", ret.get("hold_years"), INT_FMT, "hold_years"),
-        ("Exit Cap Rate", ret.get("exit_cap_rate_pct"), PCT_FMT, "exit_cap_rate"),
-        ("Terminal NOI", ret.get("terminal_noi_usd"), USD_FMT, "terminal_noi"),
-        ("Gross Sale Price", ret.get("gross_sale_price_usd"), USD_FMT, "gross_sale_price"),
-        ("Selling Costs", ret.get("selling_costs_usd"), USD_FMT, "selling_costs"),
-        ("Net Sale Proceeds", ret.get("net_sale_proceeds_usd"), USD_FMT, "net_proceeds"),
-        ("Levered IRR", ret.get("levered_irr"), PCT_FMT, "levered_irr"),
-        ("Unlevered IRR", ret.get("unlevered_irr"), PCT_FMT, "unlevered_irr"),
-        ("Equity Multiple", ret.get("equity_multiple"), MULT_FMT, "equity_multiple"),
-        ("Year 1 Cash-on-Cash", ret.get("year1_cash_on_cash"), PCT_FMT, "year_one_coc"),
-        ("Average Cash-on-Cash", ret.get("avg_cash_on_cash"), PCT_FMT, "avg_coc"),
+        ("Hold Period (yrs)", ret.get("hold_years"), INT_FMT, "hold_years", None, None),
+        ("Exit Cap Rate", ret.get("exit_cap_rate_pct"), PCT_FMT, "exit_cap_rate", None, None),
+        ("Terminal NOI", ret.get("terminal_noi_usd"), USD_FMT, "terminal_noi", None, None),
+        ("Gross Sale Price", ret.get("gross_sale_price_usd"), USD_FMT, "gross_sale_price", None, None),
+        ("Selling Costs", ret.get("selling_costs_usd"), USD_FMT, "selling_costs", None, None),
+        # Sam QA round 6 — Gross → Selling → Net Sale Proceeds (gross - selling,
+        # the web's definition) → Loan payoff → Net exit proceeds (the engine's
+        # net to equity, which this row used to print as "Net Sale Proceeds").
+        (
+            NET_SALE_PROCEEDS_LABEL, net_sale_proceeds_usd(ret), USD_FMT, "net_sale_proceeds",
+            NET_SALE_PROCEEDS_NOTE, NET_SALE_PROCEEDS_MISSING,
+        ),
+        (
+            EXIT_LOAN_PAYOFF_LABEL, selected_exit_loan_payoff_usd(ret), USD_FMT, "exit_loan_payoff",
+            EXIT_LOAN_PAYOFF_NOTE, EXIT_LOAN_PAYOFF_MISSING,
+        ),
+        (
+            NET_EXIT_PROCEEDS_LABEL, ret.get("net_sale_proceeds_usd"), USD_FMT, "net_proceeds",
+            NET_EXIT_PROCEEDS_NOTE, None,
+        ),
+        ("Levered IRR", ret.get("levered_irr"), PCT_FMT, "levered_irr", None, None),
+        ("Unlevered IRR", ret.get("unlevered_irr"), PCT_FMT, "unlevered_irr", None, None),
+        ("Equity Multiple", ret.get("equity_multiple"), MULT_FMT, "equity_multiple", None, None),
+        ("Year 1 Cash-on-Cash", ret.get("year1_cash_on_cash"), PCT_FMT, "year_one_coc", None, None),
+        ("Average Cash-on-Cash", ret.get("avg_cash_on_cash"), PCT_FMT, "avg_coc", None, None),
     ]
     row = 2
-    for label, val, fmt, concept in items:
+    for label, val, fmt, concept, note, missing in items:
         ws.cell(row=row, column=1, value=label)
         _write_value(
             ws, row, 2, val, fmt, concept=concept,
-            missing=f"no {label.lower()} on the deal's returns engine output",
+            missing=missing or f"no {label.lower()} on the deal's returns engine output",
         )
+        if note:
+            _write_note(ws, row, 3, note)
         row += 1
 
     benchmark_note = debt.get("benchmark_note")
@@ -1266,7 +1342,7 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
             if not isinstance(r, dict):
                 continue
             concept = f"returns.exit_schedule[{i}]"
-            ws.cell(row=row, column=1, value=exit_row_label(r, model.get("deal_years")))
+            _write_text(ws, row, 1, exit_row_label(r, model.get("deal_years")))
             if r.get("status") != "computed":
                 code = coerce_reason(r.get("reason"))
                 _write_note(
@@ -1283,7 +1359,6 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                 (2, "terminal_noi_usd", USD_FMT),
                 (3, "gross_sale_price_usd", USD_FMT),
                 (4, "loan_payoff_usd", USD_FMT),
-                (5, "loan_exit_fee_usd", USD_FMT),
                 (6, "net_sale_proceeds_usd", USD_FMT),
                 (7, "unlevered_irr", PCT_FMT),
                 (8, "levered_irr", PCT_FMT),
@@ -1294,10 +1369,21 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                     concept=f"{concept}.{key}",
                     missing=f"no {key.replace('_usd', '').replace('_', ' ')} on the exit-year row",
                 )
+            # Sam QA round 6 — "Exit costs": selling costs + transfer tax +
+            # lender exit fee over the components the row states (the column
+            # used to print the lender fee alone: $0 on Kimpton). Net proceeds
+            # stays the payload's own figure; the caption says how they tie.
+            _write_value(
+                ws, row, 5, exit_costs_usd(r), USD_FMT,
+                concept=f"{concept}.exit_costs",
+                missing="no selling costs, transfer tax or lender exit fee on the exit-year row",
+            )
             basis = r.get("exit_noi_period_label")
             if basis:
                 _write_note(ws, row, ncols + 1, str(basis))
             row += 1
+        _write_note(ws, row, 1, EXIT_COSTS_NOTE)
+        row += 1
     row += 1
 
     ws.cell(row=row, column=1, value="CASH FLOW WATERFALL ($)")
@@ -1377,7 +1463,7 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         return
 
     ws.cell(row=row, column=1, value="Structure").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=p.get("structure") or refuse(
+    _write_text(ws, row, 2, p.get("structure") or refuse(
         ReasonCode.NO_SOURCE, "no structure on the partnership engine output", "partnership.structure"
     ))
     row += 1
@@ -1397,12 +1483,16 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
 
     row += 1
     ws.cell(row=row, column=1, value="Waterfall Tiers")
-    _style_header_row(ws, row, 3)
+    _style_header_row(ws, row, 4)
     row += 1
+    # Sam QA round 6 — the column read "GP Promote" but printed ``gp_split``,
+    # the GP's WHOLE share of the band (co-invest included; see
+    # ``engines.partnership`` — the promote is only the share above pro-rata).
     ws.cell(row=row, column=1, value="Tier")
     ws.cell(row=row, column=2, value="IRR Hurdle")
-    ws.cell(row=row, column=3, value="GP Promote")
-    _style_subhead_row(ws, row, 3)
+    ws.cell(row=row, column=3, value=PARTNERSHIP_TIER_GP_SHARE)
+    ws.cell(row=row, column=4, value=PARTNERSHIP_TIER_LP_SHARE)
+    _style_subhead_row(ws, row, 4)
     row += 1
     tiers = [t for t in (p.get("waterfall_tiers") or []) if isinstance(t, dict)]
     if not tiers:
@@ -1412,14 +1502,26 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         )
         row += 1
     for t in tiers:
-        ws.cell(row=row, column=1, value=str(t.get("label") or refuse(
+        _write_text(ws, row, 1, str(t.get("label") or refuse(
             ReasonCode.NO_SOURCE, "waterfall tier has no label", "partnership.waterfall.label"
         )))
         _write_value(ws, row, 2, t.get("hurdle_rate"), PCT_FMT, concept="partnership.waterfall.hurdle",
                      missing="tier carries no IRR hurdle")
-        _write_value(ws, row, 3, t.get("gp_split"), PCT_FMT, concept="partnership.waterfall.gp_split",
+        gp_split = _as_float(t.get("gp_split"))
+        _write_value(ws, row, 3, gp_split, PCT_FMT, concept="partnership.waterfall.gp_split",
                      missing="tier carries no GP split")
+        # The LP share: the payload's own ``lp_split`` when it carries one, else
+        # the complement — ``WaterfallTier`` validates gp_split + lp_split == 1
+        # on every tier, so this is the schema's identity on the same row, not
+        # a figure from another sheet. No GP split → nothing to complement.
+        lp_split = _as_float(t.get("lp_split"))
+        if lp_split is None and gp_split is not None:
+            lp_split = round(1.0 - gp_split, 6)
+        _write_value(ws, row, 4, lp_split, PCT_FMT, concept="partnership.waterfall.lp_split",
+                     missing="tier carries no LP split")
         row += 1
+    _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE)
+    row += 1
 
     row += 1
     ws.cell(row=row, column=1, value="Distributions Summary")
@@ -1440,7 +1542,7 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
         )
         row += 1
 
-    _autosize(ws, [30, 18, 18])
+    _autosize(ws, [30, 18, 18, 18])
     _freeze_top(ws, row=2)
 
 
@@ -1468,32 +1570,32 @@ def _build_variance(wb: Workbook, model: dict[str, Any]) -> None:
     }
 
     for r, f in enumerate(flags, start=2):
-        ws.cell(row=r, column=1, value=f.get("flag_id", ""))
+        _write_text(ws, r, 1, f.get("flag_id", ""))
         sev = f.get("severity", "INFO")
-        sev_cell = ws.cell(row=r, column=2, value=sev)
+        sev_cell = _write_text(ws, r, 2, sev)
         sev_cell.fill = severity_fills.get(sev, severity_fills["INFO"])
         sev_cell.font = Font(bold=True)
-        ws.cell(row=r, column=3, value=f.get("metric", ""))
+        _write_text(ws, r, 3, f.get("metric", ""))
         if "broker_value" in f:
-            ws.cell(row=r, column=4, value=f["broker_value"])
+            _write_text(ws, r, 4, f["broker_value"])
         elif "value" in f:
-            ws.cell(row=r, column=4, value=f["value"])
+            _write_text(ws, r, 4, f["value"])
         if "t12_value" in f:
-            ws.cell(row=r, column=5, value=f["t12_value"])
+            _write_text(ws, r, 5, f["t12_value"])
         elif "threshold_max" in f:
-            ws.cell(row=r, column=5, value=f"{f.get('threshold_min','')}–{f.get('threshold_max','')}")
+            _write_text(ws, r, 5, f"{f.get('threshold_min','')}–{f.get('threshold_max','')}")
         if "variance_pct" in f:
             v = ws.cell(row=r, column=6, value=f["variance_pct"])
             v.number_format = PCT_FMT
         elif "variance_pct_pts" in f:
             ws.cell(row=r, column=6, value=f"{f['variance_pct_pts']} pts")
-        ws.cell(row=r, column=7, value=f.get("recommended_action", ""))
+        _write_text(ws, r, 7, f.get("recommended_action", ""))
         ws.cell(row=r, column=7).alignment = Alignment(wrap_text=True, vertical="top")
         if f.get("diligence_status"):
             dil = str(f["diligence_status"])
             if f.get("diligence_note"):
                 dil = f"{dil} — {f['diligence_note']}"
-            ws.cell(row=r, column=8, value=dil)
+            _write_text(ws, r, 8, dil)
             ws.cell(row=r, column=8).alignment = Alignment(wrap_text=True, vertical="top")
         tech_parts: list[str] = []
         if f.get("rule_id"):
@@ -1501,7 +1603,7 @@ def _build_variance(wb: Workbook, model: dict[str, Any]) -> None:
         if f.get("raw_fields"):
             tech_parts.append("fields " + ", ".join(str(p) for p in f["raw_fields"]))
         if tech_parts:
-            ws.cell(row=r, column=9, value=" · ".join(tech_parts))
+            _write_text(ws, r, 9, " · ".join(tech_parts))
             ws.cell(row=r, column=9).alignment = Alignment(wrap_text=True, vertical="top")
 
     _autosize(ws, [10, 12, 22, 18, 18, 14, 60, 22, 48])
@@ -1518,13 +1620,13 @@ def _build_market_comps(wb: Workbook, model: dict[str, Any]) -> None:
     _style_header_row(ws, 1, len(headers))
 
     for r, c in enumerate(comps, start=2):
-        ws.cell(row=r, column=1, value=c.get("name", ""))
+        _write_text(ws, r, 1, c.get("name", ""))
         ws.cell(row=r, column=2, value=c.get("keys")).number_format = INT_FMT
-        ws.cell(row=r, column=3, value=c.get("date", ""))
-        ws.cell(row=r, column=4, value=c.get("price", ""))
-        ws.cell(row=r, column=5, value=c.get("per_key", c.get("perKey", "")))
-        ws.cell(row=r, column=6, value=c.get("cap", ""))
-        ws.cell(row=r, column=7, value=c.get("buyer", ""))
+        _write_text(ws, r, 3, c.get("date", ""))
+        _write_text(ws, r, 4, c.get("price", ""))
+        _write_text(ws, r, 5, c.get("per_key", c.get("perKey", "")))
+        _write_text(ws, r, 6, c.get("cap", ""))
+        _write_text(ws, r, 7, c.get("buyer", ""))
 
     _autosize(ws, [32, 8, 14, 14, 14, 12, 26])
     _freeze_top(ws, row=2)
@@ -1674,10 +1776,10 @@ def _build_renovation_plan(wb: Workbook, pip: dict[str, Any] | None) -> bool:
 
     row = 2
     ws.cell(row=row, column=1, value="Closure Strategy").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=strategy_label)
+    _write_text(ws, row, 2, strategy_label)
     row += 1
     ws.cell(row=row, column=1, value="Brand").font = Font(bold=True)
-    ws.cell(row=row, column=2, value=pip.get("brand") or refuse(
+    _write_text(ws, row, 2, pip.get("brand") or refuse(
         ReasonCode.NO_SOURCE, "PIP spec carries no brand", "pip.brand"
     ))
     row += 1
@@ -1842,13 +1944,13 @@ def _build_op_ratio_provenance(wb: Workbook, op_prov: dict[str, Any] | None) -> 
             "op_ratio.document_id",
         )
 
-        ws.cell(row=row, column=1, value=field)
+        _write_text(ws, row, 1, field)
         # Value-formatting heuristic — fractions get pct, big numbers get $.
         fmt = PCT_FMT if isinstance(value, (int, float)) and 0 <= value <= 1 else USD_FMT
         _write_value(ws, row, 2, value, fmt, concept="op_ratio.value",
                      missing=f"{field} resolved without a value")
-        ws.cell(row=row, column=3, value=_SOURCE_DISPLAY(source))
-        ws.cell(row=row, column=4, value=str(doc))
+        _write_text(ws, row, 3, _SOURCE_DISPLAY(source))
+        _write_text(ws, row, 4, str(doc))
 
         # Row tint by source
         fill = _SOURCE_ROW_FILL.get(source)
@@ -1864,10 +1966,10 @@ def _build_op_ratio_provenance(wb: Workbook, op_prov: dict[str, Any] | None) -> 
         _style_subhead_row(ws, row, len(headers))
         row += 1
         for s in synthesized:
-            ws.cell(row=row, column=1, value=str(s.get("field") or s.get("line")))
+            _write_text(ws, row, 1, str(s.get("field") or s.get("line")))
             _write_value(ws, row, 2, s.get("value"), USD_FMT, concept="expense.synthesized_line",
                          missing="synthesized line carries no value")
-            ws.cell(row=row, column=3, value=_SOURCE_DISPLAY(str(s.get("source") or "seed")))
+            _write_text(ws, row, 3, _SOURCE_DISPLAY(str(s.get("source") or "seed")))
             _write_note(ws, row, 4, str(s.get("reason") or ""))
             row += 1
 
@@ -2161,7 +2263,7 @@ def _build_comparable_sales(wb: Workbook, comp_sales: dict[str, Any] | None) -> 
     _style_subhead_row(ws, row, 6)
     row += 1
     for note in comp_sales.get("weighting_notes") or []:
-        ws.cell(row=row, column=1, value=str(note)).alignment = Alignment(wrap_text=True)
+        _write_text(ws, row, 1, str(note)).alignment = Alignment(wrap_text=True)
         row += 1
     row += 1
 
@@ -2176,10 +2278,10 @@ def _build_comparable_sales(wb: Workbook, comp_sales: dict[str, Any] | None) -> 
     row += 1
     excluded_fill = PatternFill("solid", fgColor="FEE2E2")
     for txn in txns:
-        ws.cell(row=row, column=1, value=txn.get("property_name") or "")
-        ws.cell(row=row, column=2, value=txn.get("city") or "")
+        _write_text(ws, row, 1, txn.get("property_name") or "")
+        _write_text(ws, row, 2, txn.get("city") or "")
         date_val = txn.get("sale_date") or ""
-        ws.cell(row=row, column=3, value=str(date_val))
+        _write_text(ws, row, 3, str(date_val))
         keys_v = _as_float(txn.get("keys"))
         ws.cell(row=row, column=4, value=int(keys_v) if keys_v is not None else None).number_format = INT_FMT
         for col, key in ((5, "sale_price_usd"), (6, "sale_price_per_key_usd"), (7, "noi_usd")):
@@ -2288,7 +2390,7 @@ def _build_historical_baseline(wb: Workbook, baseline: dict[str, Any] | None) ->
         row += 1
         walk_start = row
         for d in walk[:5]:
-            ws.cell(row=row, column=1, value=line_label(d.get("line")))
+            _write_text(ws, row, 1, line_label(d.get("line")))
             yr = _as_float(d.get("year"))
             ws.cell(row=row, column=2, value=int(yr) if yr is not None else None)
             ws.cell(row=row, column=3, value=_as_float(d.get("value"))).number_format = USD_FMT
@@ -2335,7 +2437,7 @@ def _build_str_forecast(wb: Workbook, str_forecast: dict[str, Any] | None) -> bo
     row = 2
     # Historical rows
     for m in historical:
-        ws.cell(row=row, column=1, value=str(m.get("period") or ""))
+        _write_text(ws, row, 1, str(m.get("period") or ""))
         ws.cell(row=row, column=2, value=_as_float(m.get("revpar"))).number_format = USD_FMT
         # Forecast columns left blank for historical rows; a month without
         # a comp-set reading stays blank too.
@@ -2353,7 +2455,7 @@ def _build_str_forecast(wb: Workbook, str_forecast: dict[str, Any] | None) -> bo
         b = base[i] if i < len(base) else {}
         u = upside[i] if i < len(upside) else {}
         period = b.get("period") or d.get("period") or u.get("period") or ""
-        ws.cell(row=row, column=1, value=str(period))
+        _write_text(ws, row, 1, str(period))
         # Historical RevPAR column intentionally blank for forecast rows.
         if d:
             ws.cell(row=row, column=3, value=_as_float(d.get("revpar"))).number_format = USD_FMT
@@ -2410,7 +2512,7 @@ def _build_named_scenarios(
     ws.cell(row=2, column=1, value="Description").font = Font(italic=True)
     col = 2
     for s in [base] + others:
-        cell = ws.cell(row=2, column=col, value=s.get("description") or "")
+        cell = _write_text(ws, 2, col, s.get("description") or "")
         cell.alignment = Alignment(wrap_text=True)
         cell.font = Font(italic=True, color="6B7280")
         col += 2
@@ -2476,17 +2578,17 @@ def _build_loi_appendix(wb: Workbook, loi: dict[str, Any] | None) -> bool:
         if line.strip() == "---":
             row += 1
             continue
-        cell = ws.cell(row=row, column=1, value=line)
+        # Review (round 6): work out the heading text FIRST and write the cell
+        # once — a second ``cell.value = …`` makes openpyxl re-infer the type,
+        # so a heading reading "= …" once its "# " is stripped would become a
+        # formula again. ``_write_text`` is the only place that sets the value.
+        text, font = line, None
+        for prefix, size in (("# ", 14), ("## ", 12), ("### ", 11)):
+            if line.startswith(prefix):
+                text, font = line[len(prefix):].strip(), Font(bold=True, size=size)
+                break
+        cell = _write_text(ws, row, 1, text, font=font)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-        if line.startswith("# "):
-            cell.value = line[2:].strip()
-            cell.font = Font(bold=True, size=14)
-        elif line.startswith("## "):
-            cell.value = line[3:].strip()
-            cell.font = Font(bold=True, size=12)
-        elif line.startswith("### "):
-            cell.value = line[4:].strip()
-            cell.font = Font(bold=True, size=11)
         row += 1
 
     ws.column_dimensions["A"].width = 100
@@ -2545,11 +2647,11 @@ def _build_refusals(wb: Workbook, refusals: list[Any] | None) -> bool:
 
     row = 3
     for concept, where, code, meaning in rows:
-        ws.cell(row=row, column=1, value=concept)
-        cell = ws.cell(row=row, column=2, value=where)
+        _write_text(ws, row, 1, concept)
+        cell = _write_text(ws, row, 2, where)
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-        ws.cell(row=row, column=3, value=code)
-        ws.cell(row=row, column=4, value=meaning)
+        _write_text(ws, row, 3, code)
+        _write_text(ws, row, 4, meaning)
         row += 1
 
     ws.cell(

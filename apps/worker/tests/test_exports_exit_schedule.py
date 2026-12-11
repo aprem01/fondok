@@ -18,6 +18,7 @@ from pathlib import Path
 _TMP_DB = Path(tempfile.gettempdir()) / "fondok-tests-exports-exit.db"
 os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_TMP_DB}")
 
+import pytest  # noqa: E402
 from fondok_schemas.reasons import REASON_META, REFUSAL_GLYPH, ReasonCode  # noqa: E402
 
 from app.export.labels import (  # noqa: E402
@@ -214,24 +215,24 @@ def test_excel_returns_sheet_carries_the_block_with_typed_refusals(tmp_path: Pat
     rows = _sheet_rows(out, "Returns")
     flat = [str(v) for r in rows for v in r if v is not None]
     assert EXIT_SCHEDULE_TITLE.upper() in flat
-    assert "Levered IRR" in flat and "Loan payoff" in flat
+    assert "Levered IRR" in flat and "Loan payoff" in flat and "Exit costs" in flat
     by_label = {str(r[0]): r for r in rows if r and r[0] is not None}
     dashed = by_label["Year 1"]
     assert str(dashed[1]).startswith(f"{NOT_AVAILABLE_PREFIX}: capital still deploying")
     assert all(v is None for v in dashed[2:9])  # no 0 anywhere on the dashed row
     peak = by_label["Year 2 · peak"]
     assert peak[1] == 4_344_427.35 and peak[5] == 37_679_015.08
-    assert peak[4] == 0  # the engine's own exit fee for this sale (none on the loan)
+    # Sam QA round 6 — "Exit costs" = selling costs + transfer tax + lender
+    # exit fee (1,241,264.96 + 0 + 0), not the lender fee alone ($0).
+    assert peak[4] == 1_241_264.96
+    assert peak[2] - peak[4] - peak[3] == pytest.approx(peak[5], abs=1.0)
     assert peak[7] == 0.5153 and peak[8] == 2.185
     assert peak[9] == "Forward 12-month NOI (Year 3, projected)"
     selected = by_label["Year 5 · selected"]
     assert selected[7] == 0.3051 and selected[3] == 22_223_267.50
-    # Nothing on the sheet reads a dashed figure as a zero (the exit-fee
-    # column is the engine's computed fee, so it is excluded).
-    assert 0 not in [
-        v for r in rows for i, v in enumerate(r[1:9], start=1)
-        if i != 4 and isinstance(v, (int, float))
-    ]
+    assert selected[4] == 1_466_701.09
+    # Nothing on the sheet reads a dashed figure as a zero.
+    assert 0 not in [v for r in rows for v in r[1:9] if isinstance(v, (int, float))]
 
 
 def test_excel_returns_sheet_states_why_when_the_run_predates_the_schedule(tmp_path: Path) -> None:
