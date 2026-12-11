@@ -2655,6 +2655,11 @@ export interface MarketPipelineHotel {
   page?: number | null;
 }
 
+/** QA round 6 (Sam, 2026-12-11) — a listed project the worker read as an
+ *  EXISTING hotel under renovation / temporarily closed (bucket `renovation`):
+ *  not pipeline supply, never in a stage row. Same shape as a pipeline hotel. */
+export type MarketRenovationHotel = Omit<MarketPipelineHotel, 'bucket'> & { bucket?: 'renovation' | null };
+
 /** How a multi-market pipeline export was narrowed to the deal's market. */
 export interface MarketPipelineFilter {
   terms: string[];
@@ -2714,6 +2719,14 @@ export interface MarketSupplyGrowthBlock {
   final_planning_reason?: string | null;
   planned_reason?: string | null;
   supply_change_reason?: string | null;
+  /** QA round 6 (Sam, 2026-12-11, deal b67bfdee) — listed projects that are
+   *  existing inventory under renovation, kept out of every stage row above
+   *  and of the stated-0 → summed rule; their listed keys summed; the
+   *  report's own stated temporarily-closed room count when it prints one.
+   *  Absent on an older worker. */
+  renovation_hotels?: MarketRenovationHotel[];
+  renovation_rooms_listed?: number | null;
+  renovation_rooms_temporarily_closed?: number | null;
 }
 
 // ─────────────── FON-41 E-011 / E-013 / E-017 — P&L comments + round-trip ───────────────
