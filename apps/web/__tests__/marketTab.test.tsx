@@ -168,22 +168,31 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
 // number). FON-61 (61.1) sets real revenue-engine years so the card can quote
 // the Base Year Financials → Projections actually renders.
 let mockOutputs: unknown = null;
+// QA round 6 review (F7) — the span is gated on `settled` (the first outputs
+// fetch finished, with or without a run), not on `outputs != null`.
+let mockOutputsSettled = true;
 vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>(
     '@/lib/hooks/useEngineOutputs',
   );
   return {
     ...actual,
-    useEngineOutputs: () => ({ outputs: mockOutputs, previous: null, loading: false, lastRunAt: null, refresh: vi.fn() }),
+    useEngineOutputs: () => ({
+      outputs: mockOutputs, previous: null, loading: false, settled: mockOutputsSettled, lastRunAt: null, refresh: vi.fn(),
+    }),
   };
 });
 
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 // QA round 6 — the Index Analysis series span reads the historical baseline
-// too (document years, used only without a close date). Settled and empty here.
+// too (document years, used only without a close date). Settled and empty by
+// default; review (F7) — settable so a document-only deal and a not-yet-settled
+// baseline can be exercised.
+let mockBaseline: unknown = null;
+let mockBaselineSettled = true;
 vi.mock('@/lib/hooks/useHistoricalBaseline', () => ({
-  useHistoricalBaseline: () => ({ baseline: null, loading: false }),
+  useHistoricalBaseline: () => ({ baseline: mockBaseline, loading: false, settled: mockBaselineSettled }),
 }));
 
 import MarketTab from '@/components/project/MarketTab';
@@ -199,6 +208,9 @@ beforeEach(() => {
   mockReasons = {};
   mockProvSettled = true;
   mockOutputs = null;
+  mockOutputsSettled = true;
+  mockBaseline = null;
+  mockBaselineSettled = true;
   engineRunSpy.mockClear();
   vi.mocked(api.deals.update).mockClear();
 });
@@ -676,7 +688,8 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
   });
 
   it('while the engine outputs are not loaded the sentences omit the span — no placeholder, no guessed years', async () => {
-    mockOutputs = null; // no run on this deal yet
+    mockOutputs = null;
+    mockOutputsSettled = false; // review (F7): "not loaded" is the first fetch still in flight, not a null payload
     const { container } = mount();
     expect(await screen.findByText('Full series in Index Analysis →')).toBeInTheDocument();
     expect(container.textContent).not.toContain('2019');
@@ -687,5 +700,87 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Index Analysis' })).toHaveAttribute('aria-selected', 'true'));
     expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument();
     expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
+  });
+
+  // ── Review (F7): the gate is `settled`, and the two surfaces agree in both states ──
+
+  /** A deal with documents but no run: three fiscal years on file, null outputs for good. */
+  const documentOnlyBaseline = () => ({
+    deal_id: 'deal-uuid-1',
+    years: [2022, 2023, 2024].map((fy) => ({
+      fiscal_year: fy,
+      occupancy: 0.7,
+      adr: 250,
+      revpar: 175,
+      rooms_revenue: null,
+      fnb_revenue: null,
+      other_revenue: null,
+      total_revenue: null,
+      rooms_dept_expense: null,
+      fnb_dept_expense: null,
+      other_dept_expense: null,
+    })),
+    gaps: [],
+    look_back_years: 3,
+    coverage_pct: 1,
+    walk: [],
+  });
+
+  it('a document-only deal (settled, no run) prints the document span on the Market tab AND in the Index Analysis subtitle', async () => {
+    mockOutputs = null;
+    mockOutputsSettled = true;
+    mockBaseline = documentOnlyBaseline();
+    mockBaselineSettled = true;
+    const { container } = mount();
+    expect(await screen.findByText('Full 2022–2024 series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2033');
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    expect(await screen.findByText('Subject vs. competitive set · 2022–2024')).toBeInTheDocument();
+    expect(await screen.findByText('Historical and forecast index series, 2022–2024')).toBeInTheDocument();
+  });
+
+  it('while the engine outputs have not settled nothing shows a span — even with outputs already in hand', async () => {
+    mockOutputs = kimptonOutputs();
+    mockOutputsSettled = false; // first fetch still in flight
+    const { container } = mount();
+    expect(await screen.findByText('Full series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2019');
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Index Analysis' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument();
+    expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
+    // The subtitle inside Index Analysis holds its span back on the same gate.
+    expect(await screen.findByText('Historical and forecast index series')).toBeInTheDocument();
+    expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
+  });
+
+  it('a settled deal with no run and no documents but an STR report prints the same STR TTM span on both surfaces', async () => {
+    mockOutputs = null; // settled: this deal has never been run
+    mockOutputsSettled = true;
+    mockBaseline = null; // settled: no historical statements on file
+    mockBaselineSettled = true;
+    mount();
+    // The only column the inputs yield is the STR TTM one — the span the subtitle already printed for this deal.
+    expect(await screen.findByText('Full STR TTM series in Index Analysis →')).toBeInTheDocument();
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    expect(await screen.findByText('Subject vs. competitive set · STR TTM')).toBeInTheDocument();
+    expect(await screen.findByText('Historical and forecast index series, STR TTM')).toBeInTheDocument();
+  });
+
+  it('while the historical baseline has not settled the Market tab omits the span (a null baseline is not "no documents")', async () => {
+    mockOutputs = null;
+    mockOutputsSettled = true;
+    mockBaseline = null;
+    mockBaselineSettled = false; // request in flight — the document years are not known yet
+    const { container } = mount();
+    expect(await screen.findByText('Full series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2022');
+    expect(screen.queryByText(/Full .* series in Index Analysis/)).toBeNull();
   });
 });

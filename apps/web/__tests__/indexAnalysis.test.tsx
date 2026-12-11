@@ -75,6 +75,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
       outputs: mockOutputs,
       previous: null,
       loading: false,
+      settled: true, // QA round 6 review (F7): the subtitle's span is gated on settled
       lastRunAt: null,
       refresh: vi.fn(),
     }),
@@ -83,7 +84,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
 
 let mockBaseline: HistoricalBaselineResponse | null = null;
 vi.mock('@/lib/hooks/useHistoricalBaseline', () => ({
-  useHistoricalBaseline: () => ({ baseline: mockBaseline, loading: false }),
+  useHistoricalBaseline: () => ({ baseline: mockBaseline, loading: false, settled: true }),
 }));
 
 import IndexAnalysisSection from '@/components/project/pl/IndexAnalysisSection';
