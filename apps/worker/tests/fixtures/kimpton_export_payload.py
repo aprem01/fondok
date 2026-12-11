@@ -327,21 +327,24 @@ def kimpton_model() -> dict[str, Any]:
         "market": {
             "kpis": {
                 "Submarket": "Miami Beach / South Beach, FL",
-                # Review 10 (important A): the live payload's shape — the Overview's
-                # trailing-twelve (the STR report's stated TTM line: 82.9% / $233.45)
-                # with its basis, never a raw mean of the monthly rows.
-                "Trailing-12 Occupancy": "82.9%",
-                "Trailing-12 ADR": "$233",
+                # QA round 6 (Sam): the live payload's shape — the COMP SET's T-12 off
+                # the STR report's blend first (the Market tab's tiles), then the
+                # SUBJECT's trailing-twelve (the stated TTM line: 82.9% / $233.45)
+                # labelled as the subject's with its basis, then the penetration
+                # indices in index points. Never a raw mean of the monthly rows.
+                "Comp set T-12 occupancy": "75.5%",
+                "Comp set T-12 ADR": "$212",
+                "Comp set T-12 RevPAR": "$160",
+                "Subject T-12 occupancy": "82.9%",
+                "Subject T-12 ADR": "$233",
                 # Review 13 (nit B): the one-line deck form; the full sentence is in kpi_notes.
-                "Trailing-12 basis": "STR TTM (stated line)",
-                "RGI": "112.2",
-                "Supply Pipeline": "414 rooms (2.2%)",
-                "Demand Growth": "4.8%",
-                "Supply Growth": "1.2%",
-                "Comp Set Avg Cap": "6.1%",
+                "Subject T-12 basis": "STR TTM (stated line)",
+                "MPI (occupancy index)": "109.8",
+                "ARI (ADR index)": "110.1",
+                "RGI (RevPAR index)": "120.9",
             },
             "kpi_notes": {
-                "Trailing-12 basis": "STR TTM — the report's stated trailing-twelve-month subject line",
+                "Subject T-12 basis": "STR TTM — the report's stated trailing-twelve-month subject line",
             },
         },
         # ────────────── Wave 2 artifacts (W3.4 memo refresh) ─────────────
