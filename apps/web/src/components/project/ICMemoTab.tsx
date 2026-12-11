@@ -118,7 +118,7 @@ const LINK = '#2f4a8c';
 // Every figure is read from the same live engine outputs the Overview and
 // Returns tabs render, so the memo can never disagree with the rest of the app.
 
-interface DealMetrics {
+export interface DealMetrics {
   propertyName: string;
   location: string | null;
   propertyType: string | null;
@@ -294,7 +294,7 @@ function extractMetrics(
 type Verdict = 'Proceed' | 'Proceed with Conditions' | 'Do Not Proceed';
 type Tone = 'green' | 'amber' | 'red';
 
-interface Recommendation {
+export interface Recommendation {
   verdict: Verdict;
   tone: Tone;
   thesis: string;
@@ -320,7 +320,7 @@ const ASSESS_LABEL: Record<Tone, string> = {
 };
 const TONE_COLOR: Record<Tone, string> = { green: GREEN, amber: AMBER, red: RED };
 
-function buildRecommendation(m: DealMetrics): Recommendation | null {
+export function buildRecommendation(m: DealMetrics): Recommendation | null {
   if (!m.hasModel) return null;
 
   const irr = m.leveredIrr;
