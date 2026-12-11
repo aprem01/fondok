@@ -80,7 +80,7 @@
  * because keeping the analyst's words does not make their figures current.
  */
 
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
+import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, entryCapLabel, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -453,7 +453,7 @@ const xMult = (v: number | null): string => (v == null ? '—' : `${v.toFixed(2)
 const pctOr = (v: number | null, d = 1): string => (v == null ? '—' : fmtPct(v, d));
 
 /**
- * The lines under the Going-In Cap tile (review 2026-11-27). A REFUSED cap
+ * The lines under the entry cap tile (review 2026-11-27). A REFUSED cap
  * (closed hotel: stale T-12 / not yet open) is checked first and points at
  * yield on cost — `closedAtEntry` keeps `entryNoi` when the T-12 is out of
  * date, and the tile used to print "n/a, T-12 ends …" over "Entry NOI $X ·
@@ -1418,14 +1418,18 @@ export default function ICMemoTab({ project }: { project: Project }) {
     // that entry NOI; a cap that fell back to the projected Year 1 ÷ price says
     // so (and asks for a re-run) rather than printing "Entry NOI —" under a
     // basis it was not struck on. A refused cap (n/a) points at yield on cost.
+    // QA round 6 (Sam, 2026-12-11) — ONE name: the tile is called what the PDF
+    // and the workbook call it ("Entry Cap (Year 1, undisplaced)" on a held-index
+    // run, the projected / earlier-run / bare variants otherwise), via the same
+    // chooser the worker's `entry_cap_label` uses. It used to say "Going-In Cap Rate".
     {
-      label: 'Going-In Cap Rate', value: metrics.capNa ?? pctOr(metrics.capRate, 2),
+      label: entryCapLabel(metrics), value: metrics.capNa ?? pctOr(metrics.capRate, 2),
       state: provState('capital', 'entry_cap_rate', 'calculated'), src: 'CAPEX', engine: 'capital', path: 'entry_cap_rate',
       sub: entryCapSub(metrics),
     },
     // FON-122 — the in-place (T-12) cap beside it: the T-12's own NOI before
     // reserve ÷ price; "—" when the statement states none. The dated flag rides
-    // along when the T-12 is out of date for a going-in cap.
+    // along when the T-12 is out of date for an entry cap.
     {
       label: IN_PLACE_CAP_LABEL, value: pctOr(metrics.inPlaceCap, 2),
       state: metrics.inPlaceCap != null ? provState('expense', 't12_ebitda', 'calculated') : 'awaiting_data',
@@ -1457,7 +1461,7 @@ export default function ICMemoTab({ project }: { project: Project }) {
         ['Purchase Price', mm(metrics.purchasePrice)],
         // FON-122 — the two caps, each with the NOI it is struck on; "—" when unsourced.
         // Review 2026-11-27 — no "Entry NOI —" beside a cap on the projected Year 1.
-        ['Going-In Cap Rate', entryCapRow(metrics)],
+        [entryCapLabel(metrics), entryCapRow(metrics)],
         [IN_PLACE_CAP_LABEL, `${pctOr(metrics.inPlaceCap, 2)} · T-12 NOI ${mm(metrics.t12Ebitda)}`],
         ['Renovation / CapEx', mm(metrics.renovation)],
         ['Total Project Cost', mm(metrics.totalCost)],

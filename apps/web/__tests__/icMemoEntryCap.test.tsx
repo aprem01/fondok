@@ -83,7 +83,7 @@ vi.mock('@/lib/api', async () => {
 });
 
 import ICMemoTab from '@/components/project/ICMemoTab';
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB } from '@/lib/purchasePrice';
+import { ENTRY_CAP_BARE_LABEL, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_LABEL, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, entryCapLabel } from '@/lib/purchasePrice';
 import type { Project } from '@/lib/project';
 
 const PROJECT = { id: 0, name: 'Kimpton Hotel' } as unknown as Project;
@@ -107,8 +107,16 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     });
     render(<ICMemoTab project={PROJECT} />);
 
-    const cap = tile('Going-In Cap Rate');
+    // QA round 6 (Sam, 2026-12-11) — ONE name: the tile is "Entry Cap (Year 1,
+    // undisplaced)", the PDF's and the workbook's label, chosen by the mirror of
+    // the worker's `entry_cap_label`; "Going-In Cap Rate" is gone from the memo.
+    expect(ENTRY_CAP_LABEL).toBe('Entry Cap (Year 1, undisplaced)');
+    expect(entryCapLabel({ entryBasis: 'held_index' })).toBe(ENTRY_CAP_LABEL);
+    const cap = tile(ENTRY_CAP_LABEL);
     expect(within(cap).getByText('8.32%')).toBeInTheDocument(); // 3,028,877 ÷ 36,400,000
+    expect(screen.queryByText(/Going-In/i)).toBeNull();
+    // The Capitalization row in the underwriting summary carries the same name.
+    expect(screen.getAllByText(ENTRY_CAP_LABEL).length).toBeGreaterThanOrEqual(2);
     expect(within(cap).getByText('Entry NOI $3.03M')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
     expect(ENTRY_NOI_BASIS).toBe('Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve');
@@ -142,8 +150,12 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     // No entry NOI on the run: the cap falls back to Year 1 ÷ price (4.53%) and
     // (review 2026-11-27) says which NOI that is instead of attaching the
     // T-12-index basis to a figure not struck on it.
-    const cap = tile('Going-In Cap Rate');
+    // QA round 6 — a cap on the projected Year 1 is called what the exports call it.
+    expect(entryCapLabel({ entryBasis: 'projected' })).toBe('Entry Cap (projected Year 1)');
+    const cap = tile(ENTRY_CAP_PROJECTED_LABEL);
     expect(within(cap).getByText('4.53%')).toBeInTheDocument();
+    expect(screen.queryByText(ENTRY_CAP_LABEL)).toBeNull(); // "undisplaced" is not claimed of it
+    expect(screen.queryByText(/Going-In/i)).toBeNull();
     expect(within(cap).getByText(ENTRY_CAP_PROJECTED_SUB)).toBeInTheDocument();
     expect(ENTRY_CAP_PROJECTED_SUB).toBe('Projected Year 1 NOI ÷ price · re-run the model for the entry basis');
     expect(within(cap).queryByText(ENTRY_NOI_BASIS)).toBeNull();
@@ -171,7 +183,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     });
     render(<ICMemoTab project={PROJECT} />);
 
-    const cap = tile('Going-In Cap Rate');
+    const cap = tile(ENTRY_CAP_LABEL);
     expect(within(cap).getByText('0.00%')).toBeInTheDocument();
     expect(within(cap).getByText('Entry NOI $0.00M')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
@@ -194,7 +206,7 @@ describe('ICMemoTab — an entry NOI without the engine stamp is an earlier run 
     fx.outputs = outputs(live);
     render(<ICMemoTab project={PROJECT} />);
 
-    const cap = tile('Going-In Cap Rate');
+    const cap = tile(ENTRY_CAP_EARLIER_RUN_LABEL);
     expect(within(cap).getByText('8.32%')).toBeInTheDocument(); // the figure itself is untouched
     expect(within(cap).getByText('Entry NOI $3.03M')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeInTheDocument();
@@ -213,7 +225,7 @@ describe('ICMemoTab — an entry NOI without the engine stamp is an earlier run 
   it('the same row WITH the stamp prints the basis exactly as before', () => {
     fx.outputs = outputs({ ...live, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP });
     render(<ICMemoTab project={PROJECT} />);
-    const cap = tile('Going-In Cap Rate');
+    const cap = tile(ENTRY_CAP_LABEL);
     expect(within(cap).getByText('8.32%')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
     expect(within(cap).queryByText(ENTRY_NOI_EARLIER_RUN_NOTE)).toBeNull();
@@ -242,7 +254,7 @@ describe('ICMemoTab — a refused cap shows no basis (review 2026-11-27 round 2,
     render(<ICMemoTab project={PROJECT} />);
 
     const na = 'n/a, T-12 ends Mar 2025, 14 months before close';
-    const cap = tile('Going-In Cap Rate');
+    const cap = tile(ENTRY_CAP_EARLIER_RUN_LABEL);
     expect(within(cap).getByText(na)).toBeInTheDocument();
     expect(within(cap).getByText('See Yield on Cost on Returns')).toBeInTheDocument();
     // Rule (d), 2026-11-28: the figure prints under a refused cap too — without any basis.
@@ -262,7 +274,7 @@ describe('ICMemoTab — a refused cap shows no basis (review 2026-11-27 round 2,
       t12_ebitda: 2_347_800,
     });
     render(<ICMemoTab project={PROJECT} />);
-    const cap = tile('Going-In Cap Rate');
+    const cap = tile(ENTRY_CAP_BARE_LABEL);
     expect(within(cap).getByText('n/a, not yet open')).toBeInTheDocument();
     expect(within(cap).getByText('See Yield on Cost on Returns')).toBeInTheDocument();
     expect(within(cap).queryByText(/Entry NOI/)).toBeNull();

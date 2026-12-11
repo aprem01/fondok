@@ -308,7 +308,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expect(rowValueCell(IN_PLACE_CAP_LABEL).textContent).toContain('8.00%'); // 2.72M ÷ 34M
     expect(screen.getAllByText(IN_PLACE_CAP_SUB, { exact: false }).length).toBeGreaterThan(0);
     // The Purchase Price tile carries both caps.
-    expect(screen.getByText(`10.00% going-in ${ON_UNDISPLACED_YEAR_ONE} · 8.00% in-place (T-12)`)).toBeInTheDocument();
+    expect(screen.getByText(`10.00% entry cap ${ON_UNDISPLACED_YEAR_ONE} · 8.00% in-place (T-12)`)).toBeInTheDocument();
   });
 
   it('review 2026-11-27 round 2 (nit 4) — a run with no entry NOI: the Entry Cap note says projected and the Entry NOI row names the figure, never the basis', () => {
@@ -343,8 +343,8 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
     expect(screen.queryAllByText(ENTRY_CAP_PROJECTED_SUB, { exact: false })).toHaveLength(0);
     expect(screen.queryAllByText(ENTRY_NOI_PROJECTED_NOTE, { exact: false })).toHaveLength(0);
-    // The Purchase Price tile says what the going-in cap is on.
-    expect(screen.getByText(`10.00% going-in · ${ON_EARLIER_RUN} · 8.00% in-place (T-12)`)).toBeInTheDocument();
+    // The Purchase Price tile says what the entry cap is on.
+    expect(screen.getByText(`10.00% entry cap · ${ON_EARLIER_RUN} · 8.00% in-place (T-12)`)).toBeInTheDocument();
     cleanup();
 
     // The same figure WITH the engine's stamp: the basis and "without the closure, displacement or ramp".
@@ -354,7 +354,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
     expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false })).toHaveLength(0);
     expect(screen.queryAllByText(ON_EARLIER_RUN, { exact: false })).toHaveLength(0);
-    expect(screen.getByText(`10.00% going-in ${ON_UNDISPLACED_YEAR_ONE} · 8.00% in-place (T-12)`)).toBeInTheDocument();
+    expect(screen.getByText(`10.00% entry cap ${ON_UNDISPLACED_YEAR_ONE} · 8.00% in-place (T-12)`)).toBeInTheDocument();
   });
 
   it('an undisturbed deal reads its own Year 1 with nothing to say; no T-12 NOI → a dash, never a derived figure', () => {
@@ -365,7 +365,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
     expect(rowValueCell(IN_PLACE_CAP_LABEL).textContent).toContain('—');
     expect(screen.getAllByText(IN_PLACE_CAP_MISSING, { exact: false }).length).toBeGreaterThan(0);
-    expect(screen.getByText('9.12% going-in')).toBeInTheDocument();
+    expect(screen.getByText('9.12% entry cap')).toBeInTheDocument();
   });
 });
 

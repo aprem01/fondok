@@ -133,7 +133,7 @@ export type EntryCapRate =
  *  - otherwise (it completed without a Year-1 NOI) → `engine_skipped`.
  */
 /**
- * FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's going-in cap is struck on
+ * FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's entry cap is struck on
  * Year 1 at the T-12's own occupancy and ADR (the penetration held at today's
  * index — no ramp toward the stabilized target), NO closure, NO displacement,
  * NOI before the FF&E reserve on Year 1's cost structure — the expense engine's
@@ -159,6 +159,15 @@ export const ENTRY_NOI_BASIS = 'Year 1 at T-12 occupancy and ADR · no displacem
  * adjacent rows used to print the same 70-character sentence).
  */
 export const ENTRY_CAP_SUB = 'Entry NOI ÷ price';
+/**
+ * QA round 6 (Sam, 2026-12-11) — ONE name for the entry cap on every surface.
+ * The web memo tile and the Overview KPI said "Going-In Cap Rate" / "Going-In
+ * Cap" while the PDF and the workbook said "Entry Cap (Year 1, undisplaced)";
+ * Sam asked us to pick one. It is the worker's label family (his own term):
+ * `labels.ENTRY_CAP_LABEL` is the same words, and `entryCapLabel` below mirrors
+ * the worker's chooser `labels.entry_cap_label(inv)` case for case.
+ */
+export const ENTRY_CAP_LABEL = 'Entry Cap (Year 1, undisplaced)';
 /**
  * Review 2026-11-27 — what the entry-cap tile / row says instead when the run
  * published no entry NOI and the cap fell back to the projected Year 1 ÷ price
@@ -197,7 +206,7 @@ export const ENTRY_NOI_EARLIER_RUN_NOTE = 'Entry NOI from a model run before the
 export const ENTRY_CAP_EARLIER_RUN_SUB = 'Entry NOI ÷ price · from a model run before the entry basis · re-run the model';
 export const ENTRY_NOI_EARLIER_RUN_LABEL = 'Entry NOI (earlier run)';
 export const ENTRY_CAP_EARLIER_RUN_LABEL = 'Entry Cap (earlier run)';
-/** Beside a going-in cap struck on an earlier run's entry NOI — where `ON_UNDISPLACED_YEAR_ONE` would otherwise go. */
+/** Beside an entry cap struck on an earlier run's entry NOI — where `ON_UNDISPLACED_YEAR_ONE` would otherwise go. */
 export const ON_EARLIER_RUN = 'from a model run before the entry basis · re-run the model';
 /**
  * Which figure the entry NOI on screen is:
@@ -234,7 +243,8 @@ export type EntryBasis = 'held_index' | 'earlier_run' | 'projected' | 'closed';
 export const ENTRY_NOI_BARE_LABEL = 'Entry NOI';
 export const ENTRY_CAP_BARE_LABEL = 'Entry Cap';
 /** Why the cap was refused — the cap's sub on every surface (the worker's `labels` strings, same words). */
-export const ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = 'The T-12 is out of date for a going-in cap';
+// QA round 6 — "entry cap", the one name (the worker's `ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION` must stay the same words).
+export const ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = 'The T-12 is out of date for an entry cap';
 export const ENTRY_CAP_NOT_YET_OPEN_DEFINITION = 'Closed at purchase: no entry NOI to quote a cap on';
 export const ENTRY_CAP_NO_PRICE_DEFINITION = 'No purchase price to strike a cap on';
 /** The cap cell for a closed hotel's no-price refusal (the worker's `ENTRY_CAP_NO_PRICE_NA`). */
@@ -386,6 +396,24 @@ export function entryNoiInputLabel(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): 
     case 'projected': return ENTRY_NOI_PROJECTED_LABEL;
     case 'held_index': return 'Entry NOI';
     default: return ENTRY_NOI_BARE_LABEL;
+  }
+}
+
+/**
+ * Rule (b): the cap's LABEL follows the figure's basis — the mirror of the
+ * worker's `labels.entry_cap_label(inv)` (QA round 6, Sam 2026-12-11), case for
+ * case: `held_index` (the worker's `run_rate`) → ENTRY_CAP_LABEL; `projected` →
+ * ENTRY_CAP_PROJECTED_LABEL; `earlier_run` → ENTRY_CAP_EARLIER_RUN_LABEL; no
+ * figure at all (`closed`) → the bare ENTRY_CAP_BARE_LABEL. The memo tile, the
+ * memo's Capitalization row and the Overview KPI tile all print this, so the web
+ * names the cap exactly as the PDF and the workbook do.
+ */
+export function entryCapLabel(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string {
+  switch (atEntry.entryBasis) {
+    case 'held_index': return ENTRY_CAP_LABEL;
+    case 'projected': return ENTRY_CAP_PROJECTED_LABEL;
+    case 'earlier_run': return ENTRY_CAP_EARLIER_RUN_LABEL;
+    default: return ENTRY_CAP_BARE_LABEL;
   }
 }
 

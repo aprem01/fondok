@@ -1924,7 +1924,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     fireEvent.click(within(entry).getByText('Entry Cap Rate'));
     let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
     expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
-    expect(dialog).toContain('The T-12 is out of date for a going-in cap');
+    expect(dialog).toContain('The T-12 is out of date for an entry cap'); // QA round 6: one name
     expect(dialog).not.toContain(ENTRY_NOI_BASIS);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     cleanup();

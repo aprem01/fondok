@@ -847,8 +847,8 @@ export default function InvestmentTab() {
             // ─── KPI tiles (5) — design/canonical `kpis` ──────────────
             const kpis = [
               { label: 'Total Cost Basis', value: mm(totalUses), sub: has(totalUsesPerKey) ? `${fmtCurrency(totalUsesPerKey)} / key` : '' },
-              // FON-122 — the going-in cap on the entry NOI (Year 1 at T-12 occupancy and ADR, no displacement), and the in-place (T-12) cap beside it when the T-12 states one.
-              { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} going-in${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : '' },
+              // FON-122 — the entry cap on the entry NOI (Year 1 at T-12 occupancy and ADR, no displacement), and the in-place (T-12) cap beside it when the T-12 states one. QA round 6: "entry cap", the one name (it said "going-in").
+              { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} entry cap${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : '' },
               // FON-101 — the tile names the source the budget is on (OM broker ·
               // PIP / CapEx document · analyst override) after the per-key figure.
               { label: 'Renovation / PIP', value: mm(renoTotal),

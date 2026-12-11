@@ -103,6 +103,7 @@ import { revenueBasisRefusal } from '@/lib/topline';
 import { useToplineStatus } from '@/lib/hooks/useToplineStatus';
 import {
   ENTRY_CAP_FORMULA,
+  entryCapLabel,
   PURCHASE_PRICE_INPUT_FROM,
   PURCHASE_PRICE_KEY,
   entryCapRate,
@@ -1152,9 +1153,9 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         labelSub: entryCapSub(atEntry) ?? ENTRY_CAP_SUB,
         inputs: [{ name: entryNoiInputLabel(atEntry), from: 'P&L → Historical P&L', kind: 'linked' }, { name: 'Purchase Price', from: PURCHASE_PRICE_INPUT_FROM, kind: 'input' }],
         ...(atEntry.outOfDate
-          ? { sub: `The T-12 is out of date for a going-in cap (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
+          ? { sub: `The T-12 is out of date for an entry cap (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
           : atEntry.notYetOpen
-          ? { sub: 'The hotel earns nothing at purchase and no entry NOI could be built to quote a going-in cap on. See Yield on Cost on Returns.' }
+          ? { sub: 'The hotel earns nothing at purchase and no entry NOI could be built to quote an entry cap on. See Yield on Cost on Returns.' }
           : atEntry.closed && atEntry.noPrice
           ? { sub: `${ENTRY_CAP_NO_PRICE_DEFINITION}. Enter it on the Overview or CAPEX tab.` }
           : atEntry.normalized ? { sub: `Struck ${ON_UNDISPLACED_YEAR_ONE}.` }
@@ -1168,7 +1169,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         labelSub: IN_PLACE_CAP_SUB,
         inputs: [{ name: 'T-12 NOI before reserve', from: 'P&L → Historical P&L', kind: 'doc' }, { name: 'Purchase Price', from: PURCHASE_PRICE_INPUT_FROM, kind: 'input' }],
         ...(has(inPlace)
-          ? { sub: 'Buyers and lenders anchor on the T-12 going-in; the entry cap above takes the displacement out of Year 1.' }
+          ? { sub: 'Buyers and lenders anchor on the in-place (T-12) cap; the entry cap above takes the displacement out of Year 1.' }
           : has(priceInput.value)
           ? { reason: 'no_source', reasonDetail: IN_PLACE_CAP_MISSING }
           : { reason: 'missing_identity_inputs', reasonDetail: 'No purchase price — enter it on the Overview or CAPEX tab.' }),
@@ -1498,6 +1499,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
   }, [reviewOnly, sections]);
 
   // ─── KPI tiles (deal-type-aware) ───────────────────────────────────────
+  // QA round 6 (Sam, 2026-12-11) — ONE name for the entry cap: the KPI tile is
+  // called what the memo, the PDF and the workbook call it (the worker's
+  // `entry_cap_label` chooser, mirrored). It used to say "Going-In Cap".
+  const entryCapTileLabel = entryCapLabel(atEntry);
   const kpis: { label: string; value: string; sub?: string }[] = useMemo(() => {
     // One tile, one source: the published stabilized block. Until a run
     // carries one it stays the refusal glyph — the exit-year reversion is a
@@ -1525,8 +1530,8 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
     }
     if (cfg === 'core') {
       return [
-        { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} going-in${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}` : undefined },
-        { label: 'Going-In Cap', value: capNa ?? pctv(entryCap), sub: capNa ? 'see Yield on Cost on Returns' : has(inPlace) ? `${fmtPct(inPlace, 2)} in-place (T-12)` : atEntry.normalized ? ON_UNDISPLACED_YEAR_ONE : atEntry.entryBasis === 'earlier_run' ? ON_EARLIER_RUN : undefined },
+        { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} entry cap${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}` : undefined },
+        { label: entryCapTileLabel, value: capNa ?? pctv(entryCap), sub: capNa ? 'see Yield on Cost on Returns' : has(inPlace) ? `${fmtPct(inPlace, 2)} in-place (T-12)` : atEntry.normalized ? ON_UNDISPLACED_YEAR_ONE : atEntry.entryBasis === 'earlier_run' ? ON_EARLIER_RUN : undefined },
         { label: 'Equity', value: mm(equity), sub: has(equity) && has(totalCapital) && totalCapital > 0 ? `${fmtPct(equity / totalCapital, 1)} of total uses` : undefined },
         { label: 'Exit Value', value: mm(grossExit), sub: has(exitCap) ? `${fmtPct(exitCap, 2)} exit cap` : undefined },
         leveredTile,
@@ -1534,7 +1539,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       ];
     }
     return [
-      { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} going-in${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : undefined },
+      { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} entry cap${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : undefined },
       { label: 'Total Capitalization', value: mm(totalCapital), sub: has(totalPerKey) ? `${fmtCurrency(totalPerKey)} / key` : undefined },
       { label: 'Renovation', value: mm(renoBudget),
         sub: [
@@ -1584,7 +1589,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
             return { label: k.label, value: mm(s.total_capitalization ?? undefined), sub: has(s.total_capitalization ?? undefined) && has(keys) ? `${fmtCurrency((s.total_capitalization as number) / keys)} / key` : undefined };
           case 'Equity':
             return { label: k.label, value: mm(s.equity ?? undefined) };
-          case 'Going-In Cap': {
+          case entryCapTileLabel: {
             // Entry NOI is price-invariant: entry cap × base price ÷ scenario price.
             if (capNa) return { label: k.label, value: capNa };
             const entryNoi = has(entryCap) && has(purchase) ? entryCap * purchase : undefined;
@@ -1600,7 +1605,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kpis, keys, entryCap, purchase],
+    [kpis, keys, entryCap, purchase, entryCapTileLabel],
   );
   const askingKpis = askBid && !askBid.asking_is_model_price ? scenarioTiles(askBid.asking) : kpis;
   const biddingKpis = askBid && askBid.bid_status === 'converged' ? scenarioTiles(askBid.bidding) : null;
