@@ -983,7 +983,19 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                 item("Terminal NOI", ret, "terminal_noi_usd", USD_FMT, "", "terminal_noi", "returns engine"),
                 item("Gross Sale Price", ret, "gross_sale_price_usd", USD_FMT, "", "gross_sale_price", "returns engine"),
                 item("Selling Costs", ret, "selling_costs_usd", USD_FMT, "", "selling_costs", "returns engine"),
-                item("Net Sale Proceeds", ret, "net_sale_proceeds_usd", USD_FMT, "", "net_proceeds", "returns engine"),
+                # Sam QA round 6 — the web's two names for the two sale figures:
+                # "Net Sale Proceeds" is gross - selling costs (before the payoff,
+                # the Returns tab's definition); the engine's net-to-equity figure
+                # the sheet used to print under that name is "Net exit proceeds".
+                (
+                    NET_SALE_PROCEEDS_LABEL, net_sale_proceeds_usd(ret), USD_FMT, NET_SALE_PROCEEDS_NOTE,
+                    "net_sale_proceeds", NET_SALE_PROCEEDS_MISSING,
+                ),
+                (
+                    EXIT_LOAN_PAYOFF_LABEL, selected_exit_loan_payoff_usd(ret), USD_FMT, EXIT_LOAN_PAYOFF_NOTE,
+                    "exit_loan_payoff", EXIT_LOAN_PAYOFF_MISSING,
+                ),
+                item(NET_EXIT_PROCEEDS_LABEL, ret, "net_sale_proceeds_usd", USD_FMT, NET_EXIT_PROCEEDS_NOTE, "net_proceeds", "returns engine"),
             ],
         ),
     ]
@@ -1251,25 +1263,41 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
     _style_header_row(ws, 1, 2)
 
     items = [
-        ("Hold Period (yrs)", ret.get("hold_years"), INT_FMT, "hold_years"),
-        ("Exit Cap Rate", ret.get("exit_cap_rate_pct"), PCT_FMT, "exit_cap_rate"),
-        ("Terminal NOI", ret.get("terminal_noi_usd"), USD_FMT, "terminal_noi"),
-        ("Gross Sale Price", ret.get("gross_sale_price_usd"), USD_FMT, "gross_sale_price"),
-        ("Selling Costs", ret.get("selling_costs_usd"), USD_FMT, "selling_costs"),
-        ("Net Sale Proceeds", ret.get("net_sale_proceeds_usd"), USD_FMT, "net_proceeds"),
-        ("Levered IRR", ret.get("levered_irr"), PCT_FMT, "levered_irr"),
-        ("Unlevered IRR", ret.get("unlevered_irr"), PCT_FMT, "unlevered_irr"),
-        ("Equity Multiple", ret.get("equity_multiple"), MULT_FMT, "equity_multiple"),
-        ("Year 1 Cash-on-Cash", ret.get("year1_cash_on_cash"), PCT_FMT, "year_one_coc"),
-        ("Average Cash-on-Cash", ret.get("avg_cash_on_cash"), PCT_FMT, "avg_coc"),
+        ("Hold Period (yrs)", ret.get("hold_years"), INT_FMT, "hold_years", None, None),
+        ("Exit Cap Rate", ret.get("exit_cap_rate_pct"), PCT_FMT, "exit_cap_rate", None, None),
+        ("Terminal NOI", ret.get("terminal_noi_usd"), USD_FMT, "terminal_noi", None, None),
+        ("Gross Sale Price", ret.get("gross_sale_price_usd"), USD_FMT, "gross_sale_price", None, None),
+        ("Selling Costs", ret.get("selling_costs_usd"), USD_FMT, "selling_costs", None, None),
+        # Sam QA round 6 — Gross → Selling → Net Sale Proceeds (gross - selling,
+        # the web's definition) → Loan payoff → Net exit proceeds (the engine's
+        # net to equity, which this row used to print as "Net Sale Proceeds").
+        (
+            NET_SALE_PROCEEDS_LABEL, net_sale_proceeds_usd(ret), USD_FMT, "net_sale_proceeds",
+            NET_SALE_PROCEEDS_NOTE, NET_SALE_PROCEEDS_MISSING,
+        ),
+        (
+            EXIT_LOAN_PAYOFF_LABEL, selected_exit_loan_payoff_usd(ret), USD_FMT, "exit_loan_payoff",
+            EXIT_LOAN_PAYOFF_NOTE, EXIT_LOAN_PAYOFF_MISSING,
+        ),
+        (
+            NET_EXIT_PROCEEDS_LABEL, ret.get("net_sale_proceeds_usd"), USD_FMT, "net_proceeds",
+            NET_EXIT_PROCEEDS_NOTE, None,
+        ),
+        ("Levered IRR", ret.get("levered_irr"), PCT_FMT, "levered_irr", None, None),
+        ("Unlevered IRR", ret.get("unlevered_irr"), PCT_FMT, "unlevered_irr", None, None),
+        ("Equity Multiple", ret.get("equity_multiple"), MULT_FMT, "equity_multiple", None, None),
+        ("Year 1 Cash-on-Cash", ret.get("year1_cash_on_cash"), PCT_FMT, "year_one_coc", None, None),
+        ("Average Cash-on-Cash", ret.get("avg_cash_on_cash"), PCT_FMT, "avg_coc", None, None),
     ]
     row = 2
-    for label, val, fmt, concept in items:
+    for label, val, fmt, concept, note, missing in items:
         ws.cell(row=row, column=1, value=label)
         _write_value(
             ws, row, 2, val, fmt, concept=concept,
-            missing=f"no {label.lower()} on the deal's returns engine output",
+            missing=missing or f"no {label.lower()} on the deal's returns engine output",
         )
+        if note:
+            _write_note(ws, row, 3, note)
         row += 1
 
     benchmark_note = debt.get("benchmark_note")
