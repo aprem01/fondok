@@ -1321,6 +1321,10 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
     # year-end. A row the engine did not price states why in its own words;
     # a payload without the table (an old run) says so, never a 0.
     ncols = len(EXIT_SCHEDULE_COLUMNS)
+    # Review pass 9 (F57): column positions come from ``EXIT_SCHEDULE_COLUMNS``
+    # — the one order the memo PDF and the web table share (Gross sale → Exit
+    # costs → Loan payoff → Net proceeds). Built once, above the row loop.
+    col_of = {name: j for j, name in enumerate(EXIT_SCHEDULE_COLUMNS, start=1)}
     ws.cell(row=row, column=1, value=EXIT_SCHEDULE_TITLE.upper())
     _style_subhead_row(ws, row, ncols)
     row += 1
@@ -1357,10 +1361,6 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                 )
                 row += 1
                 continue
-            # Review pass 9 (F57): column positions come from
-            # ``EXIT_SCHEDULE_COLUMNS`` — the one order the memo PDF and the web
-            # table share (Gross sale → Exit costs → Loan payoff → Net proceeds).
-            col_of = {name: j for j, name in enumerate(EXIT_SCHEDULE_COLUMNS, start=1)}
             for col, key, fmt in (
                 (col_of["Exit NOI"], "terminal_noi_usd", USD_FMT),
                 (col_of["Gross sale"], "gross_sale_price_usd", USD_FMT),
