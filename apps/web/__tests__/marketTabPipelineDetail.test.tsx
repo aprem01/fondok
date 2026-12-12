@@ -16,9 +16,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { mergePipelineHotels, SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
-import type { MarketSupplyGrowthBlock } from '@/lib/api';
+import type { MarketSupplyGrowthBlock, MarketPipelineHotel } from '@/lib/api';
 
 afterEach(() => {
   cleanup();
@@ -1051,5 +1051,27 @@ describe('SupplyPipeline — refused-figure and no-status sentences stay out of 
     expect(count(footer, STAGE)).toBe(1);
     expect(count(footer, REFUSED)).toBe(1);
     expect(screen.getByTestId('pipeline-row-note-planned')).toHaveAttribute('aria-label', PLANNED_ZERO);
+  });
+});
+
+describe('mergePipelineHotels — the renovation flag follows the kept status (review pass 21)', () => {
+  const hotel = (over: Partial<MarketPipelineHotel>): MarketPipelineHotel =>
+    ({ name: 'Bank Tower Hotel', keys: 200, status: null, bucket: null, renovation_noted: null, ...over }) as MarketPipelineHotel;
+
+  it('takes the flag from the second copy when its status is the one shown', () => {
+    const [m] = mergePipelineHotels([hotel({ status: ' ' }), hotel({ status: 'Under Construction', renovation_noted: true })]);
+    expect(m.status).toBe('Under Construction');
+    expect(m.renovation_noted).toBe(true);
+  });
+
+  it('keeps the first copy (and drops the second copy flag) when the first status is kept', () => {
+    const [m] = mergePipelineHotels([hotel({ status: 'Opening 2027' }), hotel({ status: 'Under Construction', renovation_noted: true })]);
+    expect(m.status).toBe('Opening 2027');
+    expect(m.renovation_noted).toBeNull();
+  });
+
+  it('reads a no-break-space status as blank, as the worker does', () => {
+    const [m] = mergePipelineHotels([hotel({ status: ' ' }), hotel({ status: 'Opening 2028' })]);
+    expect(m.status).toBe('Opening 2028');
   });
 });

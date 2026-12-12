@@ -471,9 +471,11 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
       continue;
     }
     existing.keys = existing.keys ?? h.keys ?? null;
-    existing.status = existing.status?.trim() ? existing.status : h.status ?? existing.status ?? null;
+    // Review pass 21: the renovation flag rides with the copy whose status is kept.
+    const keepExisting = !!existing.status?.trim() || h.status == null;
+    existing.status = keepExisting ? existing.status ?? null : h.status;
     existing.bucket = existing.bucket ?? h.bucket ?? null;
-    existing.renovation_noted = existing.renovation_noted || h.renovation_noted || null;
+    existing.renovation_noted = (keepExisting ? existing.renovation_noted : h.renovation_noted) || null;
     existing.expected_open = existing.expected_open?.trim() ? existing.expected_open : h.expected_open ?? existing.expected_open ?? null;
     existing.market = existing.market ?? h.market ?? null;
     existing.submarket = existing.submarket ?? h.submarket ?? null;

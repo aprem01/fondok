@@ -807,7 +807,11 @@ figure ("planned renovation rooms" are existing rooms closed for works, not new 
 project count, or from another stage's figure, nor from a qualified figure (existing, delivered,
 excluding). A refused room figure that names a stage is named in the detail with its value ("Not read
 as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
-the rooms the listed renovation projects' sentence already states.
+the rooms the listed renovation projects' sentence already states. A figure filed under an
+under-construction group with no project name whose key is such a qualifier ("under construction on
+hold rooms" = 300) is that kind of stated figure, not a nameless project: it is never added to the
+stage, and it is named the same way. A duration, rate or money figure under a supply heading
+("under construction delivered months") is never read as rooms.
 
 :::
 

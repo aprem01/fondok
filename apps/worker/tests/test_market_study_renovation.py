@@ -1862,3 +1862,35 @@ def test_review_pass20_disclosure_follows_the_web_merge_and_the_refused_scan_mat
     assert PipelineHotelOut.of(bank_row).renovation_noted is True
     assert all(not h.renovation_noted for h in s.pipeline_hotels or [] if h.bucket is not None)
     _live_shape_holds()
+
+
+def test_review_pass21_qualified_uc_groups_and_measures_are_not_rooms() -> None:
+    """Review pass 21 — (1) ``under_construction.on_hold.rooms = 300`` with no
+    project name is a stated on-hold figure: never summed into the stage as a
+    nameless project, and named in the detail; (2) a "supply" path figure that
+    is a duration is neither a stage room count nor a refused total; (3) the
+    merge keeps the renovation flag of the copy whose status it keeps, and reads
+    blank as JavaScript's ``trim`` does."""
+    from app.services.market_study_reader import _JS_TRIM, refused_total_sentence
+
+    base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    # (1)
+    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.on_hold.rooms", 300, page=19)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == base.under_construction_rooms
+    assert all((h.name or "") != "" or h.keys != 300 for h in s.pipeline_hotels or [])
+    assert s.detail is not None and refused_total_sentence([("under construction on hold rooms", 300)]) in s.detail
+    # a NAMED project whose slug happens to carry a qualifier is still a project
+    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.hold_house.name", "Hold House", page=19),
+            _row("under_construction.hold_house.rooms", 120, page=19)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert any(h.name == "Hold House" and h.keys == 120 for h in s.pipeline_hotels or [])
+    assert s.detail is None or "Not read as a stage total" not in s.detail
+    # (2)
+    rows = [*STATED_ROWS, *UC_ROWS, _row("market_study.supply.under_construction_delivered_months", 18, page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == base.under_construction_rooms
+    assert s.detail == base.detail
+    # (3)
+    assert "\u00a0".strip(_JS_TRIM) == "" and "\u200b".strip(_JS_TRIM) == "\u200b"
+    _live_shape_holds()
