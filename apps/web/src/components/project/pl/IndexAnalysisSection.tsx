@@ -531,7 +531,10 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const [marketData, setMarketData] = useState<MarketDataAPIResponse | null>(null);
   // Review pass 2 (F10) — the market fetch has completed for this deal: one of
   // the three flags the shared index-span gate reads (`indexSeriesSpanReady`).
-  const [marketSettled, setMarketSettled] = useState(false);
+  // Review pass 3 (F18): the deal id the completed fetch was FOR, so the flag is
+  // false in the very render the id changes in.
+  const [marketSettledFor, setMarketSettledFor] = useState<string | null>(null);
+  const marketSettled = marketSettledFor === dealId;
   const [methodology, setMethodology] = useState<IndexMethodologyResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -543,8 +546,9 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const toplineByYear = getEngineField<ToplineYearRecord[]>(outputs, 'revenue', 'topline_by_year') ?? [];
 
   useEffect(() => {
-    setMarketSettled(false);
-    if (!liveMode) { setMarketSettled(true); return; }
+    // F19 — the previous deal's STR / comp set never survives an id change.
+    setMarketData(null);
+    if (!liveMode) { setMarketSettledFor(dealId); return; }
     const ctrl = new AbortController();
     setLoading(true);
     // Route through the authenticated api helper (attaches Authorization +
@@ -552,14 +556,15 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
     api.market
       .data(dealId, ctrl.signal)
       .then((json) => {
+        if (ctrl.signal.aborted) return;
         if (json) setMarketData(json as MarketDataAPIResponse);
         setLoading(false);
-        setMarketSettled(true);
+        setMarketSettledFor(dealId);
       })
       .catch((e) => {
-        if ((e as Error).name === 'AbortError') return;
+        if (ctrl.signal.aborted || (e as Error).name === 'AbortError') return;
         setLoading(false);
-        setMarketSettled(true);
+        setMarketSettledFor(dealId);
       });
     // The analyst's MPI / ARI targets feed "Revenue Opportunity at Target".
     // The methodology panel below does its own read; this one only needs the

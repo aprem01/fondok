@@ -23,6 +23,11 @@ import type { HistoricalBaselineResponse } from '@/lib/api';
  * never reads a null baseline as "no documents" during the first render or
  * while the request is in flight — `loading` alone starts false and cannot
  * tell those two states apart.
+ *
+ * Review pass 3 (F18) — the reset on an id change happens DURING RENDER
+ * (React's setState-in-render pattern) and this render's own return is
+ * nulled, so not even the first committed frame for the new id carries the
+ * previous deal's baseline as settled.
  */
 export function useHistoricalBaseline(
   dealId: string | null | undefined,
@@ -36,6 +41,15 @@ export function useHistoricalBaseline(
   );
   const [loading, setLoading] = useState(false);
   const [settled, setSettled] = useState(false);
+  const currentId = dealId ?? null;
+  const [servedId, setServedId] = useState<string | null>(currentId);
+  const switching = servedId !== currentId;
+  if (switching) {
+    setServedId(currentId);
+    setBaseline(null);
+    setLoading(false);
+    setSettled(false);
+  }
 
   useEffect(() => {
     setSettled(false);
@@ -65,10 +79,11 @@ export function useHistoricalBaseline(
     api.validation
       .historicalBaseline(dealId, ctrl.signal)
       .then((b: HistoricalBaselineResponse) => {
+        if (ctrl.signal.aborted) return;
         setBaseline(b);
       })
       .catch((err: unknown) => {
-        if ((err as { name?: string })?.name === 'AbortError') return;
+        if (ctrl.signal.aborted || (err as { name?: string })?.name === 'AbortError') return;
         // Non-blocking — the panel hides on null. Log so a real
         // worker fault still surfaces in the console.
         console.warn('useHistoricalBaseline:', err);
@@ -86,5 +101,9 @@ export function useHistoricalBaseline(
     return () => ctrl.abort();
   }, [dealId]);
 
+  if (switching) {
+    // F18 — this very render is for the new id: nothing of the old deal leaves the hook.
+    return { baseline: null, loading: false, settled: false };
+  }
   return { baseline, loading, settled };
 }

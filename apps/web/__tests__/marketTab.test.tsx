@@ -30,9 +30,11 @@ const nav = vi.hoisted(() => ({
   pathname: '/projects/deal-uuid-1',
   push: vi.fn(),
   replace: vi.fn(),
+  // Review pass 3 (F19) — mutable so a test can switch deals without a remount.
+  dealId: 'deal-uuid-1',
 }));
 vi.mock('next/navigation', () => ({
-  useParams: () => ({ id: 'deal-uuid-1' }),
+  useParams: () => ({ id: nav.dealId }),
   useRouter: () => ({ push: nav.push, replace: nav.replace, prefetch: vi.fn(), back: vi.fn() }),
   useSearchParams: () => nav.params,
   usePathname: () => nav.pathname,
@@ -215,6 +217,7 @@ beforeEach(() => {
   vi.mocked(api.deals.update).mockClear();
   // Review pass 2 (F10): a test may hold the market fetch pending; every test starts resolved.
   vi.mocked(api.market.data).mockImplementation(async () => MARKET);
+  nav.dealId = 'deal-uuid-1';
 });
 
 
@@ -789,6 +792,29 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
     expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument();
     expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
     expect(container.textContent).not.toContain('2019–2030');
+  });
+
+  it('F19 — switching from a deal with STR to one whose /market-data fails leaves no STR column and no old comp set on either surface', async () => {
+    mockOutputs = null; // settled, never run: deal A's only column is the STR TTM one
+    mockOutputsSettled = true;
+    vi.mocked(api.market.data).mockImplementation(async (id: string) => {
+      if (id === 'deal-uuid-1') return MARKET;
+      throw new Error('404 Not Found');
+    });
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    const { rerender } = mount();
+    expect(await screen.findByText('Subject vs. competitive set · STR TTM')).toBeInTheDocument();
+    expect(await screen.findByText('Historical and forecast index series, STR TTM')).toBeInTheDocument();
+
+    // Deal B without a remount: its market fetch fails → settled with NO data.
+    nav.dealId = 'deal-uuid-2';
+    rerender(<MarketTab projectId="deal-uuid-2" />);
+    await waitFor(() => expect(screen.getByText('Subject vs. competitive set')).toBeInTheDocument());
+    expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
+    expect(screen.queryByText(/STR TTM/)).toBeNull();
+    expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
+    expect(screen.queryByText(/Nautilus Sonesta|The Betsy Hotel/)).toBeNull();
+    await waitFor(() => expect(vi.mocked(api.market.data)).toHaveBeenCalledWith('deal-uuid-2', expect.anything()));
   });
 
   it('while the historical baseline has not settled the Market tab omits the span (a null baseline is not "no documents")', async () => {

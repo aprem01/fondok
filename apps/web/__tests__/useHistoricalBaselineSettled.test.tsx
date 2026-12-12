@@ -9,7 +9,8 @@
  * when the id changes.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { render, renderHook, waitFor } from '@testing-library/react';
+import React from 'react';
 
 const historicalBaseline = vi.fn();
 let connected = true;
@@ -26,6 +27,36 @@ const BASELINE = { deal_id: 'deal-1', years: [], gaps: [], look_back_years: 3, c
 beforeEach(() => {
   historicalBaseline.mockReset();
   connected = true;
+});
+
+// QA round 6 review pass 3 (F18) — the reset on an id change happens during
+// render: the FIRST render for the new id, read synchronously by a render spy
+// before any effect flushes, already carries baseline=null / settled=false.
+describe('useHistoricalBaseline · the first render after an id change', () => {
+  it('shows a null, unsettled baseline synchronously, before any effect runs', async () => {
+    const seen: Array<{ id: string; baseline: unknown; settled: boolean; loading: boolean }> = [];
+    function Probe({ id }: { id: string }) {
+      const r = useHistoricalBaseline(id);
+      seen.push({ id, baseline: r.baseline, settled: r.settled, loading: r.loading });
+      return null;
+    }
+    const pending = new Map<string, (v: unknown) => void>();
+    historicalBaseline.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { rerender } = render(React.createElement(Probe, { id: 'deal-1' }));
+    await waitFor(() => expect(pending.has('deal-1')).toBe(true));
+    pending.get('deal-1')!(BASELINE);
+    await waitFor(() => expect(seen.at(-1)?.settled).toBe(true));
+    expect(seen.at(-1)?.baseline).toEqual(BASELINE);
+
+    rerender(React.createElement(Probe, { id: 'deal-2' }));
+    const forDeal2 = seen.filter((s) => s.id === 'deal-2');
+    expect(forDeal2.length).toBeGreaterThan(0);
+    for (const s of forDeal2) {
+      expect(s.baseline).toBeNull();
+      expect(s.settled).toBe(false);
+    }
+    expect(forDeal2[0].loading).toBe(false);
+  });
 });
 
 // QA round 6 review pass 2 (F11) — an aborted request for the previous id must

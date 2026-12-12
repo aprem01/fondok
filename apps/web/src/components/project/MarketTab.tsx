@@ -2188,16 +2188,23 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const [marketData, setMarketData] = useState<MarketDataResp | null>(null);
   // Review pass 2 (F10) — the market fetch has completed for this deal (payload
   // or not): one of the three flags the shared index-span gate reads.
-  const [marketSettled, setMarketSettled] = useState(false);
+  // Review pass 3 (F18): recorded as the deal id the completed fetch was FOR,
+  // so `marketSettled` is false during the very render the id changes in —
+  // no passive-effect frame where the gate reads the previous deal's flag.
+  const [marketSettledFor, setMarketSettledFor] = useState<string | null>(null);
+  const marketSettled = marketSettledFor === dealId;
   useEffect(() => {
-    setMarketSettled(false);
-    if (!isWorkerConnected() || !liveDeal) { setMarketSettled(true); return; }
+    // F19 — the previous deal's STR / comp set never survives an id change: if
+    // the new deal's /market-data returns nothing or fails, there is no data,
+    // not another deal's.
+    setMarketData(null);
+    if (!isWorkerConnected() || !liveDeal) { setMarketSettledFor(dealId); return; }
     const ctrl = new AbortController();
     api.market
       .data(dealId, ctrl.signal)
-      .then((d) => { if (d) setMarketData(d as MarketDataResp); })
+      .then((d) => { if (d && !ctrl.signal.aborted) setMarketData(d as MarketDataResp); })
       .catch(() => { /* silent — empty state covers it */ })
-      .finally(() => { if (!ctrl.signal.aborted) setMarketSettled(true); });
+      .finally(() => { if (!ctrl.signal.aborted) setMarketSettledFor(dealId); });
     return () => ctrl.abort();
   }, [dealId, liveDeal]);
 

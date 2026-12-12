@@ -7,7 +7,8 @@
  * worker is not connected (so nothing waits forever).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { render, renderHook, waitFor } from '@testing-library/react';
+import React from 'react';
 
 const getAll = vi.fn();
 let connected = true;
@@ -23,6 +24,55 @@ import { useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 beforeEach(() => {
   getAll.mockReset();
   connected = true;
+});
+
+// QA round 6 review pass 3 (F18 / F21) — the reset on an id change happens during
+// render: the FIRST render for the new id (read synchronously by a render spy,
+// before any effect flushes) already carries no outputs and settled=false.
+describe('useEngineOutputs · the first render after an id change', () => {
+  it('shows null outputs / settled=false / loading=false synchronously, before any effect runs', async () => {
+    const seen: Array<{ id: string; outputs: unknown; settled: boolean; loading: boolean }> = [];
+    function Probe({ id }: { id: string }) {
+      const r = useEngineOutputs(id);
+      seen.push({ id, outputs: r.outputs, settled: r.settled, loading: r.loading });
+      return null;
+    }
+    const pending = new Map<string, (v: unknown) => void>();
+    getAll.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { rerender } = render(React.createElement(Probe, { id: 'deal-1' }));
+    await waitFor(() => expect(pending.has('deal-1')).toBe(true));
+    pending.get('deal-1')!({ deal_id: 'deal-1', engines: {} });
+    await waitFor(() => expect(seen.at(-1)?.settled).toBe(true));
+    expect(seen.at(-1)?.outputs).toEqual({ deal_id: 'deal-1', engines: {} });
+
+    rerender(React.createElement(Probe, { id: 'deal-2' }));
+    // Every render spied for deal-2 — the very first one included — is clean.
+    const forDeal2 = seen.filter((s) => s.id === 'deal-2');
+    expect(forDeal2.length).toBeGreaterThan(0);
+    for (const s of forDeal2) {
+      expect(s.outputs).toBeNull();
+      expect(s.settled).toBe(false);
+    }
+    expect(forDeal2[0].loading).toBe(false);
+  });
+
+  it('F21 — the id flips to "" while a fetch is in flight: loading false, settled true', async () => {
+    const pending = new Map<string, (v: unknown) => void>();
+    getAll.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useEngineOutputs(id), {
+      initialProps: { id: 'deal-1' },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    rerender({ id: '' });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.outputs).toBeNull();
+    // The old request landing later changes nothing.
+    pending.get('deal-1')!({ deal_id: 'deal-1', engines: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.outputs).toBeNull();
+  });
 });
 
 // QA round 6 review pass 2 (F9) — a deal switch without a remount must not show

@@ -718,3 +718,70 @@ def test_review_f8_prose_with_everyday_stage_words_is_still_read_by_the_renovati
     assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
     assert len(live.renovation_hotels or []) == 5
     assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4
+
+
+def test_review_f16_a_supply_stage_phrase_lead_is_printed_whatever_its_case_or_length() -> None:
+    """Review pass 3 (F16): only an UPPER-CASE lead won "whatever its note
+    says"; a Title Case lead with a renovation phrase after it fell to the
+    renovation regex. A SUPPLY-stage PHRASE lead is a printed stage regardless
+    of case and length."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    title_bank = "Under Construction — adaptive reuse / renovation of the former bank tower"
+    final = "Final planning – repositioning of the former office tower"  # noqa: RUF001 — en dash, as CoStar prints it
+    long_caps = (
+        "UNDER CONSTRUCTION — ADAPTIVE REUSE / RENOVATION OF THE FORMER BANK TOWER "
+        "WITH A NEW ROOFTOP BAR AND TWO HUNDRED ADDITIONAL KEYS"
+    )
+    assert len(long_caps.split()) > 12
+    for cell in (title_bank, final, long_caps, "under development — renovation of the old wing", "UC"):
+        assert _is_printed_stage_cell(cell), cell
+    assert _bucket_for("under_construction", default=None, evidence=title_bank) == "under_construction"
+    assert _bucket_for("final_planning", default=None, evidence=final) == "final_planning"
+    assert _bucket_for("under_construction", default=None, evidence=long_caps) == "under_construction"
+    # A single supply-stage word standing as the cell, any case.
+    for cell in ("Planned", "proposed", "PLANNED — full renovation and re-opening", "Proposed (2027)", "Planned: renovation"):
+        assert _is_printed_stage_cell(cell), cell
+    assert _bucket_for("planned", default=None, evidence="Planned: renovation of the 100-room X") == "planned"
+    # The Delano prose and the everyday-word leads stay renovation.
+    delano = "The 193-room Delano South Beach closed for renovation in 2024 and is planned to re-open in 2026"
+    assert _bucket_for("planned", default=None, evidence=delano) == "renovation"
+    assert _bucket_for("planned", default=None, evidence="planned to re-open after renovation") == "renovation"
+    assert _bucket_for("under_construction", default=None, evidence="existing hotel closed for a refurbishment") == "renovation"
+    assert _bucket_for("under_construction", default=None, evidence="closed for a full refurbishment") == "renovation"
+    # Live b67bfdee shape.
+    live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
+    assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4
+
+
+def test_review_f20_an_upper_case_everyday_lead_never_overrides_the_renovation_phrase() -> None:
+    """Review pass 3 (F20): "OPEN - CLOSED FOR RENOVATION UNTIL 2026" with
+    status "open" was read as a printed cell → bucket None → the 200-room closed
+    hotel vanished from the pipeline AND the footnote. The upper-case override
+    applies to SUPPLY-stage leads only; open / existing / operating never."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    for cell in (
+        "OPEN - CLOSED FOR RENOVATION UNTIL 2026",
+        "EXISTING — TEMPORARILY CLOSED FOR RENOVATION",
+        "Operating; closed for refurbishment Q3",
+    ):
+        assert not _is_printed_stage_cell(cell), cell
+    assert _bucket_for("open", default=None, evidence="OPEN - CLOSED FOR RENOVATION UNTIL 2026") == "renovation"
+    assert _bucket_for("existing", default=None, evidence="EXISTING — TEMPORARILY CLOSED FOR RENOVATION") == "renovation"
+    # A bare everyday-word cell is still read as the status says (not a pipeline stage).
+    assert _is_printed_stage_cell("OPEN") and _bucket_for("open", default=None, evidence="OPEN") is None
+    # End to end: the closed hotel is listed apart with its 200 keys, and in the footnote.
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Closed Hotel", rooms=200, status="open", page=19, status_raw="OPEN - CLOSED FOR RENOVATION UNTIL 2026"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert [(h.name, h.keys, h.basis) for h in (s.renovation_hotels or [])] == [("Closed Hotel", 200, "stated")]
+    assert s.renovation_rooms_listed == 200
+    assert s.detail is not None and s.detail.startswith(
+        "1 listed renovation project (200 rooms) is existing inventory and is not counted as new supply."
+    )
+    assert len(s.pipeline_hotels or []) == 4
