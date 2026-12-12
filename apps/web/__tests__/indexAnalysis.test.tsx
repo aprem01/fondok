@@ -65,6 +65,9 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
 }));
 
 let mockOutputs: EngineOutputsResponse | null = null;
+// Review pass 4 (F31): `settled` gates the subtitle's span; `loading` (a same-deal refresh) does not.
+let mockOutputsSettled = true;
+let mockOutputsLoading = false;
 vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>(
     '@/lib/hooks/useEngineOutputs',
@@ -74,8 +77,8 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
     useEngineOutputs: () => ({
       outputs: mockOutputs,
       previous: null,
-      loading: false,
-      settled: true, // QA round 6 review (F7): the subtitle's span is gated on settled
+      loading: mockOutputsLoading,
+      settled: mockOutputsSettled, // QA round 6 review (F7): the subtitle's span is gated on settled
       lastRunAt: null,
       refresh: vi.fn(),
     }),
@@ -210,6 +213,8 @@ beforeEach(() => {
   mockIndexMethodology = null;
   mockOverrides = {};
   mockSources = {};
+  mockOutputsSettled = true;
+  mockOutputsLoading = false;
   updateDeal.mockClear();
 });
 afterEach(() => cleanup());
@@ -1076,5 +1081,27 @@ describe('Index Analysis — on the topline resolver', () => {
     // The comp-set forecast stays blank — the model's benchmark is another level.
     const occ = rowCells('Occupancy', tableOf('STR Competitive Set'));
     expect(occ[FIRST_FORECAST + 1]).toHaveTextContent('—');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Review pass 4 (F31) — the subtitle's span gate reads the three SETTLED flags
+// only. A same-deal refresh (`loading` with `settled` still true) keeps the
+// span; a first load / id switch (`settled` false) hides it.
+// ─────────────────────────────────────────────────────────────────────────
+describe('IndexAnalysisSection — subtitle span survives a same-deal refresh (F31)', () => {
+  it('prints the span while the engine outputs are refreshing for the same deal', async () => {
+    mockOutputsSettled = true;
+    mockOutputsLoading = true;
+    await renderSettled();
+    expect(screen.getByText(/^Historical and forecast index series, \d{4}–\d{4}$/)).toBeInTheDocument();
+  });
+
+  it('omits the span while the first fetch for the deal has not settled', async () => {
+    mockOutputsSettled = false;
+    mockOutputsLoading = true;
+    await renderSettled();
+    expect(screen.getByText('Historical and forecast index series')).toBeInTheDocument();
+    expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
   });
 });

@@ -15,7 +15,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline } from '@/components/project/MarketTab';
+import { RENOVATION_SENTENCE_RE, SupplyPipeline, stripRenovationSentence } from '@/components/project/MarketTab';
 import type { MarketSupplyGrowthBlock, MarketRenovationHotel } from '@/lib/api';
 
 afterEach(() => {
@@ -113,5 +113,71 @@ describe('SupplyPipeline — renovation footnote (QA round 6)', () => {
     render(<SupplyPipeline compKeyCount={344} supply={{ ...older, detail: null }} />);
     expect(screen.queryByTestId('pipeline-renovation-note')).toBeNull();
     expect(screen.queryByText(/renovation/)).toBeNull();
+  });
+});
+
+// Review pass 4 (F24) — the live b67bfdee detail: the worker discloses the
+// inferred siblings in a clause BEFORE the period. The footer used to keep the
+// orphan "(4 read from the same sentence as a named renovation project)." and
+// the footnote said nothing about it.
+const LIVE_DETAIL_WITH_CLAUSE =
+  '5 listed renovation projects (1,137 rooms) are existing inventory and are not counted as new supply ' +
+  '(4 read from the same sentence as a named renovation project). Under construction: the report states 0 rooms.';
+const LIVE_WITH_BASIS: MarketSupplyGrowthBlock = {
+  ...LIVE,
+  detail: LIVE_DETAIL_WITH_CLAUSE,
+  renovation_hotels: [
+    { ...reno('Delano South Beach', 193), basis: 'stated' },
+    { ...reno('SLS South Beach', 140), basis: 'inferred' },
+    { ...reno('Rosewood The Raleigh', 103), basis: 'inferred' },
+    { ...reno('Shore Club', 308), basis: 'inferred' },
+    { ...reno('Royal Palm', 393), basis: 'inferred' },
+  ],
+};
+
+describe('SupplyPipeline — the inferred-sibling clause (review pass 4, F24)', () => {
+  it('strips the whole worker sentence, clause included, from the footer — no orphan parenthetical', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={LIVE_WITH_BASIS} />);
+    const footer = screen.getByTestId('pipeline-footer');
+    expect(footer).not.toHaveTextContent('read from the same sentence');
+    expect(footer).not.toHaveTextContent('(4');
+    expect(footer).not.toHaveTextContent('existing inventory');
+    expect(footer).toHaveTextContent('Under construction: the report states 0 rooms.');
+  });
+
+  it('carries the disclosure into the card footnote from the hotels\' own basis', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={LIVE_WITH_BASIS} />);
+    expect(screen.getByTestId('pipeline-renovation-note')).toHaveTextContent(
+      '5 listed renovation projects (1,137 rooms) are existing inventory, not new supply (4 read from the same sentence as a named renovation project)',
+    );
+  });
+
+  it('says nothing about inference when every row is stated (or an older worker sends no basis)', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={LIVE} />);
+    expect(screen.getByTestId('pipeline-renovation-note')).not.toHaveTextContent('read from the same sentence');
+    cleanup();
+    render(
+      <SupplyPipeline
+        compKeyCount={344}
+        supply={{ ...LIVE_WITH_BASIS, renovation_hotels: LIVE_WITH_BASIS.renovation_hotels!.map((h) => ({ ...h, basis: 'stated' })) }}
+      />,
+    );
+    expect(screen.getByTestId('pipeline-renovation-note')).not.toHaveTextContent('read from the same sentence');
+  });
+});
+
+describe('stripRenovationSentence (review pass 4, F24)', () => {
+  it('removes the sentence with and without the inferred clause, leaving the rest of the detail intact', () => {
+    expect(stripRenovationSentence(LIVE_DETAIL_WITH_CLAUSE)).toBe('Under construction: the report states 0 rooms.');
+    expect(stripRenovationSentence(EXCLUSION + ' Under construction: the report states 0 rooms.')).toBe(
+      'Under construction: the report states 0 rooms.',
+    );
+    expect(
+      stripRenovationSentence(
+        '1 listed renovation project (193 rooms) is existing inventory and is not counted as new supply (1 read from the same sentence as a named renovation project).',
+      ),
+    ).toBe('');
+    expect(RENOVATION_SENTENCE_RE.test(LIVE_DETAIL_WITH_CLAUSE)).toBe(true);
+    RENOVATION_SENTENCE_RE.lastIndex = 0;
   });
 });

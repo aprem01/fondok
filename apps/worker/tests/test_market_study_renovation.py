@@ -785,3 +785,39 @@ def test_review_f20_an_upper_case_everyday_lead_never_overrides_the_renovation_p
         "1 listed renovation project (200 rooms) is existing inventory and is not counted as new supply."
     )
     assert len(s.pipeline_hotels or []) == 4
+
+
+def test_review_f25_only_an_explicit_supply_stage_lead_is_a_printed_cell() -> None:
+    """Review pass 4 (F25): the lead set inherited "opening", "delivered",
+    "deferred", "abandoned" from PIPELINE_TOKENS and a bare hyphen counted as a
+    cell separator, so "Opening (2026) after renovation" and "Under-Renovation
+    2026" were printed cells and the renovation test was skipped (→ planned)."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    for probe in ("Opening (2026) after renovation", "Under-Renovation 2026", "Delivered - renovation complete 2027"):
+        assert not _is_printed_stage_cell(probe), probe
+    assert _bucket_for("planned", default=None, evidence="Opening (2026) after renovation") == "renovation"
+    assert _bucket_for("planned", default=None, evidence="Under-Renovation 2026") == "renovation"
+    # Bare cells keep the bucket they had: the status value decides.
+    assert _is_printed_stage_cell("Deferred") and _bucket_for("Deferred", default=None, evidence="Deferred") == "planned"
+    assert _is_printed_stage_cell("Abandoned") and _bucket_for("Abandoned", default=None, evidence="Abandoned") is None
+    assert _bucket_for("deferred", default=None, evidence="Deferred") == _bucket_for("deferred", default=None)
+    assert _bucket_for("abandoned", default=None, evidence="Abandoned") == _bucket_for("abandoned", default=None)
+    # The explicit leads.
+    assert _is_printed_stage_cell("UC") and _bucket_for("UC", default=None, evidence="UC") == "under_construction"
+    assert _is_printed_stage_cell("Proposed (2027)") and _bucket_for("proposed", default=None, evidence="Proposed (2027)") == "planned"
+    assert _is_printed_stage_cell("Planned - 2027") and _bucket_for("planned", default=None, evidence="Planned - 2027") == "planned"
+    for lead in ("prospective", "unentitled", "early"):
+        assert _is_printed_stage_cell(f"{lead.title()} — renovation note"), lead
+    # A spaced hyphen is a separator; one inside a word is not.
+    assert _is_printed_stage_cell("Planned - renovation of the old wing")
+    assert not _is_printed_stage_cell("Planned-renovation of the old wing")
+    # The pass-3 cases are unchanged.
+    assert _is_printed_stage_cell("Under Construction — adaptive reuse / renovation of the former bank tower")
+    assert _is_printed_stage_cell("Final planning – repositioning of the former office tower")  # noqa: RUF001
+    assert not _is_printed_stage_cell("OPEN - CLOSED FOR RENOVATION UNTIL 2026")
+    delano = "The 193-room Delano South Beach closed for renovation in 2024 and is planned to re-open in 2026"
+    assert _bucket_for("planned", default=None, evidence=delano) == "renovation"
+    live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
+    assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4
