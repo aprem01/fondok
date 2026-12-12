@@ -625,3 +625,41 @@ def test_memo_states_the_refinance_or_that_none_is_modelled() -> None:
     assert f"${round(blk['equity_contribution_usd']):,}" in html_out
     html_none = _render_html_body(kimpton_memo(), _model_with(None))
     assert "No refinance modelled" in html_none
+
+
+def test_review_f46_excel_and_memo_state_the_same_exit_costs_reason(tmp_path: Path) -> None:
+    """Review pass 7 (F46): the memo's Exit costs cell refused with the generic
+    formatter detail ("no value on the export payload") while the workbook
+    refused with ``EXIT_COSTS_NO_SELLING_COSTS``. On a lender-fee-only row both
+    now record the identical reason string."""
+    from fondok_schemas.reasons import REFUSAL_GLYPH
+
+    from app.export import build_excel
+    from app.export.labels import EXIT_COSTS_NO_SELLING_COSTS
+    from app.export.memo_pdf import _render_exit_schedule
+    from app.export.refusals import collect_refusals
+
+    model = _model_with(None, exit_fee=123_456.0)
+    ret = dict(model["returns_engine"])
+    ret["exit_schedule"] = [
+        {k: v for k, v in r.items() if k not in ("selling_costs_usd", "transfer_tax_usd")}
+        for r in ret["exit_schedule"]
+    ]
+    model["returns_engine"] = ret
+
+    out = build_excel("x", model, tmp_path / "f46.xlsx")
+    flat = [v for r in _flat(out, "Returns") for v in r]
+    excel_cells = [v for v in flat if isinstance(v, str) and v.startswith("not available: ")]
+    excel_reasons = {v.removeprefix("not available: ") for v in excel_cells if "selling costs" in v}
+    assert excel_reasons == {EXIT_COSTS_NO_SELLING_COSTS}
+
+    with collect_refusals() as log:
+        table = _render_exit_schedule(model["returns_engine"], model.get("deal_years"))
+    assert REFUSAL_GLYPH in table and "$123,456" not in table
+    memo_reasons = {r.detail for r in log if (r.concept or "").endswith(".exit_costs")}
+    assert memo_reasons == {EXIT_COSTS_NO_SELLING_COSTS}
+    assert "no value on the export payload" not in memo_reasons
+    # One refusal per exit-year row, every one with the F3 reason.
+    assert len([r for r in log if (r.concept or "").endswith(".exit_costs")]) == len(ret["exit_schedule"])
+    # The two exports' reason strings are identical.
+    assert memo_reasons == excel_reasons

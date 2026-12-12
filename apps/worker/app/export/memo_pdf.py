@@ -1252,7 +1252,7 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
     # costs + transfer tax + lender exit fee), not the lender fee alone, and
     # the caption says how the columns tie. Local import: this function is the
     # one seam of the file this fix owns.
-    from .labels import EXIT_COSTS_NOTE, exit_costs_usd
+    from .labels import EXIT_COSTS_NO_SELLING_COSTS, EXIT_COSTS_NOTE, exit_costs_usd
 
     title = f"<h2>{html.escape(EXIT_SCHEDULE_TITLE)}</h2>"
     if not ret:
@@ -1293,12 +1293,21 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
         basis_html = (
             f"<br/><span style='font-size:7pt'>{html.escape(str(basis))}</span>" if basis else ""
         )
+        # Review pass 7 (F46): the same reason the workbook states (F3) — the
+        # row states no selling costs, so the sum the caption asserts cannot
+        # be printed — not the generic "no value on the export payload".
+        costs = exit_costs_usd(row)
+        costs_html = (
+            _fmt_usd(costs, concept=f"{concept}.exit_costs")
+            if costs is not None
+            else refuse(ReasonCode.NO_SOURCE, EXIT_COSTS_NO_SELLING_COSTS, f"{concept}.exit_costs")
+        )
         body += (
             f"<tr><td>{label}</td>"
             f"<td class='num'>{_fmt_usd(row.get('terminal_noi_usd'), concept=f'{concept}.terminal_noi')}{basis_html}</td>"
             f"<td class='num'>{_fmt_usd(row.get('gross_sale_price_usd'), concept=f'{concept}.gross_sale_price')}</td>"
             f"<td class='num'>{_fmt_usd(row.get('loan_payoff_usd'), concept=f'{concept}.loan_payoff')}</td>"
-            f"<td class='num'>{_fmt_usd(exit_costs_usd(row), concept=f'{concept}.exit_costs')}</td>"
+            f"<td class='num'>{costs_html}</td>"
             f"<td class='num'>{_fmt_usd(row.get('net_sale_proceeds_usd'), concept=f'{concept}.net_proceeds')}</td>"
             f"<td class='num'>{_fmt_pct(row.get('unlevered_irr'), concept=f'{concept}.unlevered_irr')}</td>"
             f"<td class='num'>{_fmt_pct(row.get('levered_irr'), concept=f'{concept}.levered_irr')}</td>"
