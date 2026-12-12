@@ -795,7 +795,10 @@ Construction (on hold)"), a stage with an opening or delivery date ("U/C (opens 
 already have passed), a dated outcome ("Open Q3 2026", "Opened 2025"), a timing or a shelved project
 ("Early 2027", "Deferred"), or anything else ("Opening 2026", "Demolished"). The detail names those
 projects ("Stage not read for N listed projects (…): they are shown with the status as printed and
-counted in no stage."), and the Supply Pipeline table shows each with its status as printed. A
+counted in no stage."), and the Supply Pipeline table shows each with its status as printed (a
+renovation-noted project, or one whose status is only the extractor's stage value such as
+"under_construction", reads "Not counted", with the status in its tooltip). A project listed more
+than once is one row, and is disclosed once. A
 project with no status at all takes a stage only from an under-construction project list; with no
 status in any other list it is shown and disclosed the same way ("… (no status): they are shown
 without a status and counted in no stage."). A report's own stated stage total is never read from a

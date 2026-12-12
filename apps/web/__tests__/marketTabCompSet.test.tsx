@@ -646,4 +646,17 @@ describe('FON-126 — Supply Pipeline stage labels (Sam 2026-11-27)', () => {
     expect(pipelineBucketLabel(null, 'Under Construction (on hold)')).toBe('Under Construction (on hold)');
     expect(pipelineBucketLabel(null, 'Planned')).toBe('Planned');
   });
+
+  it('review pass 20: the worker\'s renovation-noted flag reads "Not counted" whatever the printed status', () => {
+    expect(pipelineBucketLabel(null, 'Under Construction', true)).toBe('Not counted');
+    expect(pipelineBucketLabel(null, 'UNDER CONSTRUCTION', true)).toBe('Not counted');
+    expect(pipelineBucketLabel(null, null, true)).toBe('Not counted');
+    expect(pipelineStatusTooltip(null, 'Under Construction', true)).toBe(
+      'Status as listed: Under Construction. A renovation is noted beside its stage, so it is counted in no stage.',
+    );
+    // A stage the worker counted keeps its label (the flag is only ever set on a no-stage row).
+    expect(pipelineBucketLabel('under_construction', 'Under Construction', true)).toBe('Under construction');
+    // Without the flag (an older worker), printed wording is shown as printed.
+    expect(pipelineBucketLabel(null, 'Under Construction')).toBe('Under Construction');
+  });
 });

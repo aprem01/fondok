@@ -446,6 +446,10 @@ class PipelineHotel:
     #: ``"inferred"`` when it was read from the same sentence as a named
     #: renovation project (the sibling rule). None on every supply-stage row.
     basis: Literal["stated", "inferred"] | None = None
+    #: Review pass 20 — True when the row is counted in no stage ONLY because
+    #: its own cell notes a renovation beside a readable stage (or beside no
+    #: status); the web labels it "Not counted" whatever its status wording.
+    renovation_noted: bool = False
 
 
 @dataclass(frozen=True)
@@ -963,6 +967,15 @@ def stage_unread(status: str | None, evidence: str | None = None) -> bool:
     return _read_status(status) != "outcome"
 
 
+def _is_renovation_noted(bucket: Bucket | None, status: str | None, evidence: str | None) -> bool:
+    """Review pass 18/20 — counted in no stage ONLY because the project's own
+    cell notes a renovation beside a readable stage (or beside no status)."""
+    if bucket is not None or not evidence or not _is_renovation(evidence):
+        return False
+    st = (status or "").strip()
+    return not st or _read_status(st) not in (None, "outcome")
+
+
 _KEYS_ATTRS = frozenset({"rooms", "keys", "units", "room_count", "key_count"})
 _STATUS_ATTRS = frozenset({"status", "stage", "phase", "pipeline_status"})
 _OPEN_ATTRS = frozenset(
@@ -1280,6 +1293,7 @@ def _collect_pipeline_hotels(
             source_prefix=prefix,
             keys_ref=g.get("keys_ref"),  # type: ignore[arg-type]
             evidence=evidence,
+            renovation_noted=_is_renovation_noted(bucket, g.get("status"), evidence),  # type: ignore[arg-type]
         )
         built.append((kind, hotel, _status_is_inferred(g)))
     # QA round 6 — sentence siblings. The live extraction split ONE sentence
@@ -1311,7 +1325,7 @@ def _collect_pipeline_hotels(
             and _extractor_index(prev.source_prefix) is not None
             and _extractor_index(hotel.source_prefix) == _extractor_index(prev.source_prefix) + 1  # type: ignore[operator]
         ):
-            hotel = replace(hotel, bucket="renovation", basis="inferred")
+            hotel = replace(hotel, bucket="renovation", basis="inferred", renovation_noted=False)
             built[i] = (kind, hotel, inferred)
         prev = hotel
     for kind, hotel, _inferred in built:
@@ -1495,7 +1509,7 @@ def renovation_noted_sentence(names: Sequence[str]) -> str:
     n = len(names)
     # Every project is named (the caller passes each once), so the count and
     # the list always agree.
-    shown = ", ".join(f'"{quoted_doc_name(nm)}"' for nm in names)
+    shown = ", ".join(f'"{quoted_doc_name(nm)}"' if nm.strip() else "unnamed project" for nm in names)
     return (
         f"Renovation noted beside the stage for {n} listed project{'s' if n != 1 else ''} ({shown}): "
         f"{'they are' if n != 1 else 'it is'} shown and counted in no stage, as the note may describe "
@@ -1758,13 +1772,19 @@ def read_supply_growth(
             continue
         if lname.startswith(PIPELINE_EXPORT_PREFIX) or PIPELINE_HOTEL_RE.match(lname):
             continue
-        if lname.startswith(UNDER_CONSTRUCTION_PREFIX) and any(
-            part.isdigit() for part in lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
-        ):
-            continue  # a listed project's own field, not a stated total
+        if lname.startswith(UNDER_CONSTRUCTION_PREFIX):
+            uc_parts = lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
+            if len(uc_parts) >= 2 and uc_parts[0] not in {"total", "totals", "summary"}:
+                continue  # a listed project's own field (``_collect_pipeline_hotels``), not a stated total
         ptoks = _path_tokens(r.field_name)
         t = set(ptoks)
-        if not t & room_unit or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS) or _year_of(ptoks) is not None:
+        # The room vocabulary the stage pickers accept (``ROOMS_TOKENS``: a
+        # "supply" figure is rooms too), never a project count (``room_rows``).
+        if not t & (ROOMS_TOKENS - {"inventory"}) or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS):
+            continue
+        if t & {"count", "counts", "number", "num"} and not t & room_unit:
+            continue
+        if _year_of(ptoks) is not None:
             continue
         # Review pass 19: the stage may be in the namespace itself
         # ("under_construction.total_rooms_on_hold"), which ``_path_tokens``
@@ -1844,41 +1864,42 @@ def read_supply_growth(
     # Review pass 18: a listed project with NO status that no list default
     # placed (a report list / export row, or a renovation-noted cell) is in
     # no stage too — said the same way, shown as "no status".
-    # Review pass 18 (review): a project left out of every stage ONLY because
-    # its own cell notes a renovation beside a readable stage (or beside no
-    # status) gets its own sentence naming it — the generic "stage not read"
-    # wording would quote a status that IS readable and hide the reason.
-    def _renovation_noted(h: PipelineHotel) -> bool:
-        if h.bucket is not None or not h.evidence or not _is_renovation(h.evidence):
-            return False
-        st = (h.status or "").strip()
-        return not st or _read_status(st) not in (None, "outcome")
-
-    # Review pass 19: the web merges a project listed in two documents into
-    # ONE row by name + keys (``MarketTab.mergePipelineHotels``) and takes a
-    # stage from either copy. Disclose a no-stage row only when no same-named
-    # copy carries a stage, and each such project once.
+    # Review pass 20: the web merges a project listed more than once into ONE
+    # row (``MarketTab.mergePipelineHotels``: greedy in list order, keys
+    # carried forward, the first non-blank status, the first bucket). The
+    # disclosure is made of the rows the web will show, merged the same way,
+    # so a no-stage row the user sees is always said — and said once.
     def _norm_name(name: str | None) -> str:
         return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
 
-    def _twin(a: PipelineHotel, b: PipelineHotel) -> bool:
-        na = _norm_name(a.name)
-        return bool(na) and na == _norm_name(b.name) and (a.keys is None or b.keys is None or a.keys == b.keys)
-
-    unbucketed: list[PipelineHotel] = []
+    merged: list[PipelineHotel] = []
     for h in hotels:
-        if h.bucket is not None:
+        nm = _norm_name(h.name)
+        idx = next(
+            (
+                i for i, o in enumerate(merged)
+                if nm and _norm_name(o.name) == nm and (o.keys is None or h.keys is None or o.keys == h.keys)
+            ),
+            None,
+        )
+        if idx is None:
+            merged.append(h)
             continue
-        if any(o.bucket is not None and _twin(h, o) for o in hotels):
-            continue
-        if any(_twin(h, u) for u in unbucketed):
-            continue
-        unbucketed.append(h)
-    renovation_noted = [h for h in unbucketed if _renovation_noted(h)]
+        o = merged[idx]
+        merged[idx] = replace(
+            o,
+            keys=o.keys if o.keys is not None else h.keys,
+            status=o.status if (o.status or "").strip() else (h.status if h.status is not None else o.status),
+            bucket=o.bucket if o.bucket is not None else h.bucket,
+            renovation_noted=o.renovation_noted or h.renovation_noted,
+            evidence=o.evidence if o.evidence is not None else h.evidence,
+        )
+    unbucketed = [h for h in merged if h.bucket is None]
+    renovation_noted = [h for h in unbucketed if h.renovation_noted]
     unread_statuses = [
         h.status or ""
         for h in unbucketed
-        if not _renovation_noted(h)
+        if not h.renovation_noted
         and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
     ]
 
@@ -1901,7 +1922,7 @@ def read_supply_growth(
     if unread_statuses:
         details.append(stage_unread_sentence(unread_statuses))
     if renovation_noted:
-        details.append(renovation_noted_sentence([h.name or "unnamed project" for h in renovation_noted]))
+        details.append(renovation_noted_sentence([h.name or "" for h in renovation_noted]))
     if refused_totals:
         details.append(refused_total_sentence(refused_totals))
     # Review (QA round 5, nit D): a stage whose projects are listed without key

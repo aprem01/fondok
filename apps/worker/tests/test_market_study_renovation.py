@@ -1799,3 +1799,66 @@ def test_review_pass19_namespace_stage_figures_twins_across_documents_and_counts
     assert s3.stage_unread_rows == 1
     assert s3.detail is not None and renovation_noted_sentence(["Bank Tower Hotel"]) in s3.detail
     _live_shape_holds()
+
+
+def test_review_pass20_disclosure_follows_the_web_merge_and_the_refused_scan_matches_the_pickers() -> None:
+    """Review pass 20 — (1) the disclosure is built from the rows the web shows
+    (``mergePipelineHotels``: greedy, keys carried forward, first non-blank
+    status, first bucket); (2) a slug-keyed listed project is never a "refused
+    total"; (3) a refused "supply" figure is named like a "rooms" one, a
+    project count never; (4) an unnamed renovation-noted project is not
+    quoted; (5) the API carries the renovation-noted flag."""
+    from app.api.market import PipelineHotelOut
+    from app.services.market_study_reader import refused_total_sentence, renovation_noted_sentence
+
+    def listed(n: int, name: str, keys: int | None, status: str | None) -> list[FieldRow]:
+        rows = [_row(f"property_overview.pipeline_hotel_{n}_name", name, page=15)]
+        if keys is not None:
+            rows.append(_row(f"property_overview.pipeline_hotel_{n}_keys", keys, page=15))
+        if status is not None:
+            rows.append(_row(f"property_overview.pipeline_hotel_{n}_status", status, page=15))
+        return rows
+
+    # (1a) three "Bay Hotel" rows: the web shows Bay 100 (Under construction) and a
+    # separate Bay 200 "Opening 2028", counted in no stage — which is said.
+    rows = [*STATED_ROWS, *UC_ROWS, *listed(1, "Bay Hotel", None, "Under Construction"),
+            *listed(2, "Bay Hotel", 100, "Opening 2027"), *listed(3, "Bay Hotel", 200, "Opening 2028")]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and 'Stage not read for 1 listed project ("Opening 2028")' in s.detail
+    # (1b) a status-less copy merged with a copy that prints "Opening 2027": the web
+    # row shows "Opening 2027", and the sentence quotes it — never "no status".
+    rows = [*STATED_ROWS, *UC_ROWS, *listed(1, "Bay Hotel", 100, None), *listed(2, "Bay Hotel", None, "Opening 2027")]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and '("Opening 2027")' in s.detail and "no status" not in s.detail
+
+    # (2) a slug-keyed project is listed and counted, never a refused figure.
+    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.bank_tower_renovation.name", "Bank Tower", page=19),
+            _row("under_construction.bank_tower_renovation.rooms", 150, page=19)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail is None or "Not read as a stage total" not in s.detail
+
+    # (3) "supply"-worded refused figures are named; a project count is not.
+    rows = [*STATED_ROWS, *UC_ROWS, _row("market_study.supply.under_construction_on_hold", 300, page=15),
+            _row("market_study.supply.planned_renovation_count", 4, page=15)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail is not None
+    assert refused_total_sentence([("supply under construction on hold", 300)]) in s.detail
+
+    # (4) unnamed, unquoted.
+    assert renovation_noted_sentence([""]) == (
+        "Renovation noted beside the stage for 1 listed project (unnamed project): it is shown and counted "
+        "in no stage, as the note may describe works on an existing hotel rather than new rooms."
+    )
+
+    # (5) the flag reaches the API.
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    rows = [*STATED_ROWS, *UC_ROWS,
+            *_listed(5, name="Bank Tower Hotel", rooms=200, status="Under Construction", page=19, status_raw=bank)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    [bank_row] = [h for h in s.pipeline_hotels or [] if h.name == "Bank Tower Hotel"]
+    assert bank_row.bucket is None and bank_row.renovation_noted
+    assert PipelineHotelOut.of(bank_row).renovation_noted is True
+    assert all(not h.renovation_noted for h in s.pipeline_hotels or [] if h.bucket is not None)
+    _live_shape_holds()

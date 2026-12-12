@@ -2653,6 +2653,9 @@ export interface MarketPipelineHotel {
   doc_name?: string | null;
   doc_id?: string | null;
   page?: number | null;
+  /** Review pass 20 — counted in no stage only because its own cell notes a
+   *  renovation beside its stage. Absent on an older worker. */
+  renovation_noted?: boolean | null;
 }
 
 /** QA round 6 (Sam, 2026-12-11) — a listed project the worker read as an

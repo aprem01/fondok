@@ -473,6 +473,7 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
     existing.keys = existing.keys ?? h.keys ?? null;
     existing.status = existing.status?.trim() ? existing.status : h.status ?? existing.status ?? null;
     existing.bucket = existing.bucket ?? h.bucket ?? null;
+    existing.renovation_noted = existing.renovation_noted || h.renovation_noted || null;
     existing.expected_open = existing.expected_open?.trim() ? existing.expected_open : h.expected_open ?? existing.expected_open ?? null;
     existing.market = existing.market ?? h.market ?? null;
     existing.submarket = existing.submarket ?? h.submarket ?? null;
@@ -757,9 +758,13 @@ const EXTRACTOR_STATUS_ENUM = /^[a-z]+(_[a-z]+)+$|^(planned|renovation)$/;
 export function pipelineBucketLabel(
   bucket: MarketPipelineHotel['bucket'],
   status: string | null | undefined,
+  renovationNoted?: boolean | null,
 ): string {
   if (bucket) return PIPELINE_BUCKET_LABEL[bucket];
   const raw = status?.trim();
+  // Review pass 20: the worker's flag decides for a renovation-noted row,
+  // whatever its status wording ("Under Construction" printed as a stage).
+  if (renovationNoted) return 'Not counted';
   if (raw && EXTRACTOR_STATUS_ENUM.test(raw)) return 'Not counted';
   return raw || '—';
 }
@@ -768,8 +773,12 @@ export function pipelineBucketLabel(
 export function pipelineStatusTooltip(
   bucket: MarketPipelineHotel['bucket'],
   status: string | null | undefined,
+  renovationNoted?: boolean | null,
 ): string | undefined {
   const raw = status?.trim();
+  if (!bucket && renovationNoted) {
+    return `${raw ? `Status as listed: ${raw}. ` : ''}A renovation is noted beside its stage, so it is counted in no stage.`;
+  }
   if (!raw) return undefined;
   const label = pipelineBucketLabel(bucket, status);
   return raw === label ? undefined : `Status as listed: ${raw}`;
@@ -1747,9 +1756,9 @@ export function SupplyPipeline({
               <span
                 style={{ ...cell, color: '#3a3f47', overflowWrap: 'anywhere' }}
                 data-testid="pipeline-hotel-status"
-                title={pipelineStatusTooltip(h.bucket, h.status)}
+                title={pipelineStatusTooltip(h.bucket, h.status, h.renovation_noted)}
               >
-                {pipelineBucketLabel(h.bucket, h.status)}
+                {pipelineBucketLabel(h.bucket, h.status, h.renovation_noted)}
               </span>
               <span style={{ ...lastCell, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>

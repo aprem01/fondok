@@ -345,13 +345,16 @@ class PipelineHotelOut(BaseModel):
     # evidence carries the renovation language) or "inferred" (read from the
     # same sentence as a named renovation project). None on a supply-stage row.
     basis: Literal["stated", "inferred"] | None = None
+    # Review pass 20 — counted in no stage only because its own cell notes a
+    # renovation beside its stage; the web labels it "Not counted".
+    renovation_noted: bool = False
 
     @classmethod
     def of(cls, h: PipelineHotel) -> PipelineHotelOut:
         return cls(
             name=h.name, keys=h.keys, status=h.status, bucket=h.bucket, market=h.market,
             submarket=h.submarket, expected_open=h.expected_open, doc_name=h.doc_name,
-            doc_id=h.doc_id, page=h.page, basis=h.basis,
+            doc_id=h.doc_id, page=h.page, basis=h.basis, renovation_noted=h.renovation_noted,
         )
 
 
