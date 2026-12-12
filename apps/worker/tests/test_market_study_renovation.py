@@ -913,13 +913,14 @@ def test_review_f36_abbreviated_and_dated_statuses_are_read_and_an_unread_one_is
     assert _bucket_for("under_construction", default=None, evidence="Under Const. — adaptive reuse / renovation") == "under_construction"
     assert _bucket_for("Entitled", default=None) == "planned"
     assert _bucket_for("Unentitled", default=None) == "planned"
-    for cell in ("Opening 2026", "Opening Q2 2026", "opening in 2027", "Opening - 2026"):
-        assert _bucket_for(cell, default=None) == "under_construction", cell
-        assert not stage_unread(cell), cell
-    # No year → no stage is stated: unread, never under construction.
-    for cell in ("Opening", "Opening soon", "Coming soon", "TBD"):
+    # Review pass 6 (F43): a dated opening states no stage either — CoStar
+    # prints an expected-opening year on proposed / planning rows too. With a
+    # stage token the token decides; without one the row is unread (disclosed).
+    for cell in ("Opening 2026", "Opening Q2 2026", "opening in 2027", "Opening - 2026", "Opening", "Opening soon", "Coming soon", "TBD"):
         assert _bucket_for(cell, default=None) is None, cell
         assert stage_unread(cell), cell
+    assert _bucket_for("Planned — opening 2027", default=None) == "planned"
+    assert _bucket_for("Under Construction — opening 2026", default=None) == "under_construction"
     # A readable status, a blank one, renovation language and a not-pipeline
     # outcome are not "unread".
     for cell in (None, "", "  ", "Planned", "U/C", "closed for renovation", "Delivered", "Abandoned", "Open"):
@@ -958,22 +959,75 @@ def test_review_f36_abbreviated_and_dated_statuses_are_read_and_an_unread_one_is
     ]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
-        "Const Hotel": "under_construction", "Entitled Hotel": "planned", "Dated Hotel": "under_construction",
+        "Const Hotel": "under_construction", "Entitled Hotel": "planned", "Dated Hotel": None,
         "Undated Hotel": None, "Soon Hotel": None,
     }
     # The unread rows stay listed (status as printed) but are in no count or sum.
     assert s.planned_rooms == 110 and s.planned_rooms_basis == "summed"
-    assert s.under_construction_rooms == 1326  # the stated total, not the 100 + 120 sum
-    assert s.stage_unread_rows == 2
-    assert s.detail is not None and (
-        'Stage not read for 2 listed projects ("Opening", "Coming soon"): '
+    assert s.under_construction_rooms == 1326  # the stated total, not a sum
+    assert s.stage_unread_rows == 3
+    stage_sentence = (
+        'Stage not read for 3 listed projects ("Opening 2026", "Opening", "Coming soon"): '
         "they are shown with the status as printed and counted in no stage."
-    ) in s.detail
+    )
+    assert s.detail is not None and stage_sentence in s.detail
+    # Review pass 6 (F38): emitted BEFORE the keyed "Planned: …" sentence, so
+    # the web never glues it onto the Planned tooltip.
+    assert s.detail.index(stage_sentence) < s.detail.index("Planned: the report states 0 rooms")
     from app.api.market import MarketSupplyGrowthBlock
 
     block = MarketSupplyGrowthBlock.of(s)
-    assert block.stage_unread_rows == 2 and block.model_dump()["stage_unread_rows"] == 2
+    assert block.stage_unread_rows == 3 and block.model_dump()["stage_unread_rows"] == 3
     # Without an unread row: 0, and no such sentence.
-    clean = read_supply_growth(rows[: len(STATED_ROWS) + 9], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    clean = read_supply_growth(rows[: len(STATED_ROWS) + 6], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert clean.stage_unread_rows == 0 and "Stage not read" not in (clean.detail or "")
+    _live_shape_holds()
+
+
+def test_review_f38_stage_unread_sentence_precedes_the_keyed_sentences_in_the_live_shape() -> None:
+    """Review pass 6 (F38): the live b67 shape is stated-0 → summed Planned; a
+    stage-unread row beside it used to put the stage sentence LAST, right after
+    "Planned: the report states 0 rooms; …", where the web glued it onto the
+    Planned tooltip and printed it twice."""
+    rows = [
+        *LIVE_ROWS,
+        _row("property_overview.pipeline_hotel_1_name", "Dated Hotel", page=9, raw="Dated Hotel"),
+        _row("property_overview.pipeline_hotel_1_rooms", 120, page=9, raw="120"),
+        _row("property_overview.pipeline_hotel_1_status", "Opening 2026", page=9, raw="Opening 2026"),
+        _row("property_overview.pipeline_hotel_2_name", "Listed Hotel", page=9, raw="Listed Hotel"),
+        _row("property_overview.pipeline_hotel_2_rooms", 90, page=9, raw="90"),
+        _row("property_overview.pipeline_hotel_2_status", "Planned", page=9, raw="Planned"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.planned_rooms == 90 and s.planned_rooms_basis == "summed"
+    assert s.stage_unread_rows == 1
+    stage = 'Stage not read for 1 listed project ("Opening 2026"): it is shown with the status as printed and counted in no stage.'
+    planned = "Planned: the report states 0 rooms; the listed projects were summed instead."
+    assert s.detail is not None
+    assert s.detail.startswith(EXCLUSION + " " + stage + " ")
+    assert s.detail.endswith(planned)
+    _live_shape_holds()
+
+
+def test_review_f41_entitled_and_planning_lead_a_printed_cell_like_planned() -> None:
+    """Review pass 6 (F41): "entitled" / bare "planning" became planned-stage
+    tokens (F35, F36) but were not printed-cell leads, so "Entitled — conversion
+    / renovation of former office tower" read as prose → renovation while
+    "Planned — …" was a printed lead → planned."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    tail = " — conversion / renovation of former office tower"
+    for lead, status, bucket in (
+        ("Entitled", "entitled", "planned"),
+        ("Planning", "planning", "planned"),
+        ("Planned", "planned", "planned"),
+        ("Unentitled", "unentitled", "planned"),
+        ("Final Planning", "final_planning", "final_planning"),
+    ):
+        cell = lead + tail
+        assert _is_printed_stage_cell(cell), cell
+        assert _bucket_for(status, default=None, evidence=cell) == bucket, cell
+    # Prose that merely carries the word is still read by the renovation regex.
+    assert not _is_printed_stage_cell("the entitled 200-room tower closed for renovation")
+    assert _bucket_for("planned", default=None, evidence="the entitled 200-room tower closed for renovation") == "renovation"
     _live_shape_holds()

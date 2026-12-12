@@ -628,9 +628,12 @@ export function supplySentenceKey(sentence: string): SupplyRowKey | null {
 // (market_study_reader.read_supply_growth). A fragment that starts with one of
 // these — or with a row key — begins a new sentence; anything else that
 // follows a keyed sentence is a piece of it (an older worker's unquoted
-// document name split at ". ") and is glued back on.
+// document name split at ". ") and is glued back on. Review pass 6 (F38): the
+// stage-unread sentence ("Stage not read for N listed project(s) (…): …") is
+// one too — a pass-5 worker emitted it LAST, right after the keyed "Planned:
+// …" sentence, and it rode into the Planned tooltip and printed twice.
 const WORKER_SENTENCE_OPENER =
-  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b)/i;
+  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b)/i;
 export function isWorkerSentenceOpener(fragment: string): boolean {
   return WORKER_SENTENCE_OPENER.test(fragment.trimStart());
 }

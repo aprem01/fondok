@@ -87,6 +87,46 @@ describe('useEngineOutputs · a response for the previous id between the new id\
   });
 });
 
+// QA round 6 review pass 6 (F39) — `refresh` is a closure over its render's id;
+// a consumer can hold one (GroundedWorksheet's `await refresh()` after a run,
+// ReturnsTab's Retry, the previous deal's subscription before its cleanup) and
+// call it after a deal switch. It used to promote its own id back onto the
+// active-id ref: the new deal's response was then dropped as stale, loading
+// stuck, and the old deal's outputs landed under the new id.
+describe('useEngineOutputs · a stale refresh captured for the previous id', () => {
+  it('changes nothing for the new id: it fetches nothing, and B\'s own response still lands', async () => {
+    const pending = new Map<string, (v: unknown) => void>();
+    getAll.mockImplementation((id: string) => new Promise((r) => { pending.set(id, r); }));
+    const { result, rerender } = renderHook(({ id }: { id: string }) => useEngineOutputs(id), {
+      initialProps: { id: 'deal-A' },
+    });
+    await waitFor(() => expect(pending.has('deal-A')).toBe(true));
+    const staleRefresh = result.current.refresh; // held by a consumer
+    pending.get('deal-A')!({ deal_id: 'deal-A', engines: {} });
+    await waitFor(() => expect(result.current.settled).toBe(true));
+
+    rerender({ id: 'deal-B' });
+    await waitFor(() => expect(pending.has('deal-B')).toBe(true));
+    getAll.mockClear();
+    act(() => { void staleRefresh(); }); // after B's commit
+    await new Promise((r) => setTimeout(r, 10));
+    // The failure scenario: the stale refresh re-fetched A and moved the ref back to A.
+    expect(getAll).not.toHaveBeenCalled();
+    expect(result.current.settled).toBe(false);
+    expect(result.current.loading).toBe(true);
+
+    pending.get('deal-B')!({ deal_id: 'deal-B', engines: {} });
+    // … so B's response was dropped and loading stuck. Now it lands.
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.outputs?.deal_id).toBe('deal-B');
+    expect(result.current.loading).toBe(false);
+    // And a late A response (had the stale refresh fetched) could not land either.
+    pending.get('deal-A')?.({ deal_id: 'deal-A', engines: {}, late: true });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(result.current.outputs?.deal_id).toBe('deal-B');
+  });
+});
+
 // QA round 6 review pass 4 (F23) — a render that never commits (an interrupted
 // A→B→A transition) must leave no trace: refs are only written in commit-phase
 // code (effects / refresh), so the committed tree's refreshes keep landing.
