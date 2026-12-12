@@ -53,6 +53,43 @@ def test_the_kimpton_case_is_the_one_the_live_tab_rendered() -> None:
     assert len(rec["highlights"]) == 6
     assert len(rec["risks"]) == 5
     assert rec["highlights"][-1] == "In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L."
+    # Review pass 4 (F26): the live deal's hold is the engine's (5 years) —
+    # the hold clause stays, and these strings are the 2026-12-08 ones.
+    assert kimpton["metrics"]["holdYears"] == 5
+    assert "equity multiple over a 5-year hold" in rec["thesis"]
+
+
+def test_no_hold_omits_the_hold_clause_rather_than_inventing_one() -> None:
+    """Review pass 4 (F26, no-invented-figures rule): with ``holdYears`` null
+    on the payload the thesis and the IRR highlight carry no "over a N-year
+    hold" — never a default 10. Same case the web test pins."""
+    case = next(c for c in CASES if c["name"] == "irr_only_no_cap_no_basis_fallback_risks")
+    assert case["metrics"]["holdYears"] is None
+    rec = build_recommendation(case["metrics"])
+    assert rec is not None
+    assert rec["thesis"] == (
+        "The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal "
+        "does not clear our return or coverage hurdles; it should be repriced or restructured "
+        "before it can be advanced."
+    )
+    assert rec["highlights"][0] == "Levered IRR of 9.0% sits below a 15% target."
+    assert "-year hold" not in json.dumps(rec)
+
+
+def test_first_thesis_bit_is_capitalised_without_a_price() -> None:
+    """Review pass 4 (F27): with no purchase price the sentence no longer opens
+    "At a … basis, " — the first bit starts the sentence and is capitalised."""
+    case = next(c for c in CASES if c["name"] == "adr_null_occupancy_null_revpar_only")
+    rec = build_recommendation(case["metrics"])
+    assert rec is not None
+    assert rec["thesis"].startswith(
+        "The deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. "
+    )
+    cap_only = build_recommendation(
+        dict(case["metrics"], leveredIrr=None, equityMultiple=None, capRate=0.07)
+    )
+    assert cap_only is not None
+    assert cap_only["thesis"].startswith("Entering on a 7.0% entry cap")
 
 
 # ─────────────────────────── the JavaScript formatters ───────────────────────────

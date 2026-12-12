@@ -33,6 +33,7 @@ change lands there first, regenerates the fixture, and is then mirrored here.
 
 from __future__ import annotations
 
+import math
 import re
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any
@@ -98,6 +99,8 @@ def to_fixed(x: float | int, digits: int) -> str:
     exactly as JavaScript does (the double is a hair under 1.005). A negative
     value that rounds to zero keeps its sign (``"-0"``), as in JavaScript.
     """
+    if not isinstance(x, Decimal) and not math.isfinite(float(x)):
+        return js_number_str(x)  # toFixed returns String(n) for NaN / ±Infinity
     d = Decimal(x) if not isinstance(x, Decimal) else x
     q = _DECIMAL_CTX.quantize(d, Decimal(1).scaleb(-digits))
     text = f"{q:f}"
@@ -160,7 +163,10 @@ def fmt_currency(n: float | int, *, compact: bool = False) -> str:
     # Review pass 3 (F17): Intl rounds the shortest round-trip decimal, not the
     # exact binary value, and keeps the sign of a negative value that rounds
     # to zero ("-$0") — as js_locale_number does.
-    q = _DECIMAL_CTX.quantize(Decimal(repr(float(n))), Decimal(1))
+    x = float(n)
+    if not math.isfinite(x):  # Intl prints "$∞" / "-$∞" / "$NaN" rather than throwing
+        return "$NaN" if x != x else ("-$∞" if x < 0 else "$∞")
+    q = _DECIMAL_CTX.quantize(Decimal(repr(x)), Decimal(1))
     sign = "-" if q.is_signed() else ""
     return f"{sign}${abs(int(q)):,}"
 
@@ -228,8 +234,10 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
         verdict = VERDICT_CONDITIONS
     tone = _TONE[verdict]
 
-    hold = m.get("holdYears") if m.get("holdYears") is not None else 5
-    hold_txt = js_number_str(hold)
+    # Review pass 4 (F26): the hold is a deal fact from the returns engine. When
+    # it published none, the clause is omitted — never a default year.
+    hold = m.get("holdYears")
+    hold_phrase = f" over {with_article(f'{js_number_str(hold)}-year hold')}" if hold is not None else ""
     price_per_key = m.get("pricePerKey")
     basis = f"{fmt_currency(price_per_key, compact=True)}/key" if price_per_key is not None else None
 
@@ -242,14 +250,13 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
     if purchase is not None:
         amount = fmt_currency(purchase, compact=True)
         thesis_bits.append(f"At {with_article(amount)} basis{f' ({basis})' if basis else ''}")
-    hold_phrase = with_article(f"{hold_txt}-year hold")
     if irr is not None and mult is not None:
         thesis_bits.append(
             f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR and "
-            f"{with_article(f'{to_fixed(mult, 2)}x')} equity multiple over {hold_phrase}"
+            f"{with_article(f'{to_fixed(mult, 2)}x')} equity multiple{hold_phrase}"
         )
     elif irr is not None:
-        thesis_bits.append(f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR over {hold_phrase}")
+        thesis_bits.append(f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR{hold_phrase}")
     if cap_rate is not None:
         cap = f"entering on {with_article(fmt_pct(cap_rate, 1))} entry cap"
         if m.get("capOnRunRate") and entry_noi is not None:
@@ -269,6 +276,9 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
             thesis_bits.append(f"{cap} against {fmt_currency(figure, compact=True)} of Year-1 NOI")
         else:
             thesis_bits.append(cap)
+    # Review pass 4 (F27): whichever bit opens the sentence is capitalised.
+    if thesis_bits:
+        thesis_bits[0] = thesis_bits[0][:1].upper() + thesis_bits[0][1:]
     thesis = f"{', '.join(thesis_bits)}. " if thesis_bits else ""
     if verdict == VERDICT_PROCEED:
         thesis += (
@@ -291,7 +301,7 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
         verb = "clears" if irr >= IRR_STRONG else ("approaches" if irr >= IRR_FLOOR else "sits below")
         highlights.append(
             f"Levered IRR of {fmt_pct(irr, 1)} {verb} {with_article(f'{round(IRR_STRONG * 100)}%')} "
-            f"target over {with_article(f'{hold_txt}-year hold')}."
+            f"target{hold_phrase}."
         )
     if mult is not None:
         highlights.append(

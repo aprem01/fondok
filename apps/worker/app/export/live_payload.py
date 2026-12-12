@@ -1306,7 +1306,7 @@ def _variance_flags_from_out(
     Variance sheet prints). ``deal_id`` is the ``document_id`` the web puts on
     ``source_documents``.
     """
-    from .diligence_rows import map_worker_flag
+    from .diligence_rows import finite_num, map_worker_flag
 
     diligence = diligence or {}
     out: list[dict[str, Any]] = []
@@ -1330,14 +1330,17 @@ def _variance_flags_from_out(
         _set(row, "rule_id", _attr(f, "rule_id"))
         row["concept"] = web["concept"]
         row["impact_basis"] = web["impact_basis"]
-        _set(row, "broker_value", _num(_attr(f, "broker")))
-        _set(row, "t12_value", _num(_attr(f, "actual")))
+        # Review pass 4 (F30): numbers come through ``finite_num`` — a NaN /
+        # ±inf delta on an engine row is omitted like an absent one, never
+        # written to the sheet or fed to the memo's formatters.
+        _set(row, "broker_value", finite_num(_attr(f, "broker")))
+        _set(row, "t12_value", finite_num(_attr(f, "actual")))
         # QA round 6 — the memo's diligence section orders flags the way the
         # IC Memo tab does (severity, then the larger absolute variance) and
         # names the statement the actual is from (FON-22); both ride along.
-        _set(row, "variance_abs", _num(_attr(f, "delta")))
+        _set(row, "variance_abs", finite_num(_attr(f, "delta")))
         _set(row, "actual_source", _attr(f, "actual_source"))
-        _set(row, "variance_pct", _num(_attr(f, "delta_pct")))
+        _set(row, "variance_pct", finite_num(_attr(f, "delta_pct")))
         _set(row, "recommended_action", _attr(f, "note"))
         raw_fields = _attr(f, "raw_fields") or []
         raw_paths = [str(_attr(r, "field") or "") for r in raw_fields]

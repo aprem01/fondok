@@ -1788,6 +1788,100 @@
         "actual_basis": null,
         "raw_fields": []
       }
+    },
+    {
+      "name": "gop_without_basis_derives_noi_impact",
+      "input": {
+        "field": "gop",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Critical",
+        "actual": 5850000,
+        "broker": 6000000,
+        "delta": 150000,
+        "delta_pct": 0.0256,
+        "source_page": 7,
+        "note": "GOP: broker vs actual."
+      },
+      "index": 12,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-12",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "CRITICAL",
+        "metric": "gop",
+        "field_label": "GOP",
+        "broker_value": 6000000,
+        "t12_value": 5850000,
+        "variance_abs": 150000,
+        "variance_pct": 0.0256,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 150000,
+        "explanation": "GOP: broker vs actual.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 7,
+            "field": "gop"
+          }
+        ],
+        "concept": "gop",
+        "impact_basis": "noi",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "rooms_revenue_without_basis_is_other",
+      "input": {
+        "field": "rooms_revenue",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Warn",
+        "actual": 12300000,
+        "broker": 12950000,
+        "delta": 650000,
+        "delta_pct": 0.0528,
+        "source_page": 4,
+        "note": "Rooms revenue: broker vs actual."
+      },
+      "index": 13,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-13",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "WARN",
+        "metric": "rooms_revenue",
+        "field_label": "Rooms Revenue",
+        "broker_value": 12950000,
+        "t12_value": 12300000,
+        "variance_abs": 650000,
+        "variance_pct": 0.0528,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Rooms revenue: broker vs actual.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 4,
+            "field": "rooms_revenue"
+          }
+        ],
+        "concept": "rooms_revenue",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
     }
   ]
 }

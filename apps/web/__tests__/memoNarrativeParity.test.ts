@@ -254,4 +254,23 @@ describe('memo narrative parity fixture', () => {
       'Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit.',
     ]);
   });
+
+  it('omits the hold clause when the returns engine published no hold (review pass 4, F26)', () => {
+    const noHold = CASES.find((c) => c.name === 'irr_only_no_cap_no_basis_fallback_risks')!;
+    expect(noHold.metrics.holdYears).toBeNull();
+    const rec = buildRecommendation(noHold.metrics)!;
+    expect(rec.thesis).toBe(
+      'The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.',
+    );
+    expect(rec.highlights[0]).toBe('Levered IRR of 9.0% sits below a 15% target.');
+    expect(JSON.stringify(rec)).not.toMatch(/\d-year hold/);
+  });
+
+  it('capitalises the first thesis bit when there is no purchase price (review pass 4, F27)', () => {
+    const noPrice = CASES.find((c) => c.name === 'adr_null_occupancy_null_revpar_only')!;
+    const rec = buildRecommendation(noPrice.metrics)!;
+    expect(rec.thesis.startsWith('The deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. ')).toBe(true);
+    const capOnly = buildRecommendation({ ...noPrice.metrics, leveredIrr: null, equityMultiple: null, capRate: 0.07 })!;
+    expect(capOnly.thesis.startsWith('Entering on a 7.0% entry cap')).toBe(true);
+  });
 });
