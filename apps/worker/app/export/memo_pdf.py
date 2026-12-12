@@ -1252,7 +1252,12 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
     # costs + transfer tax + lender exit fee), not the lender fee alone, and
     # the caption says how the columns tie. Local import: this function is the
     # one seam of the file this fix owns.
-    from .labels import EXIT_COSTS_NO_SELLING_COSTS, EXIT_COSTS_NOTE, exit_costs_usd
+    from .labels import (
+        EXIT_COSTS_LABEL,
+        EXIT_COSTS_NO_SELLING_COSTS,
+        EXIT_COSTS_NOTE,
+        exit_costs_usd,
+    )
 
     title = f"<h2>{html.escape(EXIT_SCHEDULE_TITLE)}</h2>"
     if not ret:
@@ -1302,16 +1307,23 @@ def _render_exit_schedule(ret: dict[str, Any] | None, deal_years: Any = None) ->
             if costs is not None
             else refuse(ReasonCode.NO_SOURCE, EXIT_COSTS_NO_SELLING_COSTS, f"{concept}.exit_costs")
         )
+        # Review pass 9 (F57): the cells are keyed by column name and emitted
+        # in ``EXIT_SCHEDULE_COLUMNS`` order — the one source of truth the
+        # workbook and the web table share.
+        cells = {
+            "Exit NOI": f"{_fmt_usd(row.get('terminal_noi_usd'), concept=f'{concept}.terminal_noi')}{basis_html}",
+            "Gross sale": _fmt_usd(row.get("gross_sale_price_usd"), concept=f"{concept}.gross_sale_price"),
+            EXIT_COSTS_LABEL: costs_html,
+            "Loan payoff": _fmt_usd(row.get("loan_payoff_usd"), concept=f"{concept}.loan_payoff"),
+            "Net proceeds": _fmt_usd(row.get("net_sale_proceeds_usd"), concept=f"{concept}.net_proceeds"),
+            "Unlevered IRR": _fmt_pct(row.get("unlevered_irr"), concept=f"{concept}.unlevered_irr"),
+            "Levered IRR": _fmt_pct(row.get("levered_irr"), concept=f"{concept}.levered_irr"),
+            "Equity multiple": _fmt_mult(row.get("equity_multiple"), concept=f"{concept}.equity_multiple"),
+        }
         body += (
             f"<tr><td>{label}</td>"
-            f"<td class='num'>{_fmt_usd(row.get('terminal_noi_usd'), concept=f'{concept}.terminal_noi')}{basis_html}</td>"
-            f"<td class='num'>{_fmt_usd(row.get('gross_sale_price_usd'), concept=f'{concept}.gross_sale_price')}</td>"
-            f"<td class='num'>{_fmt_usd(row.get('loan_payoff_usd'), concept=f'{concept}.loan_payoff')}</td>"
-            f"<td class='num'>{costs_html}</td>"
-            f"<td class='num'>{_fmt_usd(row.get('net_sale_proceeds_usd'), concept=f'{concept}.net_proceeds')}</td>"
-            f"<td class='num'>{_fmt_pct(row.get('unlevered_irr'), concept=f'{concept}.unlevered_irr')}</td>"
-            f"<td class='num'>{_fmt_pct(row.get('levered_irr'), concept=f'{concept}.levered_irr')}</td>"
-            f"<td class='num'>{_fmt_mult(row.get('equity_multiple'), concept=f'{concept}.equity_multiple')}</td></tr>"
+            + "".join(f"<td class='num'>{cells[c]}</td>" for c in EXIT_SCHEDULE_COLUMNS[1:])
+            + "</tr>"
         )
     return (
         f"{title}<table class='mini'><thead><tr>{head}</tr></thead>"
