@@ -17,7 +17,7 @@
  * fixtures, no prototype numbers.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
 import React from 'react';
 
 // Non-numeric id → the live worker fetch path runs (numeric ids are treated
@@ -853,6 +853,80 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
     expect(await screen.findByText('Historical and forecast index series')).toBeInTheDocument();
     expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
     expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
+  });
+
+  it('F37 — the FIRST committed frame for a new deal carries none of the previous deal\'s STR trend, comp set or pipeline rows', async () => {
+    // Review pass 5: the hooks reset during render (F18) but the market data,
+    // the worker overview (Supply Pipeline rows) and the transaction comps were
+    // reset in passive effects — so the first frame React committed for deal B
+    // still showed deal A's comp set and pipeline under B's header. A layout
+    // effect in a sibling reads the DOM in that very commit, before any passive
+    // effect of it has run.
+    mockOutputs = null;
+    mockOutputsSettled = true;
+    vi.mocked(api.market.data).mockImplementation((id: string) =>
+      id === 'deal-uuid-1' ? Promise.resolve(MARKET) : new Promise(() => {}),
+    );
+    const PIPELINE_A = {
+      market: 'Miami Beach',
+      supply_growth: {
+        existing_rooms: 23162,
+        under_construction_rooms: 1326,
+        final_planning_rooms: null,
+        planned_rooms: null,
+        inputs: [],
+        pipeline_hotels: [
+          { name: 'Grand Hyatt Miami Beach', keys: 147, status: 'Under Construction', bucket: 'under_construction' },
+        ],
+      },
+    };
+    vi.mocked(api.market.overview).mockImplementation(async (id: string) =>
+      id === 'deal-uuid-1' ? (PIPELINE_A as never) : new Promise<never>(() => {}),
+    );
+    const frames: Array<{ id: string; text: string }> = [];
+    function Spy({ id }: { id: string }) {
+      React.useLayoutEffect(() => {
+        frames.push({ id, text: document.body.textContent ?? '' });
+      }, [id]);
+      return null;
+    }
+    let setId!: (id: string) => void;
+    function Host() {
+      const [id, set] = React.useState('deal-uuid-1');
+      setId = set;
+      return (
+        <div>
+          <MarketTab projectId={id} />
+          <Spy id={id} />
+        </div>
+      );
+    }
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    render(<Host />);
+    expect(await screen.findByText('Subject vs. competitive set · STR TTM')).toBeInTheDocument();
+    cleanup();
+
+    nav.params = new URLSearchParams('tab=market');
+    nav.dealId = 'deal-uuid-1';
+    frames.length = 0;
+    render(<Host />);
+    await waitFor(() => expect(screen.getAllByText(/Grand Hyatt Miami Beach/).length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText(/Nautilus Sonesta|The Betsy Hotel/).length).toBeGreaterThan(0));
+
+    // Deal B, without a remount. Its fetches never resolve.
+    nav.dealId = 'deal-uuid-2';
+    act(() => { setId('deal-uuid-2'); });
+    const firstB = frames.find((f) => f.id === 'deal-uuid-2');
+    expect(firstB).toBeDefined();
+    // The failure scenario: deal A's comp set, pipeline row and transaction
+    // comps in the first committed frame for deal B.
+    expect(firstB!.text).not.toMatch(/Nautilus Sonesta|The Betsy Hotel/);
+    expect(firstB!.text).not.toContain('Grand Hyatt Miami Beach');
+    expect(firstB!.text).not.toContain('Betsy Ross Hospitality');
+    expect(firstB!.text).not.toContain('STR TTM');
+    // And they stay gone once the passive effects have run.
+    expect(screen.queryByText(/Nautilus Sonesta|The Betsy Hotel/)).toBeNull();
+    expect(screen.queryByText(/Grand Hyatt Miami Beach/)).toBeNull();
   });
 
   it('while the historical baseline has not settled the Market tab omits the span (a null baseline is not "no documents")', async () => {

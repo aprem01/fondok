@@ -167,7 +167,12 @@ NOT_SUBMARKET_TOKENS = frozenset(
     }
 )
 FINAL_PLANNING_TOKENS = frozenset({"final"})
-PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "prospective", "early", "deferred"})
+#: Review pass 5 (F36): "entitled" — an approved project not yet under
+#: construction — is a planned-stage status (CoStar lists "Unentitled" and
+#: "Entitled" side by side; neither is construction).
+PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "entitled", "prospective", "early", "deferred"})
+#: Review pass 5 (F36): "Under Const." — CoStar's abbreviated cell.
+CONSTRUCTION_TOKENS = frozenset({"construction", "const"})
 NOT_PIPELINE_STATUS_TOKENS = frozenset(
     {"abandoned", "canceled", "cancelled", "completed", "delivered", "open", "opened", "existing", "operating"}
 )
@@ -234,8 +239,20 @@ _PCT_UNITS = frozenset({"pct", "percent", "%"})
 _SUBJECTS = frozenset({"demand", "supply"})
 
 
+#: Review pass 5 (F34) — CoStar's "U/C" cell: ``_SPLIT_RE`` splits on "/", so
+#: it tokenised to ["u", "c"] (no stage token → the project fell to the default
+#: bucket, and the cell read as a sentence fragment that could inherit a
+#: renovation sibling). It is normalised to the single token "uc" first.
+_UC_SLASH_RE = re.compile(r"\bu\s*/\s*c\b")
+
+
+def _stage_text(name: str) -> str:
+    """Lower-cased, with "u/c" written as "uc" (F34) — applied before any split."""
+    return _UC_SLASH_RE.sub("uc", name.lower())
+
+
 def _tokens(name: str) -> list[str]:
-    return [t for t in _SPLIT_RE.split(name.lower()) if t]
+    return [t for t in _SPLIT_RE.split(_stage_text(name)) if t]
 
 
 def _path_tokens(field_name: str) -> list[str]:
@@ -417,6 +434,11 @@ class SupplyReading:
     renovation_hotels: list[PipelineHotel] | None = None
     renovation_rooms_listed: int | None = None
     renovation_rooms_temporarily_closed: int | None = None
+    #: Review pass 5 (F36) — listed projects (in the deal's market) whose
+    #: stated status the reader maps to no stage ("Opening", "Coming soon"):
+    #: still listed in ``pipeline_hotels`` with their status as printed, but in
+    #: no stage count or sum. Said in ``detail`` so nothing drops silently.
+    stage_unread_rows: int = 0
 
 
 # ───────────────────────────── growth candidates ─────────────────────────────
@@ -795,16 +817,43 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "renovation"
     if not status or not status.strip():
         return default
-    s = set(_tokens(status))
-    if ("under" in s and "construction" in s) or "uc" in s:
+    toks = _tokens(status)
+    s = set(toks)
+    if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s:
         return "under_construction"
-    if s & FINAL_PLANNING_TOKENS or "planning" in s:
+    # Review pass 5 (F35): a planning cell is FINAL planning only when it says
+    # so. "Early Planning", "Pre-Planning", "In Planning" (and a bare
+    # "Planning") are planned-stage projects — "planning" alone used to read
+    # as final_planning.
+    if "planning" in s:
+        return "final_planning" if s & FINAL_PLANNING_TOKENS else "planned"
+    if s & FINAL_PLANNING_TOKENS:
         return "final_planning"
     if s & PLANNED_TOKENS:
         return "planned"
     if s & NOT_PIPELINE_STATUS_TOKENS:
         return None
+    # Review pass 5 (F36): "Opening 2026" — a hotel with an announced opening
+    # year is being built. Only with a 4-digit year; a bare "Opening" states no
+    # stage and stays unread (``stage_unread`` counts it).
+    if "opening" in s and any(_YEAR_RE.match(t) for t in toks):
+        return "under_construction"
     return default
+
+
+def stage_unread(status: str | None) -> bool:
+    """Review pass 5 (F36) — the row states a status the reader maps to NO
+    stage and to no not-pipeline outcome ("Opening", "Coming soon", "TBD"):
+    neither counted in a stage nor dismissed as delivered / abandoned. Such a
+    row is reported in ``SupplyReading.stage_unread_rows`` and the detail
+    sentence, never dropped silently. False for a blank status (nothing was
+    stated), for every readable stage, for renovation language and for the
+    not-pipeline statuses."""
+    if not status or not status.strip():
+        return False
+    if _bucket_for(status, default=None) is not None:
+        return False
+    return not (set(_tokens(status)) & NOT_PIPELINE_STATUS_TOKENS)
 
 
 _KEYS_ATTRS = frozenset({"rooms", "keys", "units", "room_count", "key_count"})
@@ -864,6 +913,7 @@ _SUPPLY_STAGE_LEADS = frozenset({"uc", "planned", "proposed", "prospective", "un
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
     ("under", "construction"),
+    ("under", "const"),
     ("final", "planning"),
     ("under", "development"),
 )
@@ -886,7 +936,7 @@ def _is_printed_stage_cell(text: str) -> bool:
     the renovation regex reads it (F1b narrowed)."""
     # Cell separators (dashes, colons, brackets …) are not word characters:
     # "Planned: renovation" leads with the token "planned".
-    toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", text))
+    toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(text)))
     words = text.split()
     if not toks or not words:
         return False
@@ -1213,6 +1263,19 @@ def stated_zero_summed_sentence(stage_key: str) -> str:
     return f"{STAGE_ROW_KEY[stage_key]}: the report states 0 rooms; the listed projects were summed instead."
 
 
+def stage_unread_sentence(statuses: Sequence[str]) -> str:
+    """Review pass 5 (F36): the detail sentence for listed projects whose stated
+    status the reader could not map to a stage — the count and the statuses as
+    printed (deduplicated, in list order), quoted like a document name so the
+    web's sentence splitter never breaks inside them."""
+    n = len(statuses)
+    shown = ", ".join(f'"{quoted_doc_name(st)}"' for st in dict.fromkeys(statuses))
+    return (
+        f"Stage not read for {n} listed project{'s' if n != 1 else ''} ({shown}): "
+        f"{'they are' if n != 1 else 'it is'} shown with the status as printed and counted in no stage."
+    )
+
+
 def renovation_excluded_sentence(count: int, rooms: int | None, inferred: int = 0) -> str:
     """QA round 6 — the detail sentence for listed projects whose evidence is
     renovation language: they are existing inventory and are kept out of every
@@ -1469,6 +1532,10 @@ def read_supply_growth(
     if forecast:
         inputs.append(forecast.ref)
 
+    # Review pass 5 (F36) — rows in the market whose stated status maps to no
+    # stage: counted and said, never dropped silently.
+    unread_statuses = [h.status or "" for h in hotels if h.bucket is None and stage_unread(h.status)]
+
     reason: str | None = None
     details: list[str] = []
     # QA round 6 — first, so no keyed sentence after it can absorb it on the web.
@@ -1543,6 +1610,8 @@ def read_supply_growth(
                 details.append("Supply pipeline not in the uploaded reports.")
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
+    if unread_statuses:
+        details.append(stage_unread_sentence(unread_statuses))
 
     # Review 5 (important C): a reason per dashed row. ``listed_without_counts``
     # is a statement about ONE stage (its projects are listed without key
@@ -1586,6 +1655,7 @@ def read_supply_growth(
         planned_rooms_basis=planned_rooms_basis,
         renovation_hotels=renovations,
         renovation_rooms_listed=renovation_rooms_listed,
+        stage_unread_rows=len(unread_statuses),
         renovation_rooms_temporarily_closed=renovation_stated[0] if renovation_stated else None,
     )
 

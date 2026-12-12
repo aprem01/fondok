@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   api,
   EngineName,
@@ -152,8 +152,12 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   }
 
   // F23 — commit-phase ref sync: the id this committed tree serves, and the
-  // "previous" snapshot belongs to it alone.
-  useEffect(() => {
+  // "previous" snapshot belongs to it alone. Review pass 5 (F32): a LAYOUT
+  // effect — synchronous in the commit, before paint. A passive effect runs
+  // after paint (a Next.js navigation is a transition), and a response for the
+  // previous deal landing between the commit and that flush saw the ref still
+  // on the old id and wrote the old deal's outputs, settled, under the new one.
+  useLayoutEffect(() => {
     if (activeIdRef.current !== currentId) previousRef.current = null;
     activeIdRef.current = currentId;
   }, [currentId]);

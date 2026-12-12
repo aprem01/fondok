@@ -524,13 +524,16 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const { outputs, settled: outputsSettled } = useEngineOutputs(dealId);
   const { deal } = useDeal(dealId);
   const { baseline: historicalBaseline, settled: baselineSettled } = useHistoricalBaseline(dealId);
-  const [marketData, setMarketData] = useState<MarketDataAPIResponse | null>(null);
   // Review pass 2 (F10) — the market fetch has completed for this deal: one of
   // the three flags the shared index-span gate reads (`indexSeriesSpanReady`).
   // Review pass 3 (F18): the deal id the completed fetch was FOR, so the flag is
-  // false in the very render the id changes in.
-  const [marketSettledFor, setMarketSettledFor] = useState<string | null>(null);
-  const marketSettled = marketSettledFor === dealId;
+  // false in the very render the id changes in. Review pass 5 (F37): the
+  // payload is keyed by that id too and read only when it is this deal's — the
+  // first committed frame for a new deal never carries the previous deal's STR
+  // trend or comp set.
+  const [marketFetched, setMarketFetched] = useState<{ for: string; data: MarketDataAPIResponse | null } | null>(null);
+  const marketData = marketFetched?.for === dealId ? marketFetched.data : null;
+  const marketSettled = marketFetched?.for === dealId;
   const [methodology, setMethodology] = useState<IndexMethodologyResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -542,9 +545,9 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const toplineByYear = getEngineField<ToplineYearRecord[]>(outputs, 'revenue', 'topline_by_year') ?? [];
 
   useEffect(() => {
-    // F19 — the previous deal's STR / comp set never survives an id change.
-    setMarketData(null);
-    if (!liveMode) { setMarketSettledFor(dealId); return; }
+    // F19 / F37 — the previous deal's STR / comp set never survives an id
+    // change: the payload is read by the id it was fetched for.
+    if (!liveMode) { setMarketFetched({ for: dealId, data: null }); return; }
     const ctrl = new AbortController();
     setLoading(true);
     // Route through the authenticated api helper (attaches Authorization +
@@ -553,14 +556,13 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
       .data(dealId, ctrl.signal)
       .then((json) => {
         if (ctrl.signal.aborted) return;
-        if (json) setMarketData(json as MarketDataAPIResponse);
+        setMarketFetched({ for: dealId, data: (json as MarketDataAPIResponse | null) ?? null });
         setLoading(false);
-        setMarketSettledFor(dealId);
       })
       .catch((e) => {
         if (ctrl.signal.aborted || (e as Error).name === 'AbortError') return;
         setLoading(false);
-        setMarketSettledFor(dealId);
+        setMarketFetched({ for: dealId, data: null });
       });
     // The analyst's MPI / ARI targets feed "Revenue Opportunity at Target".
     // The methodology panel below does its own read; this one only needs the

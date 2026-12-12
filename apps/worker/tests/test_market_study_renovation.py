@@ -821,3 +821,159 @@ def test_review_f25_only_an_explicit_supply_stage_lead_is_a_printed_cell() -> No
     live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
     assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4
+
+
+# ───────────── QA round 6 review pass 5 — F34 / F35 / F36 ─────────────
+
+
+def _live_shape_holds() -> None:
+    live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (live.under_construction_rooms, live.final_planning_rooms, live.planned_rooms) == (1326, 1300, 0)
+    assert [h.basis for h in live.renovation_hotels or []] == ["stated"] + ["inferred"] * 4
+    assert live.stage_unread_rows == 0
+    assert live.detail is not None and live.detail.startswith(EXCLUSION) and "Stage not read" not in live.detail
+
+
+def test_review_f34_u_slash_c_is_one_stage_token() -> None:
+    """Review pass 5 (F34): ``_SPLIT_RE`` splits on "/", so CoStar's "U/C" cell
+    tokenised to ["u", "c"] — no stage token, the default bucket (None → the
+    project fell out of every stage) and a "sentence fragment" that could
+    inherit a renovation sibling."""
+    from app.services.market_study_reader import (
+        _is_printed_stage_cell,
+        _is_sentence_fragment,
+        _tokens,
+    )
+
+    assert _tokens("U/C") == ["uc"] and _tokens("u / c") == ["uc"]
+    for cell in ("U/C", "u/c", "U/C — 2027", "U/C (opens 2027)"):
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+        assert _is_printed_stage_cell(cell), cell
+        assert not _is_sentence_fragment(cell), cell
+    # A status of "U/C" beside renovation prose in the name's sentence stays a
+    # printed stage (the cell decides), and never inherits a renovation sibling.
+    rows = [
+        *STATED_ROWS,
+        *_listed(1, name="Closed Hotel", rooms=200, status="closed for renovation", page=9,
+                 status_raw="closed for renovation"),
+        *_listed(2, name="Tower Hotel", rooms=300, status="U/C", page=9, status_raw="U/C"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert [(h.name, h.bucket) for h in s.pipeline_hotels or []] == [("Tower Hotel", "under_construction")]
+    assert [(h.name, h.basis) for h in s.renovation_hotels or []] == [("Closed Hotel", "stated")]
+    _live_shape_holds()
+
+
+def test_review_f35_only_final_planning_is_final_planning() -> None:
+    """Review pass 5 (F35): ``"planning" in s`` was tested before PLANNED_TOKENS,
+    so "Early Planning", "Pre-Planning", "In Planning", "Late Planning" all read
+    as final_planning. A planning cell is final planning only with "final"."""
+    for cell in ("Early Planning", "Pre-Planning", "In Planning", "Late Planning", "Planning", "EARLY PLANNING"):
+        assert _bucket_for(cell, default=None) == "planned", cell
+    for cell in ("Final Planning", "FINAL PLANNING", "final_planning", "Final", "Planning — Final"):
+        assert _bucket_for(cell, default=None) == "final_planning", cell
+    rows = [
+        *STATED_ROWS,
+        *_listed(1, name="Early Hotel", rooms=100, status="Early Planning", page=9, status_raw="Early Planning"),
+        *_listed(2, name="Pre Hotel", rooms=110, status="Pre-Planning", page=9, status_raw="Pre-Planning"),
+        *_listed(3, name="In Hotel", rooms=120, status="In Planning", page=9, status_raw="In Planning"),
+        *_listed(4, name="Late Hotel", rooms=130, status="Late Planning", page=9, status_raw="Late Planning"),
+        *_listed(5, name="Final Hotel", rooms=140, status="Final Planning", page=9, status_raw="Final Planning"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
+        "Early Hotel": "planned", "Pre Hotel": "planned", "In Hotel": "planned", "Late Hotel": "planned",
+        "Final Hotel": "final_planning",
+    }
+    # The stated totals still stand (FP 1,300 reported; Planned 0 overridden by the four summed).
+    assert s.final_planning_rooms == 1300 and s.final_planning_rooms_basis == "reported"
+    assert s.planned_rooms == 460 and s.planned_rooms_basis == "summed"
+    # The live b67 FP 1,300 is the report's STATED total (market_study.supply.
+    # final_planning_rooms), not a sum of listed "Final Planning" rows — F35
+    # cannot move it.
+    _live_shape_holds()
+
+
+def test_review_f36_abbreviated_and_dated_statuses_are_read_and_an_unread_one_is_counted() -> None:
+    """Review pass 5 (F36): "Under Const." / "Under Const", "Entitled" and
+    "Opening 2026" passed ``_is_printed_stage_cell`` but fell to the default
+    bucket — silently dropped from every stage. A status the reader still cannot
+    map is counted in ``stage_unread_rows`` and said in the detail sentence."""
+    from app.services.market_study_reader import (
+        _is_printed_stage_cell,
+        stage_unread,
+        stage_unread_sentence,
+    )
+
+    for cell in ("Under Const.", "Under Const", "UNDER CONST.", "Under Const. — adaptive reuse / renovation"):
+        assert _is_printed_stage_cell(cell), cell
+    for cell in ("Under Const.", "Under Const", "UNDER CONST."):
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+    # As EVIDENCE the abbreviated cell wins over renovation words after it (F1b, like "Under Construction — …").
+    assert _bucket_for("under_construction", default=None, evidence="Under Const. — adaptive reuse / renovation") == "under_construction"
+    assert _bucket_for("Entitled", default=None) == "planned"
+    assert _bucket_for("Unentitled", default=None) == "planned"
+    for cell in ("Opening 2026", "Opening Q2 2026", "opening in 2027", "Opening - 2026"):
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+        assert not stage_unread(cell), cell
+    # No year → no stage is stated: unread, never under construction.
+    for cell in ("Opening", "Opening soon", "Coming soon", "TBD"):
+        assert _bucket_for(cell, default=None) is None, cell
+        assert stage_unread(cell), cell
+    # A readable status, a blank one, renovation language and a not-pipeline
+    # outcome are not "unread".
+    for cell in (None, "", "  ", "Planned", "U/C", "closed for renovation", "Delivered", "Abandoned", "Open"):
+        assert not stage_unread(cell), cell
+    # "Opening (2026) after renovation" — the renovation phrase decides (F25 unchanged).
+    assert _bucket_for("Opening (2026) after renovation", default=None) == "renovation"
+
+    assert stage_unread_sentence(["Opening"]) == (
+        'Stage not read for 1 listed project ("Opening"): it is shown with the status as printed and counted in no stage.'
+    )
+    assert stage_unread_sentence(["Opening", "Coming soon", "Opening"]) == (
+        'Stage not read for 3 listed projects ("Opening", "Coming soon"): '
+        "they are shown with the status as printed and counted in no stage."
+    )
+    assert '"Rev” 2"' in stage_unread_sentence(['Rev" 2'])
+
+    # The submarket report's own list (``property_overview.pipeline_hotel_<n>_*``)
+    # has NO default stage — these are the rows that used to drop silently. (The
+    # canonical ``under_construction.<n>`` list defaults to under construction
+    # and is unchanged.)
+    def report_listed(n: int, name: str, rooms: int, status: str) -> list[FieldRow]:
+        p = f"property_overview.pipeline_hotel_{n}"
+        return [
+            _row(f"{p}_name", name, page=9, raw=name),
+            _row(f"{p}_rooms", rooms, page=9, raw=str(rooms)),
+            _row(f"{p}_status", status, page=9, raw=status),
+        ]
+
+    rows = [
+        *STATED_ROWS,
+        *report_listed(1, "Const Hotel", 100, "Under Const."),
+        *report_listed(2, "Entitled Hotel", 110, "Entitled"),
+        *report_listed(3, "Dated Hotel", 120, "Opening 2026"),
+        *report_listed(4, "Undated Hotel", 130, "Opening"),
+        *report_listed(5, "Soon Hotel", 140, "Coming soon"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
+        "Const Hotel": "under_construction", "Entitled Hotel": "planned", "Dated Hotel": "under_construction",
+        "Undated Hotel": None, "Soon Hotel": None,
+    }
+    # The unread rows stay listed (status as printed) but are in no count or sum.
+    assert s.planned_rooms == 110 and s.planned_rooms_basis == "summed"
+    assert s.under_construction_rooms == 1326  # the stated total, not the 100 + 120 sum
+    assert s.stage_unread_rows == 2
+    assert s.detail is not None and (
+        'Stage not read for 2 listed projects ("Opening", "Coming soon"): '
+        "they are shown with the status as printed and counted in no stage."
+    ) in s.detail
+    from app.api.market import MarketSupplyGrowthBlock
+
+    block = MarketSupplyGrowthBlock.of(s)
+    assert block.stage_unread_rows == 2 and block.model_dump()["stage_unread_rows"] == 2
+    # Without an unread row: 0, and no such sentence.
+    clean = read_supply_growth(rows[: len(STATED_ROWS) + 9], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert clean.stage_unread_rows == 0 and "Stage not read" not in (clean.detail or "")
+    _live_shape_holds()

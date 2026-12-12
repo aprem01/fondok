@@ -2733,6 +2733,11 @@ export interface MarketSupplyGrowthBlock {
   renovation_hotels?: MarketRenovationHotel[];
   renovation_rooms_listed?: number | null;
   renovation_rooms_temporarily_closed?: number | null;
+  /** QA round 6 review pass 5 (F36) — listed projects in the market whose
+   *  stated status the worker maps to no stage ("Opening", "Coming soon"):
+   *  listed with the status as printed, in no stage count; said in `detail`.
+   *  Absent on an older worker. */
+  stage_unread_rows?: number | null;
 }
 
 // ─────────────── FON-41 E-011 / E-013 / E-017 — P&L comments + round-trip ───────────────

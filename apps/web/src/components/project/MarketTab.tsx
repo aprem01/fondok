@@ -2199,49 +2199,54 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const liveDeal = !!dealId && !/^\d+$/.test(dealId);
 
   // Real aggregated STR/CoStar market data.
-  const [marketData, setMarketData] = useState<MarketDataResp | null>(null);
   // Review pass 2 (F10) — the market fetch has completed for this deal (payload
   // or not): one of the three flags the shared index-span gate reads.
   // Review pass 3 (F18): recorded as the deal id the completed fetch was FOR,
-  // so `marketSettled` is false during the very render the id changes in —
-  // no passive-effect frame where the gate reads the previous deal's flag.
-  const [marketSettledFor, setMarketSettledFor] = useState<string | null>(null);
-  const marketSettled = marketSettledFor === dealId;
+  // so `marketSettled` is false during the very render the id changes in.
+  // Review pass 5 (F37): the PAYLOAD is keyed by that id too, and read only
+  // when it is this deal's — F19 reset it in a passive effect, so the first
+  // committed frame for a new deal still rendered the previous deal's STR
+  // trend and comp set under the new header.
+  const [marketFetched, setMarketFetched] = useState<{ for: string; data: MarketDataResp | null } | null>(null);
+  const marketData = marketFetched?.for === dealId ? marketFetched.data : null;
+  const marketSettled = marketFetched?.for === dealId;
   useEffect(() => {
     // F19 — the previous deal's STR / comp set never survives an id change: if
     // the new deal's /market-data returns nothing or fails, there is no data,
     // not another deal's.
-    setMarketData(null);
-    if (!isWorkerConnected() || !liveDeal) { setMarketSettledFor(dealId); return; }
+    if (!isWorkerConnected() || !liveDeal) { setMarketFetched({ for: dealId, data: null }); return; }
     const ctrl = new AbortController();
     api.market
       .data(dealId, ctrl.signal)
-      .then((d) => { if (d && !ctrl.signal.aborted) setMarketData(d as MarketDataResp); })
-      .catch(() => { /* silent — empty state covers it */ })
-      .finally(() => { if (!ctrl.signal.aborted) setMarketSettledFor(dealId); });
+      .then((d) => { if (!ctrl.signal.aborted) setMarketFetched({ for: dealId, data: (d as MarketDataResp | null) ?? null }); })
+      .catch(() => { if (!ctrl.signal.aborted) setMarketFetched({ for: dealId, data: null }); });
     return () => ctrl.abort();
   }, [dealId, liveDeal]);
 
-  // Worker market overview (submarket label / keys).
-  const [workerMarket, setWorkerMarket] = useState<WorkerMarketOverview | null>(null);
+  // Worker market overview (submarket label / keys, the Supply Pipeline rows).
+  // F37: keyed by the deal id it was fetched FOR, like the market data — the
+  // previous deal's pipeline rows never render under the new deal's header.
+  const [workerMarketFetched, setWorkerMarketFetched] = useState<{ for: string; data: WorkerMarketOverview } | null>(null);
+  const workerMarket = workerMarketFetched?.for === dealId ? workerMarketFetched.data : null;
   useEffect(() => {
     if (!isWorkerConnected() || !liveDeal) return;
     const ctrl = new AbortController();
     api.market
       .overview(dealId, ctrl.signal)
-      .then((d) => { if (d) setWorkerMarket(d as WorkerMarketOverview); })
+      .then((d) => { if (d && !ctrl.signal.aborted) setWorkerMarketFetched({ for: dealId, data: d as WorkerMarketOverview }); })
       .catch(() => {});
     return () => ctrl.abort();
   }, [dealId, liveDeal]);
 
-  // Transaction comps (extracted from OMs).
-  const [workerComps, setWorkerComps] = useState<TransactionCompsResult | null>(null);
+  // Transaction comps (extracted from OMs). F37: keyed by deal id as above.
+  const [workerCompsFetched, setWorkerCompsFetched] = useState<{ for: string; data: TransactionCompsResult | null } | null>(null);
+  const workerComps = workerCompsFetched?.for === dealId ? workerCompsFetched.data : null;
   useEffect(() => {
     if (!isWorkerConnected() || !liveDeal) return;
     const ctrl = new AbortController();
     api.market
       .transactionComps(dealId, ctrl.signal)
-      .then((res) => setWorkerComps(res))
+      .then((res) => { if (!ctrl.signal.aborted) setWorkerCompsFetched({ for: dealId, data: res }); })
       .catch(() => {});
     return () => ctrl.abort();
   }, [dealId, liveDeal]);
