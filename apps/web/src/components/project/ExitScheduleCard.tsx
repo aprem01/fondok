@@ -5,7 +5,9 @@
  * schedule as a table, on the Returns Summary and (compact) on the IC memo.
  *
  * Every figure is one of the engine's `exit_schedule[i]` fields; nothing is
- * computed here. The selected row IS the headline, so its Levered IRR text is
+ * computed here but the "Exit costs" sum (`exitCostsUsd`, the worker's own
+ * rule, so the row foots as the memo PDF and the workbook print it — F50).
+ * The selected row IS the headline, so its Levered IRR text is
  * the hero tile's text. A `not_available` row renders "—" in every figure
  * cell with the reason's label (from the registry, or the raw code when this
  * bundle predates it) and a title carrying the engine's detail — never 0.
@@ -21,6 +23,9 @@ import type { ReturnsExitScheduleRow } from '@/lib/api';
 import type { DealYearSpan } from '@/lib/dealYears';
 import {
   type ExitScheduleRow,
+  EXIT_COSTS_LABEL,
+  EXIT_COSTS_NO_SELLING_COSTS,
+  EXIT_COSTS_NOTE,
   EXIT_SCHEDULE_MISSING,
   EXIT_SCHEDULE_PEAK_BADGE,
   EXIT_SCHEDULE_SANDBOX_MISSING,
@@ -28,6 +33,7 @@ import {
   EXIT_SCHEDULE_TITLE,
   IRR_SENTINEL_NOTE,
   OFF_CYCLE_EXIT_NOTE,
+  exitCostsUsd,
   exitRowDealYear,
   exitRowLabel,
   exitRowReasonLabel,
@@ -61,14 +67,17 @@ const irrCell = (field: 'levered_irr' | 'unlevered_irr') => (row: ReturnsExitSch
   return { text: fmtPct(v, 2) };
 };
 
-// The payoff's caption: after a refinance, and any lender exit fee the sale
-// paid on top of the balance (already inside net proceeds).
-const payoffSub = (row: ReturnsExitScheduleRow): string | undefined => {
-  const parts: string[] = [];
-  if (row.refi_included) parts.push('after refinance');
-  const fee = row.loan_exit_fee;
-  if (typeof fee === 'number' && Number.isFinite(fee) && fee > 0) parts.push(`+ ${mm(fee)} exit fee`);
-  return parts.length ? parts.join(' · ') : undefined;
+// The payoff's caption: after a refinance. QA round 6 review (F50): the lender
+// exit fee no longer rides here alone ("+ $X exit fee") — it is inside the
+// "Exit costs" column with the selling costs and transfer tax, so the row foots.
+const payoffSub = (row: ReturnsExitScheduleRow): string | undefined =>
+  row.refi_included ? 'after refinance' : undefined;
+
+// F50 — the one composed cell: the worker's `exit_costs_usd` rule (null without
+// stated selling costs — never a partial sum), printed like its neighbours.
+const exitCostsCell = (row: ReturnsExitScheduleRow) => {
+  const v = exitCostsUsd(row);
+  return v != null ? { text: mm(v) } : { text: '—', title: EXIT_COSTS_NO_SELLING_COSTS };
 };
 
 const moneyCell = (field: 'gross_sale_price' | 'loan_payoff' | 'net_proceeds') => (row: ReturnsExitScheduleRow) => {
@@ -87,6 +96,8 @@ const COLUMNS: Col[] = [
         : { text: '—', title: 'returns.exit_schedule[].terminal_noi is not on this row' },
   },
   { key: 'gross', label: 'Gross sale', field: 'gross_sale_price', render: moneyCell('gross_sale_price'), compactHidden: true },
+  // F50 — composed on the web from the row's three stated costs (no single engine field to trace).
+  { key: 'exit_costs', label: EXIT_COSTS_LABEL, render: exitCostsCell, compactHidden: true },
   { key: 'payoff', label: 'Payoff', field: 'loan_payoff', render: moneyCell('loan_payoff'), compactHidden: true },
   { key: 'net', label: 'Net proceeds', field: 'net_proceeds', render: moneyCell('net_proceeds') },
   { key: 'unlevered', label: 'Unlevered IRR', field: 'unlevered_irr', render: irrCell('unlevered_irr') },
@@ -321,7 +332,11 @@ export function ExitScheduleCard({
           <div style={{ marginTop: 4 }}>
             <ExitScheduleTable rows={rows!} dealYears={sandbox ? null : dealYears} traced={!sandbox} />
           </div>
-          <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>
+          {/* F50 — the same caption the memo PDF and the Excel Returns tab print under their table. */}
+          <div data-testid="exit-costs-note" style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>
+            {EXIT_COSTS_NOTE}
+          </div>
+          <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 6, lineHeight: 1.5 }}>
             One projection, moved only in sale date: each row sells at that year-end on the same operating
             model, with the loan balance at that date paid off and the refinance included only when it
             precedes the sale. The selected exit is the deal&apos;s own — the headline above. A dashed row

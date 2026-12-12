@@ -110,6 +110,8 @@ import {
   ENTRY_CAP_SUB,
   ON_EARLIER_RUN,
   ENTRY_CAP_NO_PRICE_DEFINITION,
+  ENTRY_CAP_NOT_YET_OPEN_DEFINITION,
+  ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION,
   entryCapSub,
   entryNoiInputLabel,
   entryNoiNote,
@@ -1154,10 +1156,12 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         // Rule (b): the cap's sub — the refusal first, then the earlier-run / projected sentence, then the brief formula.
         labelSub: entryCapSub(atEntry) ?? ENTRY_CAP_SUB,
         inputs: [{ name: entryNoiInputLabel(atEntry), from: 'P&L → Historical P&L', kind: 'linked' }, { name: 'Purchase Price', from: PURCHASE_PRICE_INPUT_FROM, kind: 'input' }],
+        // Review pass 8 (F51): the refusal sentences are the shared constants
+        // (word for word with the worker's labels.py), never re-typed inline.
         ...(atEntry.outOfDate
-          ? { sub: `The T-12 is out of date for an entry cap (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
+          ? { sub: `${ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
           : atEntry.notYetOpen
-          ? { sub: 'The hotel earns nothing at purchase and no entry NOI could be built to quote an entry cap on. See Yield on Cost on Returns.' }
+          ? { sub: `${ENTRY_CAP_NOT_YET_OPEN_DEFINITION}. See Yield on Cost on Returns.` }
           : atEntry.closed && atEntry.noPrice
           ? { sub: `${ENTRY_CAP_NO_PRICE_DEFINITION}. Enter it on the Overview or CAPEX tab.` }
           : atEntry.normalized ? { sub: `Struck ${ON_UNDISPLACED_YEAR_ONE}.` }

@@ -232,6 +232,44 @@ export const EXIT_SCHEDULE_MISSING = 'Awaiting model run — returns.exit_schedu
 export const EXIT_SCHEDULE_SANDBOX_MISSING =
   'Sandbox case — the preview returned no returns by exit year, and the canonical schedule is not shown under a sandbox case; reset to base to see it';
 
+// QA round 6 review (F50) — the same figure on every surface: the memo PDF and
+// the Excel Returns tab print an "Exit costs" column (selling costs + transfer
+// tax + lender exit fee) under the caption below, so Gross − Exit costs −
+// Payoff foots to Net. The web table carries the same column and caption.
+// The worker's `labels.EXIT_COSTS_LABEL` / `EXIT_COSTS_NOTE` /
+// `EXIT_COSTS_NO_SELLING_COSTS` / `exit_costs_usd(row)` are the same words
+// and the same rule (parity-pinned in __tests__/exitSchedule.test.tsx).
+export const EXIT_COSTS_LABEL = 'Exit costs';
+export const EXIT_COSTS_NOTE =
+  'Exit costs = selling costs + transfer tax + lender exit fee; Net proceeds = gross sale − exit costs − loan payoff.';
+/** Why an "Exit costs" cell is a dash: the row states no selling costs, so the sum the caption asserts cannot be printed. */
+export const EXIT_COSTS_NO_SELLING_COSTS = 'no selling costs on the exit-year row — exit costs are not summed without them';
+
+/** A stated cost component as a non-negative number; null when absent or not a finite number (never read as 0). */
+const statedCost = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.abs(v) : null);
+
+/**
+ * Every cost an exit-year row's sale bears — selling costs + transfer tax +
+ * lender exit fee — rounded to cents; the one sum the web composes from the
+ * row, mirroring the worker's `labels.exit_costs_usd` exactly: a row that does
+ * NOT state `selling_costs` gets null (the dash) rather than a partial figure —
+ * an older row carrying only the lender fee must not print the fee alone under
+ * "Exit costs". Transfer tax and the lender fee are added when stated; a
+ * missing one is never read as 0.
+ */
+export function exitCostsUsd(
+  row: Pick<ReturnsExitScheduleRow, 'selling_costs' | 'transfer_tax'> & { loan_exit_fee?: number | null },
+): number | null {
+  const selling = statedCost(row.selling_costs);
+  if (selling == null) return null;
+  let total = selling;
+  for (const v of [row.transfer_tax, row.loan_exit_fee]) {
+    const c = statedCost(v);
+    if (c != null) total += c;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 // ────────────────────────────────────────────────────────────────────
 // The selected exit (Exit Assumptions "Exit Year")
 // ────────────────────────────────────────────────────────────────────

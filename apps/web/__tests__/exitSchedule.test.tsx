@@ -43,6 +43,10 @@ import {
 } from '@/lib/engines/returns';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { EXIT_SCHEDULE_ANCHOR_ID, RETURNS_ANCHOR_PARAM, RETURNS_HEADER_ID, returnsHref } from '@/lib/returnsSection';
+import { EXIT_COSTS_LABEL, EXIT_COSTS_NO_SELLING_COSTS, EXIT_COSTS_NOTE, exitCostsUsd } from '@/lib/engines/returns';
+import { ExitScheduleTable } from '@/components/project/ExitScheduleCard';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 // ── Fixture: a five-year hold sold at month 60, peak levered IRR in Year 3 ──
 const SELECTED_LEVERED = 0.2301;
@@ -401,12 +405,91 @@ describe('Returns — the exit schedule card', () => {
     expect(screen.queryByTestId('exit-schedule-timing-note')).toBeNull();
   });
 
-  it('a row that paid a lender exit fee says so under its payoff', () => {
-    const rows = schedule().map((r) => (r.exit_year === 3 ? { ...r, loan_exit_fee: 240_000 } : r));
+  // QA round 6 review (F50) — the same figure on every surface: the memo PDF and
+  // the Excel Returns tab print an "Exit costs" column (selling costs + transfer
+  // tax + lender exit fee) so Gross − Exit costs − Payoff foots to Net; the web
+  // table used to print the lender fee alone under Payoff and did not foot.
+  const headers = (root: HTMLElement | Document = screen.getByTestId('exit-schedule-card')) =>
+    Array.from(root.querySelectorAll<HTMLElement>('thead th')).map((th) => th.textContent);
+  /** The "Exit costs" cell of a schedule row (the third figure column). */
+  const exitCostsCell = (label: string) => rowByLabel(label).querySelectorAll('td')[headers().indexOf(EXIT_COSTS_LABEL) - 1];
+
+  it('F50 — an "Exit costs" column sits between Gross sale and Payoff; a Kimpton-shaped row prints its costs and foots to Net', () => {
+    // Year 3: 2% selling costs on the gross sale, no transfer tax, no lender fee → exit costs are the $940,941 selling costs.
+    // Year 4: the same plus a $240,000 lender exit fee inside net proceeds → $1,180,941.
+    const kimpton = { gross_sale_price: 47_047_050, selling_costs: 940_941, transfer_tax: 0, loan_payoff: 25_000_000 };
+    const rows = schedule().map((r) =>
+      r.exit_year === 3 ? { ...r, ...kimpton, net_proceeds: 21_106_109 }
+      : r.exit_year === 4 ? { ...r, ...kimpton, loan_exit_fee: 240_000, net_proceeds: 20_866_109 }
+      : r,
+    );
     outputsRef.value = fullRun({ exit_schedule: rows });
     render(<ReturnsTab />);
-    expect(rowByLabel('Year 3').textContent).toContain('exit fee');
-    expect(rowByLabel('Year 2').textContent).not.toContain('exit fee');
+    expect(headers()).toEqual(['Exit', 'Exit NOI', 'Gross sale', EXIT_COSTS_LABEL, 'Payoff', 'Net proceeds', 'Unlevered IRR', 'Levered IRR', 'EM']);
+    expect(EXIT_COSTS_LABEL).toBe('Exit costs');
+    // The rule, on the numbers: the worker's exit_costs_usd — selling costs + transfer tax + lender exit fee.
+    const y3 = rows.find((r) => r.exit_year === 3)!;
+    const y4 = rows.find((r) => r.exit_year === 4)!;
+    expect(exitCostsUsd(y3)).toBe(940_941);
+    expect(exitCostsUsd(y4)).toBe(1_180_941);
+    for (const r of [y3, y4]) expect(r.gross_sale_price! - exitCostsUsd(r)! - r.loan_payoff!).toBe(r.net_proceeds);
+    // …and on the page, in the table's own money format beside Gross sale and Payoff.
+    expect(exitCostsCell('Year 3').textContent).toBe('$0.94M');
+    expect(exitCostsCell('Year 4').textContent).toBe('$1.18M');
+    expect(within(rowByLabel('Year 4')).getByText('$47.05M')).toBeInTheDocument();
+    expect(within(rowByLabel('Year 4')).getByText('$25.00M')).toBeInTheDocument();
+    expect(within(rowByLabel('Year 4')).getByText('$20.87M')).toBeInTheDocument();
+    // The fee-alone caption under Payoff is gone: the fee is inside Exit costs.
+    expect(rowByLabel('Year 4').textContent).not.toContain('exit fee');
+    expect(rowByLabel('Year 4').textContent).toContain('after refinance'); // the payoff's remaining caption
+  });
+
+  it('F50 — a row with no stated selling costs prints "—" for exit costs, never the lender fee alone (the worker\'s rule)', () => {
+    const rows = schedule().map((r) => (r.exit_year === 3 ? { ...r, selling_costs: null, loan_exit_fee: 240_000 } : r));
+    outputsRef.value = fullRun({ exit_schedule: rows });
+    render(<ReturnsTab />);
+    expect(exitCostsUsd(rows.find((r) => r.exit_year === 3)!)).toBeNull();
+    const cell = exitCostsCell('Year 3');
+    expect(cell.textContent).toBe('—');
+    expect(cell.querySelector('[data-unavailable="true"]')).not.toBeNull();
+    expect(cell.getAttribute('title')).toBe(EXIT_COSTS_NO_SELLING_COSTS);
+    expect(EXIT_COSTS_NO_SELLING_COSTS).toBe('no selling costs on the exit-year row — exit costs are not summed without them');
+    expect(rowByLabel('Year 3').textContent).not.toContain('$0.24M');
+    expect(rowByLabel('Year 3').textContent).not.toContain('exit fee');
+    // A transfer tax or a fee that is absent is never read as 0; a stated one is added by its magnitude.
+    expect(exitCostsUsd({ selling_costs: 100, transfer_tax: null })).toBe(100);
+    expect(exitCostsUsd({ selling_costs: -100, transfer_tax: 25, loan_exit_fee: 5 })).toBe(130);
+    expect(exitCostsUsd({ selling_costs: Number.NaN, transfer_tax: 25 })).toBeNull();
+  });
+
+  it('F50 — the caption under the table is the memo PDF\'s and the workbook\'s, byte for byte with the worker\'s labels.EXIT_COSTS_NOTE', () => {
+    render(<ReturnsTab />);
+    expect(screen.getByTestId('exit-costs-note').textContent).toBe(EXIT_COSTS_NOTE);
+    expect(EXIT_COSTS_NOTE).toBe(
+      'Exit costs = selling costs + transfer tax + lender exit fee; Net proceeds = gross sale − exit costs − loan payoff.',
+    );
+    // Parity with the worker: read the constant out of labels.py (a parenthesised
+    // run of adjacent string literals) rather than trusting a copy.
+    // vitest runs from apps/web; the worker is its sibling package.
+    const labelsPy = readFileSync(path.resolve(process.cwd(), '../worker/app/export/labels.py'), 'utf8');
+    const start = labelsPy.indexOf('EXIT_COSTS_NOTE = (');
+    expect(start).toBeGreaterThan(-1);
+    const block = labelsPy.slice(start, labelsPy.indexOf('\n)', start));
+    const workerNote = Array.from(block.matchAll(/"((?:[^"\\]|\\.)*)"/g), (m) => m[1]).join('');
+    expect(workerNote).toBe(EXIT_COSTS_NOTE);
+    const labelLine = labelsPy.match(/^EXIT_COSTS_LABEL = "([^"]*)"/m);
+    if (labelLine) expect(labelLine[1]).toBe(EXIT_COSTS_LABEL);
+    const dashLine = labelsPy.match(/^EXIT_COSTS_NO_SELLING_COSTS = "([^"]*)"/m);
+    expect(dashLine?.[1]).toBe(EXIT_COSTS_NO_SELLING_COSTS);
+  });
+
+  it('F50 — the IC memo\'s compact table hides Exit costs with Gross sale and Payoff (Net proceeds alone), so it is the same table narrowed', () => {
+    const indexed = schedule().map((r, index) => ({ ...r, index }));
+    const { container } = render(<ExitScheduleTable rows={indexed} compact traced={false} />);
+    expect(headers(container)).toEqual(['Exit', 'Exit NOI', 'Net proceeds', 'Unlevered IRR', 'Levered IRR', 'EM']);
+    cleanup();
+    const full = render(<ExitScheduleTable rows={indexed} traced={false} />);
+    expect(headers(full.container)).toContain(EXIT_COSTS_LABEL);
   });
 
   it('rows keep the worker\'s array position for the trace key even when an entry before them is malformed', () => {

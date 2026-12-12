@@ -210,7 +210,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
     key && mockReasons[key] ? { source: '', value: null, reason: mockReasons[key] } : null,
 }));
 
-import { ENTRY_CAP_BARE_LABEL, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_LABEL, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
+import { ENTRY_CAP_BARE_LABEL, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_LABEL, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_NOT_YET_OPEN_DEFINITION, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
 import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL, TRAILING_12_NO_STR_SOURCE, trailing12HalfStatedNote, trailing12ShortHistoryLabel } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
@@ -1906,6 +1906,15 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     expect(dialog).not.toContain(ENTRY_NOI_EARLIER_RUN_NOTE);
     expect(dialog).not.toContain(ENTRY_NOI_PROJECTED_NOTE);
     expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    // Review pass 8 (F51): the cap's own popover states the not-yet-open refusal from the
+    // shared constant (word for word with the worker), not the old inline sentence.
+    const entry = screen.getByTestId('overview-section-entry-valuation');
+    fireEvent.click(within(entry).getByText(ENTRY_CAP_BARE_LABEL));
+    const capDialog = screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_BARE_LABEL) }).textContent ?? '';
+    expect(capDialog).toContain(`${ENTRY_CAP_NOT_YET_OPEN_DEFINITION}. See Yield on Cost on Returns.`);
+    expect(ENTRY_CAP_NOT_YET_OPEN_DEFINITION).toBe('Closed at purchase: no entry NOI to quote a cap on');
+    expect(capDialog).not.toContain('earns nothing at purchase');
     outputsRef.value = OUTPUTS;
   });
 
@@ -1933,7 +1942,9 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     fireEvent.click(within(entry).getByText(ENTRY_CAP_EARLIER_RUN_LABEL));
     let dialog = screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_EARLIER_RUN_LABEL) }).textContent ?? '';
     expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
-    expect(dialog).toContain('The T-12 is out of date for an entry cap'); // QA round 6: one name
+    // Review pass 8 (F51): the sub is built from the shared constant (word for word with the worker), not re-typed.
+    expect(dialog).toContain(`${ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} (T-12 ends Mar 2025, 14 months before close). See Yield on Cost on Returns.`);
+    expect(ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION).toBe('The T-12 is out of date for an entry cap'); // QA round 6: one name
     expect(dialog).not.toContain(ENTRY_NOI_BASIS);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     cleanup();
