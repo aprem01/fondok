@@ -820,6 +820,16 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     s = set(_tokens(status))
     if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s:
         return "under_construction"
+    # Review pass 7 (F45): "Under Development" and a bare "Construction" are
+    # printed supply-stage cells (``_STAGE_LEAD_PHRASES`` / the stage tokens)
+    # that mapped to no stage, so the row was reported as "Stage not read …"
+    # — and, the printed cell winning over the renovation regex, "Under
+    # Development — conversion / renovation …" was neither renovation nor a
+    # stage. Both read as under construction (CoStar's usage for a project
+    # being developed; the repo's stage vocabulary says nothing else).
+    # "Pre-Construction" is not under construction and stays unread.
+    if ("under" in s and "development" in s) or (s & CONSTRUCTION_TOKENS and "pre" not in s):
+        return "under_construction"
     # Review pass 5 (F35): a planning cell is FINAL planning only when it says
     # so. "Early Planning", "Pre-Planning", "In Planning" (and a bare
     # "Planning") are planned-stage projects — "planning" alone used to read
@@ -911,8 +921,10 @@ _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
 #: Review pass 6 (F41): "entitled" and a bare "planning" are planned-stage
 #: statuses (F35 / F36), so they lead a printed cell like "planned" does —
 #: "Entitled — conversion / renovation of former office tower" is a cell.
+#: Review pass 7 (F45): a bare "construction" is a stage too, so it leads a
+#: printed cell ("Construction — adaptive reuse / renovation …").
 _SUPPLY_STAGE_LEADS = frozenset(
-    {"uc", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
+    {"uc", "construction", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
 )
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (

@@ -1031,3 +1031,44 @@ def test_review_f41_entitled_and_planning_lead_a_printed_cell_like_planned() -> 
     assert not _is_printed_stage_cell("the entitled 200-room tower closed for renovation")
     assert _bucket_for("planned", default=None, evidence="the entitled 200-room tower closed for renovation") == "renovation"
     _live_shape_holds()
+
+
+def test_review_f45_under_development_and_bare_construction_are_under_construction() -> None:
+    """Review pass 7 (F45): "Under Development" and a bare "Construction" were
+    printed stage cells that mapped to no stage — reported as "Stage not read …"
+    — and "Under Development — conversion / renovation of former office tower"
+    was neither renovation nor a stage (the printed cell wins over the regex)."""
+    from app.services.market_study_reader import _is_printed_stage_cell, stage_unread
+
+    for cell in ("Under Development", "UNDER DEVELOPMENT", "under_development", "Construction", "CONSTRUCTION"):
+        assert _is_printed_stage_cell(cell), cell
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+        assert not stage_unread(cell), cell
+    # The renovation-note variant: the printed stage wins, as for the bank tower (F1b).
+    note = "Under Development — conversion / renovation of former office tower"
+    assert _is_printed_stage_cell(note)
+    assert _bucket_for("Under Development", default=None, evidence=note) == "under_construction"
+    assert _bucket_for("Construction", default=None, evidence="Construction — adaptive reuse / renovation") == "under_construction"
+    # Not under construction: a project before construction stays unread (disclosed, not inflated).
+    assert _bucket_for("Pre-Construction", default=None) is None and stage_unread("Pre-Construction")
+
+    def report_listed(n: int, name: str, rooms: int, status: str) -> list[FieldRow]:
+        p = f"property_overview.pipeline_hotel_{n}"
+        return [
+            _row(f"{p}_name", name, page=9, raw=name),
+            _row(f"{p}_rooms", rooms, page=9, raw=str(rooms)),
+            _row(f"{p}_status", status, page=9, raw=status),
+        ]
+
+    rows = [
+        *[r for r in STATED_ROWS if "under_construction" not in r.field_name and "total_rooms" not in r.field_name],
+        *report_listed(1, "Dev Hotel", 100, "Under Development"),
+        *report_listed(2, "Build Hotel", 120, "Construction"),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
+        "Dev Hotel": "under_construction", "Build Hotel": "under_construction",
+    }
+    assert s.under_construction_rooms == 220 and s.under_construction_rooms_basis == "summed"
+    assert s.stage_unread_rows == 0 and "Stage not read" not in (s.detail or "")
+    _live_shape_holds()
