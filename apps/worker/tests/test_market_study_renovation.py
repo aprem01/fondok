@@ -1579,3 +1579,43 @@ def test_review_pass15_outcome_fragment_early_lead_deferred_total_and_stage_led_
         assert _is_printed_stage_cell(evidence), evidence
         assert _bucket_for("Under Construction", default=None, evidence=evidence) == "under_construction", evidence
     _live_shape_holds()
+
+
+def test_review_pass16_stage_totals_never_from_renovation_or_shelved_paths_and_comma_date_lead() -> None:
+    """Review pass 16 — (1) a stated room total on a renovation / temporarily
+    closed path ("planned_renovation_rooms") or a shelved one ("deferred_planned
+    _rooms", "abandoned_proposed_rooms") was read as a stage total — Sam's
+    round-6 "Planned 1,137 rooms" through a stated path. (2) "early_planning_rooms"
+    and other planning paths are the report's Planned total. (3) A comma between
+    the stage and its date ("Under Construction, est. 2026 — …") broke the
+    printed phrase lead."""
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    def read(*rows: FieldRow, listed: list[FieldRow] | None = None):  # type: ignore[no-untyped-def]
+        return read_supply_growth(
+            [_row("market_study.supply.existing_rooms", 23100), *rows, *(listed or [])],
+            has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
+        )
+
+    for path in ("market_study.supply.deferred_planned_rooms", "market_study.supply.abandoned_proposed_rooms",
+                 "market_study.supply.planned_renovation_rooms", "market_study.supply.planned_rooms_temporarily_closed"):
+        assert read(_row(path, 500)).planned_rooms is None, path
+    for path in ("market_study.supply.under_construction_renovation_rooms",
+                 "market_study.supply.under_construction_deferred_rooms"):
+        assert read(_row(path, 1137)).under_construction_rooms is None, path
+    assert read(_row("market_study.supply.final_planning_renovation_rooms", 900)).final_planning_rooms is None
+    s = read(
+        _row("market_study.supply.early_planning_rooms", 500),
+        listed=_listed(1, name="Early Hotel", rooms=200, status="Early Planning", page=9, status_raw="Early Planning"),
+    )
+    assert s.planned_rooms == 500 and s.planned_rooms_basis == "reported"
+    assert read(_row("market_study.supply.planned_rooms", 700)).planned_rooms == 700
+
+    cell = "Under Construction, est. 2026 — renovation and conversion of the former office tower into a 200-room hotel"
+    assert _is_printed_stage_cell(cell)
+    assert _bucket_for("Under Construction", default=None, evidence=cell) == "under_construction"
+    assert _bucket_for(
+        "Under Construction", default=None,
+        evidence="Under construction, the renovation of the 193-room Delano South Beach",
+    ) == "renovation"
+    _live_shape_holds()
