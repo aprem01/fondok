@@ -348,6 +348,65 @@
       }
     },
     {
+      "name": "closed_no_price_entry_noi_equals_year1_run_rate_note",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 120,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": 2000000,
+        "capRate": null,
+        "capNa": "n/a, no purchase price",
+        "capOnRunRate": true,
+        "entryBasis": "held_index",
+        "entryNoi": 2000000,
+        "inPlaceCap": null,
+        "t12Ebitda": 1900000,
+        "t12OutOfDate": null,
+        "revpar": 150,
+        "adr": 210,
+        "occupancy": 0.714,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "leveredIrr": 0.14,
+        "unleveredIrr": null,
+        "equityMultiple": 1.6,
+        "dscr": 1.25,
+        "debtYield": 0.1,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": 2000000,
+        "revenueCagr": 0.04,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed with Conditions",
+        "tone": "amber",
+        "thesis": "the deal underwrites to a 14.0% levered IRR and a 1.60x equity multiple over a 5-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "highlights": [
+          "Levered IRR of 14.0% approaches a 15% target over a 5-year hold.",
+          "Equity multiple of 1.60x returns 1.60× invested capital across the hold.",
+          "Year-1 DSCR of 1.25x provides thin debt-service coverage.",
+          "Year 1 RevPAR of $150 at 71% occupancy ($210 ADR).",
+          "Year-1 debt yield of 10.0% clears typical lender floors."
+        ],
+        "risks": [
+          "Levered IRR of 14.0% is near the low end of our return hurdle — limited margin for underwriting slippage.",
+          "Year-1 DSCR of 1.25x is tight; a NOI shortfall would pressure debt service.",
+          "Business plan requires $2.0M of renovation — execution, timing, and displacement risk to the ramp.",
+          "Pro forma assumes a 4.0% revenue CAGR — a softer demand environment compresses returns."
+        ]
+      }
+    },
+    {
       "name": "no_model_returns_null",
       "metrics": {
         "propertyName": "Fixture Hotel",

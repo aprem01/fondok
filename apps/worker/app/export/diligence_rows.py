@@ -128,8 +128,15 @@ def js_round(v: float) -> int:
 
 def js_locale_number(v: float | int) -> str:
     """``Number.prototype.toLocaleString()`` with the en-US default options —
-    grouping separators, at most three fraction digits, half-expand rounding."""
-    q = _HALF_UP.quantize(Decimal(v), Decimal("0.001")).normalize()
+    grouping separators, at most three fraction digits, half-expand rounding.
+
+    Review pass 3 (F17): Intl rounds the SHORTEST round-trip decimal of the
+    double, not its exact binary value — ``(1.0005).toLocaleString('en-US')`` is
+    ``"1.001"`` although the double sits a hair under 1.0005. So the quantize
+    runs on ``Decimal(repr(float(v)))`` (``to_fixed`` stays exact-binary: that
+    is ``toFixed``'s rule, verified separately).
+    """
+    q = _HALF_UP.quantize(Decimal(repr(float(v))), Decimal("0.001")).normalize()
     # Intl keeps the sign of a negative value that rounds to zero ("-0").
     sign = "-" if q.is_signed() else ""
     q = abs(q)

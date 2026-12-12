@@ -182,6 +182,37 @@ export const CASES: { name: string; metrics: DealMetrics }[] = [
     name: 'adr_null_occupancy_null_revpar_only',
     metrics: { ...base, revpar: 142, leveredIrr: 0.125, equityMultiple: 1.42, dscr: 1.25, debtYield: 0.09, holdYears: 10 },
   },
+  {
+    // Review pass 3 (F22): a closed hotel with a stamped entry NOI equal to the
+    // projected Year 1 and no purchase price — closedAtEntry() says normalized
+    // (closed) and "n/a, no purchase price"; the worker reads the payload's
+    // closed_at_entry stamp to reach the same DealMetrics.
+    name: 'closed_no_price_entry_noi_equals_year1_run_rate_note',
+    metrics: {
+      ...base,
+      keys: 120,
+      purchasePrice: null,
+      pricePerKey: null,
+      noi: 2_000_000,
+      capRate: null,
+      capNa: 'n/a, no purchase price',
+      capOnRunRate: true,
+      entryBasis: 'held_index',
+      entryNoi: 2_000_000,
+      inPlaceCap: null,
+      t12Ebitda: 1_900_000,
+      revpar: 150,
+      adr: 210,
+      occupancy: 0.714,
+      leveredIrr: 0.14,
+      equityMultiple: 1.6,
+      dscr: 1.25,
+      debtYield: 0.1,
+      holdYears: 5,
+      renovation: 2_000_000,
+      revenueCagr: 0.04,
+    },
+  },
   { name: 'no_model_returns_null', metrics: { ...base, hasModel: false } },
 ];
 

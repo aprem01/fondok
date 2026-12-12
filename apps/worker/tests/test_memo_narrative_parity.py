@@ -106,6 +106,15 @@ def test_fmt_currency_compact(value: float, expected: str) -> None:
         (95.5, "$96"),  # exact tie → away from zero
         (1234567.4, "$1,234,567"),
         (-1234.6, "-$1,235"),
+        # Review pass 3 (F17): the shortest-decimal rule and Intl's negative
+        # zero, each pinned against node.
+        (1234.5, "$1,235"),
+        (-2.5, "-$3"),
+        (2.4999999999999996, "$2"),
+        (1.0000000000000002, "$1"),
+        (36_400_000.5, "$36,400,001"),
+        (-0.4, "-$0"),
+        (0.49999999999999994, "$0"),
         (0, "$0"),
     ],
 )
