@@ -610,7 +610,8 @@ def scenario_subtitle(scenarios: list[dict[str, Any]], not_run: Any = None) -> s
         if names:
             return f"Base case only — saved scenarios not yet run: {', '.join(names)}"
         return SCENARIO_BASE_ONLY_SUBTITLE
-    text = f"{len(shown)} scenarios with completed runs"
+    # Review pass 4 (F28): one named scenario with a run reads in the singular.
+    text = "1 scenario with a completed run" if len(shown) == 1 else f"{len(shown)} scenarios with completed runs"
     if names:
         text += f" — not yet run: {', '.join(names)}"
     return text

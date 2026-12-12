@@ -313,6 +313,21 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     index: 11,
     dealId: 'deal-1',
   },
+  // Review pass 4 (F29): with no impact_basis the web derives it from the concept —
+  // 'noi' for the NOI_CONCEPTS list (noi, gop), 'other' for everything else. A
+  // member and a non-member pin the list for the worker's adapter.
+  {
+    name: 'gop_without_basis_derives_noi_impact',
+    input: { field: 'gop', rule_id: RULE, severity: 'Critical', actual: 5_850_000, broker: 6_000_000, delta: 150_000, delta_pct: 0.0256, source_page: 7, note: 'GOP: broker vs actual.' },
+    index: 12,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'rooms_revenue_without_basis_is_other',
+    input: { field: 'rooms_revenue', rule_id: RULE, severity: 'Warn', actual: 12_300_000, broker: 12_950_000, delta: 650_000, delta_pct: 0.0528, source_page: 4, note: 'Rooms revenue: broker vs actual.' },
+    index: 13,
+    dealId: 'deal-1',
+  },
 ];
 
 type Fixture = {

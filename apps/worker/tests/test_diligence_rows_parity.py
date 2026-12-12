@@ -189,6 +189,90 @@ def test_legacy_payload_row_derives_format_from_the_concept_like_the_web() -> No
     assert item["status"] == "Open"
 
 
+def test_legacy_noi_row_derives_the_noi_impact_basis_like_the_web() -> None:
+    """Review pass 4 (F29): a row with no ``impact_basis`` takes it from the
+    concept the way ``mapWorkerFlag`` does — NOI / GOP are ``noi``, everything
+    else ``other`` — so the Kimpton export fixture's NOI row (VF-001, broker
+    5.2M vs actual 4.181M) prints the tab's estimated impact, not
+    "NOI impact not estimated". The list is pinned on the web side by the
+    ``gop_without_basis_derives_noi_impact`` / ``rooms_revenue_without_basis_is_other``
+    mapped fixture cases."""
+    noi = {
+        "flag_id": "VF-001",
+        "severity": "CRITICAL",
+        "metric": "NOI",
+        "broker_value": 5_200_000,
+        "t12_value": 4_181_000,
+        "variance_pct": -0.1960,
+        "recommended_action": "Apply T-12 actual NOI as base case in underwriting.",
+    }
+    web = payload_flag_to_web(noi)
+    assert web["impact_basis"] == "noi"
+    assert web["noi_impact_usd"] == 1_019_000
+    [item] = diligence_rows_from_payload([noi])
+    assert item["title"] == "NOI — broker overstates the actual by 19.6%"
+    assert item["impact"] == "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual"
+    rooms = dict(noi, flag_id="VF-002", metric="Rooms Revenue", severity="WARN")
+    assert payload_flag_to_web(rooms)["impact_basis"] == "other"
+    assert payload_flag_to_web(rooms)["noi_impact_usd"] == 0
+    [rooms_item] = diligence_rows_from_payload([rooms])
+    assert rooms_item["impact"] == "NOI impact not estimated"
+    # An explicit basis on the row still wins over the derivation.
+    assert payload_flag_to_web(dict(noi, impact_basis="other"))["impact_basis"] == "other"
+    assert payload_flag_to_web(dict(rooms, impact_basis="noi"))["impact_basis"] == "noi"
+
+
+def test_non_finite_engine_deltas_are_absent_not_formatted() -> None:
+    """Review pass 4 (F30): an engine row whose delta is ±inf / NaN (a broker
+    figure against a zero actual) must not 500 the export or print "inf".
+    The number is dropped on the payload row like an absent one, the web
+    explanation reads "Delta —.", the NOI impact is 0 and the title carries no
+    "by …". The web side has no counterpart: JSON cannot carry inf or NaN, so
+    the browser never sees one — this is worker-only."""
+    from app.api.analysis import VarianceFlagOut
+    from app.export.live_payload import _variance_flags_from_out
+
+    rows = _variance_flags_from_out(
+        [
+            VarianceFlagOut(
+                field="noi",
+                rule_id="USALI-NOI-01",
+                severity="critical",
+                actual=0.0,
+                broker=5_200_000.0,
+                delta=float("inf"),
+                delta_pct=float("nan"),
+            ),
+            VarianceFlagOut(
+                field="gop",
+                severity="warn",
+                actual=1.0,
+                broker=float("-inf"),
+                delta=float("-inf"),
+                delta_pct=float("inf"),
+            ),
+        ]
+    )
+    noi, gop = rows
+    assert "variance_abs" not in noi
+    assert "variance_pct" not in noi
+    assert noi["broker_value"] == 5_200_000.0
+    assert noi["t12_value"] == 0.0
+    assert noi["impact_basis"] == "noi"
+    assert noi["noi_impact_usd"] == 0
+    assert noi["explanation"] == "Broker pro forma 5200000 vs the actual 0 on NOI. Delta —."
+    assert "broker_value" not in gop
+    assert "variance_abs" not in gop
+    assert "variance_pct" not in gop
+    assert gop["explanation"] == "Broker pro forma — vs the actual 1 on GOP. Delta —."
+    items = diligence_rows_from_payload(rows)
+    assert [i["title"] for i in items] == ["NOI — broker overstates the actual", "GOP"]
+    assert all(" by " not in i["title"] for i in items)
+    assert all(i["impact"] == "NOI impact not estimated" for i in items)
+    for text in (json.dumps(rows), json.dumps(items)):
+        assert "Infinity" not in text and "NaN" not in text  # json.dumps' spellings
+
+
 # ─────────────────────────── the JavaScript formatters ───────────────────────────
 
 

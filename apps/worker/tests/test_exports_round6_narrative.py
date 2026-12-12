@@ -294,6 +294,10 @@ def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
     severities = [r[0] for r in rows]
     assert severities == sorted(severities, key=lambda s: {"Critical": 0, "Minor": 1}[s])
     assert rows[0][:2] == ("Critical", "NOI — broker overstates the actual by 19.6%")
+    # Review pass 4 (F29): the fixture's NOI row predates ``impact_basis``; the
+    # adapter derives ``noi`` from the concept as the web does, so the PDF
+    # prints the tab's estimated impact — not "NOI impact not estimated".
+    assert rows[0][2].endswith("<br>Estimated NOI impact $1.0M · broker figure taken at face vs. the actual")
     assert all(r[3] == "Open" for r in rows)  # no analyst status recorded on the fixture
     # The fixture's Occupancy row (0.80 vs 0.762) prints percentages — the
     # tab's format rule, not a substring match — never "$0 against $0".
@@ -542,6 +546,9 @@ def test_deck_slide_6_base_only_names_the_saved_scenarios_not_run(tmp_path: Path
         ([{"name": "Base Case", "base": True}], None, SCENARIO_BASE_ONLY_SUBTITLE),
         ([{"name": "Base Case", "base": True}], ["Downside"], "Base case only — saved scenarios not yet run: Downside"),
         ([{"name": "Base Case", "base": True}, {"name": "Upside"}], None, "2 scenarios with completed runs"),
+        # Review pass 4 (F28): one non-base card reads in the singular.
+        ([{"name": "Upside"}], None, "1 scenario with a completed run"),
+        ([{"name": "Upside"}], ["Downside"], "1 scenario with a completed run — not yet run: Downside"),
         (
             [{"name": "Base Case", "base": True}, {"name": "Upside"}],
             ["Downside", ""],

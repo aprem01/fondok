@@ -136,7 +136,10 @@ def js_locale_number(v: float | int) -> str:
     runs on ``Decimal(repr(float(v)))`` (``to_fixed`` stays exact-binary: that
     is ``toFixed``'s rule, verified separately).
     """
-    q = _HALF_UP.quantize(Decimal(repr(float(v))), Decimal("0.001")).normalize()
+    x = float(v)
+    if not math.isfinite(x):  # Intl prints "∞" / "-∞" / "NaN" rather than throwing
+        return "NaN" if x != x else ("-∞" if x < 0 else "∞")
+    q = _HALF_UP.quantize(Decimal(repr(x)), Decimal("0.001")).normalize()
     # Intl keeps the sign of a negative value that rounds to zero ("-0").
     sign = "-" if q.is_signed() else ""
     q = abs(q)
@@ -164,15 +167,27 @@ def _js_or_null(v: Any) -> str:
 # ─────────────────────────── mapWorkerFlag ───────────────────────────
 
 
-def _num(v: Any) -> float | None:
+def finite_num(v: Any) -> float | None:
+    """A finite number or ``None`` — booleans are not numbers; NaN / ±inf read
+    as absent (review pass 4, F30: an inf delta from an engine row must not
+    500 the export; JSON cannot carry one to the web, which never sees it).
+    ``live_payload._variance_flags_from_out`` reads its numbers through this
+    too, so a non-finite delta never lands on the payload row either."""
     if v is None or isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
-        return float(v) if isinstance(v, float) else v
-    try:
-        return float(v)
-    except (TypeError, ValueError):
+        out: float | int = v
+    else:
+        try:
+            out = float(v)
+        except (TypeError, ValueError):
+            return None
+    if not math.isfinite(float(out)):
         return None
+    return out
+
+
+_num = finite_num
 
 
 def _nonblank(v: Any) -> str | None:
@@ -494,7 +509,17 @@ def payload_flag_to_web(row: dict[str, Any]) -> dict[str, Any]:
     broker = _num(row.get("broker_value"))
     actual = _num(row.get("t12_value"))
     variance_abs = _num(row.get("variance_abs"))
+    # Review pass 4 (F29): a row that predates the stamping carries no
+    # ``impact_basis``; the web derives it from the concept
+    # (``mapWorkerFlag``: 'noi' for NOI_CONCEPTS, else 'other') — the same list,
+    # pinned by the mapped fixture — and a legacy row without the worker's
+    # ``delta`` takes broker - actual, the worker's own delta definition, so a
+    # $1.0M NOI gap in hand is never printed as "not estimated".
     basis = row.get("impact_basis")
+    if basis is None:
+        basis = "noi" if (concept if concept is not None else concept_key(field)) in NOI_CONCEPTS else "other"
+    if variance_abs is None and broker is not None and actual is not None and "variance_abs" not in row:
+        variance_abs = broker - actual
     noi_impact = _num(row.get("noi_impact_usd"))
     if noi_impact is None:
         noi_impact = abs(variance_abs if variance_abs is not None else 0) if basis == "noi" else 0

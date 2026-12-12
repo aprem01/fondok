@@ -343,7 +343,9 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
   else verdict = 'Proceed with Conditions';
   const tone = toneForVerdict(verdict);
 
-  const hold = m.holdYears ?? 5;
+  // Review pass 4 (F26): the hold is a deal fact from the returns engine. When
+  // it published none, the clause is omitted — never a default year.
+  const holdPhrase = m.holdYears != null ? ` over ${withArticle(`${m.holdYears}-year hold`)}` : '';
   const basis = m.pricePerKey != null ? `${fmtCurrency(m.pricePerKey, { compact: true })}/key` : null;
 
   // Sam's QA (2026-11-26): "a 8.3%" — every number-led phrase takes the article
@@ -353,13 +355,12 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
     const amount = fmtCurrency(m.purchasePrice, { compact: true });
     thesisBits.push(`At ${withArticle(amount)} basis${basis ? ` (${basis})` : ''}`);
   }
-  const holdPhrase = withArticle(`${hold}-year hold`);
   if (irr != null && mult != null) {
     thesisBits.push(
-      `the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR and ${withArticle(`${mult.toFixed(2)}x`)} equity multiple over ${holdPhrase}`,
+      `the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR and ${withArticle(`${mult.toFixed(2)}x`)} equity multiple${holdPhrase}`,
     );
   } else if (irr != null) {
-    thesisBits.push(`the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR over ${holdPhrase}`);
+    thesisBits.push(`the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR${holdPhrase}`);
   }
   if (m.capRate != null) {
     // FON-122 — the cap names the entry NOI it is struck on; when that is not
@@ -383,6 +384,9 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
       thesisBits.push(cap);
     }
   }
+  // Review pass 4 (F27): whichever bit opens the sentence is capitalised — with
+  // no purchase price the first is "the deal underwrites to…".
+  if (thesisBits.length) thesisBits[0] = thesisBits[0].charAt(0).toUpperCase() + thesisBits[0].slice(1);
   let thesis = thesisBits.length ? `${thesisBits.join(', ')}. ` : '';
   thesis +=
     verdict === 'Proceed'
@@ -394,7 +398,7 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
   const highlights: string[] = [];
   if (irr != null) {
     highlights.push(
-      `Levered IRR of ${fmtPct(irr, 1)} ${irr >= IRR_STRONG ? 'clears' : irr >= IRR_FLOOR ? 'approaches' : 'sits below'} ${withArticle(`${Math.round(IRR_STRONG * 100)}%`)} target over ${withArticle(`${hold}-year hold`)}.`,
+      `Levered IRR of ${fmtPct(irr, 1)} ${irr >= IRR_STRONG ? 'clears' : irr >= IRR_FLOOR ? 'approaches' : 'sits below'} ${withArticle(`${Math.round(IRR_STRONG * 100)}%`)} target${holdPhrase}.`,
     );
   }
   if (mult != null) highlights.push(`Equity multiple of ${mult.toFixed(2)}x returns ${mult.toFixed(2)}× invested capital across the hold.`);

@@ -220,9 +220,9 @@
       "expected": {
         "verdict": "Do Not Proceed",
         "tone": "red",
-        "thesis": "the deal underwrites to a 9.0% levered IRR over a 5-year hold. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
+        "thesis": "The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
         "highlights": [
-          "Levered IRR of 9.0% sits below a 15% target over a 5-year hold.",
+          "Levered IRR of 9.0% sits below a 15% target.",
           "Year 1 RevPAR of $96 at 68% occupancy ($140 ADR)."
         ],
         "risks": [
@@ -332,7 +332,7 @@
       "expected": {
         "verdict": "Proceed with Conditions",
         "tone": "amber",
-        "thesis": "the deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "thesis": "The deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
         "highlights": [
           "Levered IRR of 12.5% approaches a 15% target over a 10-year hold.",
           "Equity multiple of 1.42x returns 1.42× invested capital across the hold.",
@@ -390,7 +390,7 @@
       "expected": {
         "verdict": "Proceed with Conditions",
         "tone": "amber",
-        "thesis": "the deal underwrites to a 14.0% levered IRR and a 1.60x equity multiple over a 5-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "thesis": "The deal underwrites to a 14.0% levered IRR and a 1.60x equity multiple over a 5-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
         "highlights": [
           "Levered IRR of 14.0% approaches a 15% target over a 5-year hold.",
           "Equity multiple of 1.60x returns 1.60× invested capital across the hold.",
