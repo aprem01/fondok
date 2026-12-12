@@ -898,44 +898,39 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     QA round 6: renovation language in the project's evidence (the raw text
     its status — or, without one, its name / rooms — was read from) or in the
     status value itself makes it a ``renovation`` project — an existing hotel,
-    not pipeline supply. Review (F1b, narrowed by F8): when the evidence READS
-    like a printed stage cell (``_is_printed_stage_cell`` — short, led by a
-    stage token or in upper-case cell style: "UNDER CONSTRUCTION — adaptive
-    reuse / renovation of the former bank tower") the printed stage wins and
-    the renovation regex is consulted on the status VALUE only; prose evidence
-    of any length is read by the regex, whatever everyday stage words it
-    carries. The three supply stages are read from the status as before.
+    not pipeline supply — when that language is in a SENTENCE. When the
+    evidence is a printed stage cell (``_is_printed_stage_cell``: the stage
+    phrase is everything before the first dash / colon / bracket, or a short
+    cell led by a stage word) the printed stage wins and the renovation regex
+    is consulted on the status VALUE only (F1b / F8 / F16). The three supply
+    stages are read from the status against the closed vocabulary
+    (``_read_status``).
     """
     if _is_renovation(status):
         return "renovation"
-    # Review pass 9 (F53) / 13: a "Construction — adaptive reuse / renovation of
-    # the former bank tower" cell is prose for the regex (F49), but when the
-    # extractor STATED a status that is a stage or one the reader discloses as
-    # unread ("Under Construction (on hold)") — never an outcome word, which
-    # would drop an existing hotel closed for renovation from every list —
-    # and the cell leads with the
-    # construction word then a dash / colon / bracket (not the comma-led Raleigh
-    # sentence), the status decides — as "Under Construction — …" does by its
-    # phrase lead.
+    # Review pass 9 (F53) / 13 / 14: a "Construction — adaptive reuse /
+    # renovation of the former bank tower" cell is prose for the regex (F49),
+    # but when the extractor STATED a status that is a stage or one the reader
+    # discloses as unread ("Under Construction (on hold)") — never an outcome
+    # word, which would drop an existing hotel closed for renovation from every
+    # list — and the cell leads with the construction word then a dash / colon
+    # / bracket (not the comma-led Raleigh sentence), the status decides, as
+    # "Under Construction — …" does by its printed phrase lead (F1b / F16).
+    stated = bool(status and status.strip())
     if (
         evidence
         and not _is_printed_stage_cell(evidence)
         and _is_renovation(evidence)
-        and not (
-            _CONSTRUCTION_DASH_LEAD_RE.match(evidence)
-            and status
-            and status.strip()
-            and _read_status(status) != "outcome"
-        )
+        and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and stated and _read_status(status) != "outcome")  # type: ignore[arg-type]
     ):
         return "renovation"
-    if not status or not status.strip():
+    if not stated:
         return default
     # Review pass 13: a stated status is read against the closed vocabulary
     # only — the list the row sits in never fills in a stage the status does
     # not name (``default`` applies to a BLANK status, above). An outcome is
     # not pipeline; any other status is disclosed by ``stage_unread``.
-    reading = _read_status(status)
+    reading = _read_status(status)  # type: ignore[arg-type]
     if reading is None or reading == "outcome":
         return None
     return reading  # type: ignore[return-value]
@@ -1029,11 +1024,6 @@ _SUPPLY_STAGE_LEADS = frozenset(
 #: Review pass 8 (F48 / F49) — the bare construction cell: the whole cell is
 #: the word ("Construction", "CONSTRUCTION", "Const.", "Construction 2026") …
 _CONSTRUCTION_CELL_RE = re.compile(r"^\s*const(?:ruction)?\.?(?:\s+(?:19|20)\d{2})?\s*$", re.IGNORECASE)
-#: … or (status VALUES only, F48) the word then a cell separator or a bare year
-#: ("Construction — adaptive reuse of the former bank tower", "Construction - 2027").
-_CONSTRUCTION_LEAD_RE = re.compile(
-    "^\\s*const(?:ruction)?\\.?\\s*(?:[—–:;()/|,]|-\\s|\\s-|(?:19|20)\\d{2}\\s*$)", re.IGNORECASE  # noqa: RUF001
-)
 #: Review pass 9 (F53) — the construction word then a dash / colon / bracket
 #: (NOT a comma: "Construction, renovation and reopening of the Raleigh …" is a
 #: sentence). With an extracted status that names a stage, the status decides.
@@ -1100,9 +1090,10 @@ def _is_printed_stage_cell(text: str) -> bool:
     lead_toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(lead_text))) or toks
     lead_words = lead_text.split() or words
     # Review pass 15: the phrase is the stage only when it is everything before
-    # the first dash / colon / bracket (a date beside it allowed) — "Under
-    # construction is the renovation of the 193-room Delano" is a sentence.
-    head_toks = tuple(t for t in _tokens(head) if not _STATUS_DATE_RE.match(t))
+    # the first dash / colon / bracket (a date beside it allowed, after a comma
+    # too: "Under Construction, est. 2026 — …") — "Under construction is the
+    # renovation of the 193-room Delano" is a sentence.
+    head_toks = tuple(t for t in _tokens(head.replace(",", " ")) if not _STATUS_DATE_RE.match(t))
     if head_toks in _STAGE_LEAD_PHRASES:
         return True
     if lead_toks[0] in _SUPPLY_STAGE_LEADS and (len(lead_words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(lead_text)):
@@ -1609,10 +1600,18 @@ def read_supply_growth(
         existing_rooms = None
         existing_label = None
 
-    uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
+    # Review pass 16: a stated stage total never comes from a renovation /
+    # temporarily-closed path ("planned_renovation_rooms" is the 1,137 existing
+    # rooms of Sam's round 6, not supply) nor from a shelved one (deferred /
+    # abandoned / cancelled).
+    not_supply = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
+        {"deferred", "abandoned", "canceled", "cancelled"}
+    )
+    uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | not_supply
     uc = (
         _pick_rooms(
-            rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}), as_of_year=as_of,
+            rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}), forbid=not_supply,
+            as_of_year=as_of,
         )
         or _pick_rooms(
             rows, prefixes=("market_study.", "property_overview."),
@@ -1629,17 +1628,22 @@ def read_supply_growth(
 
     fp = _pick_rooms(
         rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
-        require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS, as_of_year=as_of,
+        require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of,
     )
     fp_stage = _stage_rooms(fp, sums.get("final_planning"), listed["final_planning"], inputs)
     fp_rooms, fp_rooms_basis = fp_stage.rooms, fp_stage.basis
 
     planned = _pick_rooms(
-        # Review pass 15: never a "deferred" / "early" path — a deferred project
-        # is shelved, not Planned supply (Methodology, 03-sources).
-        [r for r in rows if set(_path_tokens(r.field_name)) & (PLANNED_TOKENS - {"early", "deferred"})],
+        # Review pass 15 / 16: a Planned path names a planned word or
+        # "planning" without "final" ("early_planning_rooms"); never a bare
+        # "early" timing, never a shelved / renovation path (``not_supply``).
+        [
+            r for r in rows
+            if (toks := set(_path_tokens(r.field_name))) & (PLANNED_TOKENS - {"early", "deferred"})
+            or ("planning" in toks and "final" not in toks)
+        ],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
-        forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}), as_of_year=as_of,
+        forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of,
     )
     planned_stage = _stage_rooms(planned, sums.get("planned"), listed["planned"], inputs)
     planned_rooms, planned_rooms_basis = planned_stage.rooms, planned_stage.basis
