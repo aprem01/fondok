@@ -174,8 +174,15 @@ PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "entitled", "pr
 #: Review pass 5 (F36): "Under Const." — CoStar's abbreviated cell.
 CONSTRUCTION_TOKENS = frozenset({"construction", "const"})
 NOT_PIPELINE_STATUS_TOKENS = frozenset(
-    {"abandoned", "canceled", "cancelled", "complete", "completed", "delivered", "open", "opened", "existing", "operating"}
+    {"abandoned", "canceled", "cancelled", "completed", "delivered", "open", "opened", "existing", "operating"}
 )
+#: Review pass 10 (F61): "complete" is a delivered outcome in a STATUS cell
+#: ("Construction: complete", F52) but an everyday word in prose ("the complete
+#: 140-room SLS South Beach", "Complete gut rehab of the tower"), so it is
+#: tested only in the status reading (``_is_not_pipeline``) and kept out of
+#: ``NOT_PIPELINE_STATUS_TOKENS`` — which also feeds the printed-cell and
+#: sentence-fragment word sets.
+STATUS_ONLY_NOT_PIPELINE_TOKENS = frozenset({"complete"})
 #: Review pass 9 (F52) — a construction cell whose note says the work is NOT
 #: under way: on hold / stalled / paused / halted / suspended, or not yet
 #: started ("Construction, start 2027", "Construction pending", "Construction
@@ -260,6 +267,21 @@ def _stage_text(name: str) -> str:
 
 def _tokens(name: str) -> list[str]:
     return [t for t in _SPLIT_RE.split(_stage_text(name)) if t]
+
+
+def _status_tokens(status: str) -> list[str]:
+    """Review pass 10 (F60): the tokens of a STATUS cell with the cell separators
+    (dashes, colons, brackets, slashes, pipes, commas) read as spaces —
+    "Construction (completed)" carries the token "completed", not "completed)".
+    One tokeniser for ``_bucket_for`` and ``stage_unread`` so the two never
+    disagree on the same cell."""
+    return _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
+
+
+def _is_not_pipeline(s: set[str]) -> bool:
+    """The status names a not-pipeline outcome (delivered / abandoned / open …,
+    F61: "complete" too, for a status cell only)."""
+    return bool(s & NOT_PIPELINE_STATUS_TOKENS) or bool(s & STATUS_ONLY_NOT_PIPELINE_TOKENS)
 
 
 def _path_tokens(field_name: str) -> list[str]:
@@ -835,14 +857,16 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "renovation"
     if not status or not status.strip():
         return default
-    # Review pass 9 (F52): cell separators are not word characters here either
-    # — "Construction (on hold)" carries the token "hold", not "hold)".
-    toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
+    # Review pass 9 (F52) / pass 10 (F60): cell separators are not word
+    # characters — "Construction (on hold)" carries the token "hold", not
+    # "hold)" — and ``stage_unread`` reads the very same tokens.
+    toks = _status_tokens(status)
     s = set(toks)
     # Review pass 9 (F54): STR's own phase name is "In Construction" (STR
     # prints In Construction / Final Planning / Planning / Pre-Planning).
-    if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s or _leads_or_contains(toks, ("in", "construction")):
-        return "under_construction"
+    # Review pass 10 (F59): only as the cell's LEAD — "Final Planning — in
+    # construction documents" is final planning and "Not in construction" is no
+    # stage at all.
     # Review pass 7 (F45): "Under Development" is a printed supply-stage cell
     # (``_STAGE_LEAD_PHRASES``) that mapped to no stage, so the row was
     # reported as "Stage not read …" — and, the printed cell winning over the
@@ -851,7 +875,22 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     # usage for a project being developed; the repo's stage vocabulary says
     # nothing else). The bare "Construction" cell is read below, AFTER the
     # not-pipeline outcomes (review pass 8, F47 / F48).
-    if "under" in s and "development" in s:
+    if (
+        ("under" in s and s & CONSTRUCTION_TOKENS)
+        or "uc" in s
+        or tuple(toks[:2]) == ("in", "construction")
+        or ("under" in s and "development" in s)
+    ):
+        # Review pass 10 (F58): the note after the stage can say the work is
+        # delivered ("Under Construction (complete)": a not-pipeline outcome,
+        # None) or NOT under way — "Under Construction (on hold)", "U/C — start
+        # 2027", "In Construction — paused", "Under Development (on hold)" —
+        # and then no live stage is stated: left to ``stage_unread``, never
+        # summed. The F52 guard below protected only the bare "Construction".
+        if _is_not_pipeline(s):
+            return None
+        if s & CONSTRUCTION_HOLD_TOKENS or s & CONSTRUCTION_NOT_STARTED_TOKENS:
+            return default
         return "under_construction"
     # Review pass 5 (F35): a planning cell is FINAL planning only when it says
     # so. "Early Planning", "Pre-Planning", "In Planning" (and a bare
@@ -863,7 +902,7 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "final_planning"
     if s & PLANNED_TOKENS:
         return "planned"
-    if s & NOT_PIPELINE_STATUS_TOKENS:
+    if _is_not_pipeline(s):
         return None
     # Review pass 8 (F47 / F48) — a bare "Construction" is under construction
     # only when the cell IS the stage: the word alone ("Construction",
@@ -889,12 +928,6 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     return default
 
 
-def _leads_or_contains(toks: Sequence[str], phrase: tuple[str, ...]) -> bool:
-    """The token phrase appears, adjacent and in order, anywhere in ``toks``."""
-    n = len(phrase)
-    return any(tuple(toks[i : i + n]) == phrase for i in range(len(toks) - n + 1))
-
-
 def _status_names_a_stage(status: str | None) -> bool:
     """Review pass 9 (F53): the extracted status value alone reads as one of the
     three supply stages (the evidence is not consulted)."""
@@ -914,7 +947,9 @@ def stage_unread(status: str | None) -> bool:
         return False
     if _bucket_for(status, default=None) is not None:
         return False
-    return not (set(_tokens(status)) & NOT_PIPELINE_STATUS_TOKENS)
+    # Review pass 10 (F60): the same separator-stripped tokens ``_bucket_for``
+    # read — "Construction (completed)" is a delivered outcome, not unread.
+    return not _is_not_pipeline(set(_status_tokens(status)))
 
 
 _KEYS_ATTRS = frozenset({"rooms", "keys", "units", "room_count", "key_count"})
