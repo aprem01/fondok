@@ -793,8 +793,9 @@ already have passed), a dated outcome ("Open Q3 2026", "Opened 2025"), a timing 
 projects ("Stage not read for N listed projects (…): they are shown with the status as printed and
 counted in no stage."), and the Supply Pipeline table shows each with its status as printed. Only a
 project with no status at all takes the stage of the report list it was read from. A report's own stated stage
-total is never read from a renovation, temporarily-closed, deferred, abandoned or cancelled figure
-("planned renovation rooms" are existing rooms closed for works, not new supply).
+total is never read from a renovation, reopening, repositioning, temporarily-closed, on-hold,
+deferred, abandoned or cancelled figure ("planned renovation rooms" are existing rooms closed for
+works, not new supply), from a project count, or from another stage's figure.
 
 :::
 

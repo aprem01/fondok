@@ -1057,11 +1057,15 @@ _LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–:;()/|,]+\\s*(?:[—–:;(
 
 
 def _is_printed_stage_cell(text: str) -> bool:
-    """Review pass 2 (F8) — evidence is a PRINTED stage cell only when it reads
-    like one: short (≤ ``SIBLING_FRAGMENT_MAX_WORDS`` words) and either led by
-    a supply-stage token ("UNDER CONSTRUCTION — adaptive reuse / renovation of
-    the former bank tower", "Planned") or set in upper-case cell style with a
-    stage token and no renovation phrase ("FINAL PLANNING"). Prose that merely
+    """Review pass 2 (F8) / 15 — evidence is a PRINTED stage cell only when it
+    reads like one: a supply-stage phrase that is everything before the first
+    dash / colon / bracket, a date beside it allowed, whatever the length
+    after it ("UNDER CONSTRUCTION — adaptive reuse / renovation of the former
+    bank tower", "Under Construction, est. 2026 — …"); a single stage word
+    standing as the cell or before a separator ("Planned", "Proposed (2027)");
+    or a SHORT (≤ ``SIBLING_FRAGMENT_MAX_WORDS`` words) cell led by an
+    everyday status word or set in upper-case cell style with a stage token
+    and no renovation phrase ("FINAL PLANNING"). Prose that merely
     contains an everyday stage word — "The 193-room Delano South Beach closed
     for renovation in 2024 and is planned to re-open in 2026" — is NOT a cell:
     the renovation regex reads it (F1b narrowed)."""
@@ -1604,21 +1608,38 @@ def read_supply_growth(
     # temporarily-closed path ("planned_renovation_rooms" is the 1,137 existing
     # rooms of Sam's round 6, not supply) nor from a shelved one (deferred /
     # abandoned / cancelled).
+    # Review pass 17: the same words the renovation regex and the status reader
+    # treat as works or as a hold, and never a project COUNT or a figure that
+    # is not the stage's own rooms (existing / delivered / excluding).
     not_supply = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
-        {"deferred", "abandoned", "canceled", "cancelled"}
+        {
+            "deferred", "abandoned", "canceled", "cancelled", "hold", "suspended", "shelved", "stalled",
+            "paused", "halted", "reopen", "reopening", "reopened", "repositioning", "reposition",
+            "refurbish", "refurbished", "reno", "delivered", "existing", "excluding", "excl",
+        }
     )
-    uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | not_supply
+    # A project COUNT ("final_planning_count", "pipeline_hotel_count_planning")
+    # is never a room total; a path that names rooms / keys / units
+    # ("rooms_under_construction_count") is.
+    room_unit = frozenset({"rooms", "keys", "units"})
+    room_rows = [
+        r for r in rows
+        if not ((t := set(_path_tokens(r.field_name))) & {"count", "counts", "number", "num"} and not t & room_unit)
+    ]
+    uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | not_supply | frozenset({"planning"})
     uc = (
         _pick_rooms(
-            rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}), forbid=not_supply,
-            as_of_year=as_of,
+            # Review pass 17: never another stage's figure filed under the
+            # under-construction namespace ("final_planning_total_rooms").
+            room_rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}),
+            forbid=not_supply | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | frozenset({"planning"}), as_of_year=as_of,
         )
         or _pick_rooms(
-            rows, prefixes=("market_study.", "property_overview."),
+            room_rows, prefixes=("market_study.", "property_overview."),
             require_all=frozenset({"under", "construction"}), forbid=uc_forbid, as_of_year=as_of,
         )
         or _pick_rooms(
-            rows, prefixes=("ttm_performance.subject.",), require_all=frozenset({"under", "construction"}),
+            room_rows, prefixes=("ttm_performance.subject.",), require_all=frozenset({"under", "construction"}),
             forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
         )
     )
@@ -1627,7 +1648,7 @@ def read_supply_growth(
     uc_rooms, uc_rooms_basis = uc_stage.rooms, uc_stage.basis
 
     fp = _pick_rooms(
-        rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
+        room_rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
         require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of,
     )
     fp_stage = _stage_rooms(fp, sums.get("final_planning"), listed["final_planning"], inputs)
@@ -1638,9 +1659,9 @@ def read_supply_growth(
         # "planning" without "final" ("early_planning_rooms"); never a bare
         # "early" timing, never a shelved / renovation path (``not_supply``).
         [
-            r for r in rows
+            r for r in room_rows
             if (toks := set(_path_tokens(r.field_name))) & (PLANNED_TOKENS - {"early", "deferred"})
-            or ("planning" in toks and "final" not in toks)
+            or ("planning" in toks and "final" not in toks and toks & room_unit)
         ],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
         forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of,

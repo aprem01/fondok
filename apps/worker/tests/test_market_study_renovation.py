@@ -1619,3 +1619,35 @@ def test_review_pass16_stage_totals_never_from_renovation_or_shelved_paths_and_c
         evidence="Under construction, the renovation of the 193-room Delano South Beach",
     ) == "renovation"
     _live_shape_holds()
+
+
+def test_review_pass17_stage_totals_refuse_counts_holds_works_and_other_stages() -> None:
+    """Review pass 17 — the pass-16 "planning" admission let project COUNTS
+    ("pipeline_hotel_count_planning = 3") and non-supply figures be printed as
+    the Planned rooms; the refused-path list missed works / hold words the
+    renovation regex and status reader already know; the UC total could be read
+    from another stage's figure filed under the under-construction namespace;
+    a count path listed first won over the rooms path."""
+
+    def read(*rows: FieldRow):  # type: ignore[no-untyped-def]
+        return read_supply_growth(
+            [_row("market_study.supply.existing_rooms", 23100), *rows],
+            has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
+        )
+
+    for path in ("market_study.supply.pipeline_hotel_count_planning", "market_study.supply.planning_delivered_rooms",
+                 "market_study.supply.pipeline_total_excluding_planning_rooms", "market_study.supply.planning_existing_rooms",
+                 "market_study.supply.planned_reopening_rooms", "market_study.supply.planned_repositioning_rooms",
+                 "market_study.supply.planned_refurbished_rooms", "market_study.supply.planned_reno_rooms",
+                 "market_study.supply.planned_suspended_rooms", "market_study.supply.planned_count"):
+        assert read(_row(path, 800)).planned_rooms is None, path
+    assert read(_row("market_study.supply.under_construction_on_hold_rooms", 1137)).under_construction_rooms is None
+    s = read(_row("market_study.supply.final_planning_count", 7), _row("market_study.supply.final_planning_rooms", 1300))
+    assert s.final_planning_rooms == 1300
+    s = read(_row("market_study.supply.under_construction_count", 4), _row("market_study.supply.under_construction_rooms", 1326))
+    assert s.under_construction_rooms == 1326
+    s = read(_row("under_construction.final_planning_total_rooms", 1300), _row("under_construction.total_rooms", 1326))
+    assert s.under_construction_rooms == 1326 and s.final_planning_rooms == 1300
+    assert read(_row("market_study.supply.planning_or_under_construction_rooms", 800)).under_construction_rooms is None
+    assert read(_row("market_study.supply.early_planning_rooms", 500)).planned_rooms == 500
+    _live_shape_holds()
