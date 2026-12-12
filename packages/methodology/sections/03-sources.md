@@ -811,7 +811,7 @@ the rooms the listed renovation projects' sentence already states. A figure file
 under-construction group with no project name whose key is such a qualifier ("under construction on
 hold rooms" = 300) is that kind of stated figure, not a nameless project: it is never added to the
 stage, and it is named the same way. A duration, rate or money figure under a supply heading
-("under construction delivered months") is never read as rooms.
+("under construction delivered months", a year, a room-night or an average) is never read as rooms.
 
 :::
 

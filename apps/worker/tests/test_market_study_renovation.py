@@ -1894,3 +1894,52 @@ def test_review_pass21_qualified_uc_groups_and_measures_are_not_rooms() -> None:
     # (3)
     assert "\u00a0".strip(_JS_TRIM) == "" and "\u200b".strip(_JS_TRIM) == "\u200b"
     _live_shape_holds()
+
+
+def test_review_pass22_nested_qualifier_slugs_one_name_rule_and_the_merge_path() -> None:
+    """Review pass 22 — (1) a nested or hyphenated qualifier slug is a stated
+    figure too; (2) the collector and the refused scan read a group's name the
+    same way (first name row, per document), so a qualified figure is never
+    dropped by both; (3) year / nights / average words are never rooms; (4) the
+    merge, run through ``read_supply_growth``, keeps the renovation flag of the
+    copy whose status it shows."""
+    from dataclasses import replace as dc_replace
+
+    from app.services.market_study_reader import refused_total_sentence, renovation_noted_sentence
+
+    base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    # (1)
+    for path in ("under_construction.on_hold.total.rooms", "under_construction.on-hold.rooms"):
+        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, _row(path, 300, page=19)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.under_construction_rooms == base.under_construction_rooms, path
+        assert not any(h.keys == 300 for h in s.pipeline_hotels or []), path
+        assert s.detail is not None and "Not read as a stage total" in s.detail and "(300)" in s.detail, path
+    # (2) a name in ANOTHER document, and a blank first name, leave the group nameless.
+    other_doc = dc_replace(_row("under_construction.on_hold.name", "Hold Tower", page=19), doc_id="doc-other")
+    for extra in ([other_doc], [_row("under_construction.on_hold.name", "", page=19),
+                                _row("under_construction.on_hold.name", "Hold Tower", page=19)]):
+        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, *extra, _row("under_construction.on_hold.rooms", 300, page=19)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.under_construction_rooms == base.under_construction_rooms
+        assert s.detail is not None and refused_total_sentence([("under construction on hold rooms", 300)]) in s.detail
+    # (3)
+    for path, v in (("market_study.supply.under_construction_delivered_year", 2025),
+                    ("market_study.supply.planned_deferred_years", 3),
+                    ("market_study.supply.under_construction_avg_rooms_per_project", 180)):
+        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, _row(path, v, page=15)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.under_construction_rooms == base.under_construction_rooms, path
+        assert s.detail == base.detail, path
+    # (4) a blank-status list copy first, the renovation-noted copy second.
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    rows = [*STATED_ROWS, *UC_ROWS,
+            _row("property_overview.pipeline_hotel_7_name", "Bank Tower Hotel", page=15),
+            _row("property_overview.pipeline_hotel_7_keys", 200, page=15),
+            _row("property_overview.pipeline_hotel_7_status", " ", page=15),
+            *_listed(5, name="Bank Tower Hotel", rooms=200, status="Under Construction", page=19, status_raw=bank)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and renovation_noted_sentence(["Bank Tower Hotel"]) in s.detail
+    assert "no status" not in s.detail
+    _live_shape_holds()

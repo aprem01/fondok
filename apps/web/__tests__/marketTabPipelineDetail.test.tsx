@@ -1075,3 +1075,22 @@ describe('mergePipelineHotels — the renovation flag follows the kept status (r
     expect(m.status).toBe('Opening 2028');
   });
 });
+
+describe('mergePipelineHotels — blank second copies and staged rows (review pass 22)', () => {
+  const hotel = (over: Partial<MarketPipelineHotel>): MarketPipelineHotel =>
+    ({ name: 'Bank Tower Hotel', keys: 200, status: null, bucket: null, renovation_noted: null, ...over }) as MarketPipelineHotel;
+
+  it('keeps the first copy flag when the second status is blank', () => {
+    const [m] = mergePipelineHotels([hotel({ renovation_noted: true }), hotel({ status: '' })]);
+    expect(m.renovation_noted).toBe(true);
+  });
+
+  it('never flags a merged row that sits in a stage', () => {
+    const [m] = mergePipelineHotels([
+      hotel({ bucket: 'under_construction' }),
+      hotel({ status: 'Under Construction', renovation_noted: true }),
+    ]);
+    expect(m.bucket).toBe('under_construction');
+    expect(m.renovation_noted).toBeNull();
+  });
+});

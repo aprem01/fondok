@@ -163,8 +163,9 @@ ROOMS_TOKENS = frozenset({"rooms", "keys", "units", "supply", "inventory"})
 #: ("supply.under_construction_delivered_months = 18").
 NON_ROOM_MEASURE_TOKENS = frozenset(
     {
-        "months", "month", "weeks", "week", "days", "day", "pct", "percent", "share", "ratio",
-        "adr", "revpar", "occupancy", "cost", "costs", "usd", "dollars", "price", "budget",
+        "months", "month", "weeks", "week", "days", "day", "year", "years", "yr", "yrs", "quarter",
+        "quarters", "nights", "night", "avg", "average", "per", "rate", "pct", "percent", "share",
+        "ratio", "adr", "revpar", "occupancy", "cost", "costs", "usd", "dollars", "price", "budget",
     }
 )
 EXISTING_TOKENS = frozenset({"existing", "inventory", "total", "current"})
@@ -993,7 +994,23 @@ def _uc_stated_figure_group(slug: str, has_name: bool) -> bool:
     PROJECT unless it has no name and its slug is a qualifier
     ("under_construction.on_hold.rooms = 300" is a stated on-hold figure, not
     a nameless project to sum into the stage)."""
-    return not has_name and bool(set(re.split(r"[_\s]+", slug)) & STATED_QUALIFIER_TOKENS)
+    return not has_name and bool(set(_tokens(slug)) & STATED_QUALIFIER_TOKENS)
+
+
+def _uc_group_names(rows: Sequence[FieldRow]) -> dict[tuple[str, str | None], str]:
+    """Review pass 22 — each ``under_construction.<slug>`` group's name, keyed
+    by (slug, document) and read exactly as ``_collect_pipeline_hotels`` reads
+    it (the FIRST string name row, stripped), so the collector and the
+    refused-figure scan always agree on which groups are projects."""
+    names: dict[tuple[str, str | None], str] = {}
+    for r in rows:
+        if not r.lname.startswith(UNDER_CONSTRUCTION_PREFIX) or not isinstance(r.value, str):
+            continue
+        parts = r.lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
+        if len(parts) < 2 or parts[0] in {"total", "totals", "summary"} or parts[-1] != "name":
+            continue
+        names.setdefault((".".join(parts[:-1]), r.doc_id), r.value.strip())
+    return names
 
 
 #: Review pass 21 — JavaScript's ``String.prototype.trim`` set, so the merge
@@ -1798,12 +1815,7 @@ def read_supply_growth(
     # is named in the detail — never dropped silently. A renovation figure is
     # left to the renovation sentence when renovation projects are listed.
     refused_totals: list[tuple[str, int]] = []
-    uc_named_slugs = {
-        r.lname[len(UNDER_CONSTRUCTION_PREFIX):].rsplit(".", 1)[0]
-        for r in rows
-        if r.lname.startswith(UNDER_CONSTRUCTION_PREFIX) and r.lname.endswith(".name")
-        and isinstance(r.value, str) and r.value.strip()
-    }
+    uc_names = _uc_group_names(rows)
     for r in rows:
         lname = r.lname
         if not lname.startswith(("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX)):
@@ -1815,7 +1827,9 @@ def read_supply_growth(
             if (
                 len(uc_parts) >= 2
                 and uc_parts[0] not in {"total", "totals", "summary"}
-                and not _uc_stated_figure_group(".".join(uc_parts[:-1]), ".".join(uc_parts[:-1]) in uc_named_slugs)
+                and not _uc_stated_figure_group(
+                    ".".join(uc_parts[:-1]), bool(uc_names.get((".".join(uc_parts[:-1]), r.doc_id)))
+                )
             ):
                 continue  # a listed project's own field (``_collect_pipeline_hotels``), not a stated total
         ptoks = _path_tokens(r.field_name)
@@ -1932,13 +1946,16 @@ def read_supply_growth(
         o = merged[idx]
         # Review pass 21: blank as JavaScript's ``trim`` reads it, and the
         # renovation flag rides with the copy whose status is kept.
-        keep_o = bool((o.status or "").strip(_JS_TRIM)) or h.status is None
+        # Review pass 22: a blank second status never displaces the first,
+        # and the flag is only ever on a row in no stage.
+        keep_o = bool((o.status or "").strip(_JS_TRIM)) or not (h.status or "").strip(_JS_TRIM)
+        bucket = o.bucket if o.bucket is not None else h.bucket
         merged[idx] = replace(
             o,
             keys=o.keys if o.keys is not None else h.keys,
             status=o.status if keep_o else h.status,
-            bucket=o.bucket if o.bucket is not None else h.bucket,
-            renovation_noted=o.renovation_noted if keep_o else h.renovation_noted,
+            bucket=bucket,
+            renovation_noted=bucket is None and (o.renovation_noted if keep_o else h.renovation_noted),
             evidence=o.evidence if o.evidence is not None else h.evidence,
         )
     unbucketed = [h for h in merged if h.bucket is None]
