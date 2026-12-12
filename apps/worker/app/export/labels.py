@@ -299,12 +299,20 @@ EXIT_SCHEDULE_STALE_NOTE = (
 )
 EXIT_SCHEDULE_NO_RETURNS_NOTE = "no returns engine output on the export payload"
 EXIT_SCHEDULE_TITLE = "Returns by Exit Year"
+#: Review pass 9 (F55) — the column's name, one constant the web's
+#: ``lib/engines/returns.EXIT_COSTS_LABEL`` is parity-pinned against.
+EXIT_COSTS_LABEL = "Exit costs"
+#: Review pass 9 (F57) — the ONE order of the columns on every surface: this
+#: tuple drives the memo PDF and the Excel Returns tab (both resolve cell
+#: positions from it) and matches the web table — Gross sale → Exit costs →
+#: Loan payoff → Net proceeds, the order the caption reads in
+#: ("gross sale - exit costs - loan payoff"). Sam compares them side by side.
 EXIT_SCHEDULE_COLUMNS: tuple[str, ...] = (
     "Exit",
     "Exit NOI",
     "Gross sale",
+    EXIT_COSTS_LABEL,
     "Loan payoff",
-    "Exit costs",
     "Net proceeds",
     "Unlevered IRR",
     "Levered IRR",

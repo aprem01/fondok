@@ -87,6 +87,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from .labels import (
     COMP_CAP_METHOD_DISPLAY,
     COMP_COVERAGE_DISPLAY,
+    EXIT_COSTS_LABEL,
     EXIT_COSTS_NO_SELLING_COSTS,
     EXIT_COSTS_NOTE,
     EXIT_LOAN_PAYOFF_LABEL,
@@ -1356,14 +1357,18 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
                 )
                 row += 1
                 continue
+            # Review pass 9 (F57): column positions come from
+            # ``EXIT_SCHEDULE_COLUMNS`` — the one order the memo PDF and the web
+            # table share (Gross sale → Exit costs → Loan payoff → Net proceeds).
+            col_of = {name: j for j, name in enumerate(EXIT_SCHEDULE_COLUMNS, start=1)}
             for col, key, fmt in (
-                (2, "terminal_noi_usd", USD_FMT),
-                (3, "gross_sale_price_usd", USD_FMT),
-                (4, "loan_payoff_usd", USD_FMT),
-                (6, "net_sale_proceeds_usd", USD_FMT),
-                (7, "unlevered_irr", PCT_FMT),
-                (8, "levered_irr", PCT_FMT),
-                (9, "equity_multiple", MULT_FMT),
+                (col_of["Exit NOI"], "terminal_noi_usd", USD_FMT),
+                (col_of["Gross sale"], "gross_sale_price_usd", USD_FMT),
+                (col_of["Loan payoff"], "loan_payoff_usd", USD_FMT),
+                (col_of["Net proceeds"], "net_sale_proceeds_usd", USD_FMT),
+                (col_of["Unlevered IRR"], "unlevered_irr", PCT_FMT),
+                (col_of["Levered IRR"], "levered_irr", PCT_FMT),
+                (col_of["Equity multiple"], "equity_multiple", MULT_FMT),
             ):
                 _write_value(
                     ws, row, col, _as_float(r.get(key)), fmt,
@@ -1377,7 +1382,7 @@ def _build_returns(wb: Workbook, model: dict[str, Any]) -> None:
             # fee alone under a caption that asserts the sum. Net proceeds
             # stays the payload's own figure; the caption says how they tie.
             _write_value(
-                ws, row, 5, exit_costs_usd(r), USD_FMT,
+                ws, row, col_of[EXIT_COSTS_LABEL], exit_costs_usd(r), USD_FMT,
                 concept=f"{concept}.exit_costs",
                 missing=EXIT_COSTS_NO_SELLING_COSTS,
             )

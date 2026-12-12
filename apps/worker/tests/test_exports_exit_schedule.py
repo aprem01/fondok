@@ -224,13 +224,15 @@ def test_excel_returns_sheet_carries_the_block_with_typed_refusals(tmp_path: Pat
     assert peak[1] == 4_344_427.35 and peak[5] == 37_679_015.08
     # Sam QA round 6 — "Exit costs" = selling costs + transfer tax + lender
     # exit fee (1,241,264.96 + 0 + 0), not the lender fee alone ($0).
-    assert peak[4] == 1_241_264.96
-    assert peak[2] - peak[4] - peak[3] == pytest.approx(peak[5], abs=1.0)
+    # Review pass 9 (F57): the columns read Gross sale → Exit costs → Loan
+    # payoff → Net proceeds, the caption's order and the web table's.
+    assert peak[3] == 1_241_264.96  # Exit costs
+    assert peak[2] - peak[3] - peak[4] == pytest.approx(peak[5], abs=1.0)  # gross - exit costs - payoff = net
     assert peak[7] == 0.5153 and peak[8] == 2.185
     assert peak[9] == "Forward 12-month NOI (Year 3, projected)"
     selected = by_label["Year 5 · selected"]
-    assert selected[7] == 0.3051 and selected[3] == 22_223_267.50
-    assert selected[4] == 1_466_701.09
+    assert selected[7] == 0.3051 and selected[4] == 22_223_267.50  # Loan payoff
+    assert selected[3] == 1_466_701.09  # Exit costs
     # Nothing on the sheet reads a dashed figure as a zero.
     assert 0 not in [v for r in rows for v in r[1:9] if isinstance(v, (int, float))]
 

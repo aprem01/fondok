@@ -234,7 +234,13 @@ def test_exit_costs_helper_sums_the_stated_components_only() -> None:
 
 
 def test_schedule_column_is_exit_costs_everywhere() -> None:
-    assert EXIT_SCHEDULE_COLUMNS[4] == "Exit costs"
+    from app.export.labels import EXIT_COSTS_LABEL
+
+    # Review pass 9 (F55 / F57): one constant for the column's name, and the
+    # columns read Gross sale → Exit costs → Loan payoff → Net proceeds — the
+    # caption's order and the web table's (Sam compares them side by side).
+    assert EXIT_COSTS_LABEL == "Exit costs"
+    assert EXIT_SCHEDULE_COLUMNS[2:6] == ("Gross sale", EXIT_COSTS_LABEL, "Loan payoff", "Net proceeds")
     assert "Exit fees" not in EXIT_SCHEDULE_COLUMNS
     assert EXIT_COSTS_NOTE == (
         "Exit costs = selling costs + transfer tax + lender exit fee; "
@@ -250,10 +256,10 @@ def test_excel_exit_costs_column_carries_sams_selling_costs_and_ties(tmp_out: Pa
     assert headers == list(EXIT_SCHEDULE_COLUMNS)
     assert "Exit fees" not in headers
     r = rows["Year 5 · selected"]
-    costs = ws.cell(row=r, column=5)
+    costs = ws.cell(row=r, column=4)  # F57: Exit costs sits right after Gross sale
     assert costs.value == pytest.approx(940_940.76, abs=0.005)
     assert costs.number_format == USD_FMT  # renders "$940,941"
-    gross, payoff, net = (ws.cell(row=r, column=c).value for c in (3, 4, 6))
+    gross, payoff, net = (ws.cell(row=r, column=c).value for c in (3, 5, 6))
     assert gross == SAM_GROSS and payoff == SAM_PAYOFF
     assert net == SAM_NET  # the payload's own figure, not recomputed
     assert gross - costs.value - payoff == pytest.approx(net, abs=1.0)
@@ -270,7 +276,7 @@ def test_kimpton_rows_tie_gross_minus_exit_costs_minus_payoff_to_net(tmp_out: Pa
     assert computed
     for i, row in enumerate(computed, start=1):
         r = header_row + i
-        gross, payoff, costs, net = (ws.cell(row=r, column=c).value for c in (3, 4, 5, 6))
+        gross, costs, payoff, net = (ws.cell(row=r, column=c).value for c in (3, 4, 5, 6))  # F57 order
         assert costs == pytest.approx(exit_costs_usd(row), abs=0.005)
         assert costs > 0  # Kimpton pays 2% selling costs on every exit
         assert gross - costs - payoff == pytest.approx(net, abs=1.0), row["exit_year"]
@@ -286,7 +292,7 @@ def test_excel_exit_costs_is_not_available_when_no_component_is_stated(tmp_out: 
     model["returns_engine"] = ret
     ws = _workbook(tmp_out, model)["Returns"]
     r = _rows(ws)["Year 5 · selected"]
-    c = ws.cell(row=r, column=5)
+    c = ws.cell(row=r, column=4)  # F57: the Exit costs column
     assert c.data_type == "s"
     assert str(c.value) == f"not available: {EXIT_COSTS_NO_SELLING_COSTS}"
     assert EXIT_COSTS_NO_SELLING_COSTS == "no selling costs on the exit-year row — exit costs are not summed without them"
@@ -309,7 +315,7 @@ def test_review_f3_excel_exit_costs_refuses_when_only_the_lender_fee_is_stated(t
     ws = _workbook(tmp_out, _lender_fee_only(_kimpton()))["Returns"]
     rows = _rows(ws)
     r = rows["Year 5 · selected"]
-    c = ws.cell(row=r, column=5)
+    c = ws.cell(row=r, column=4)  # F57: the Exit costs column
     assert c.data_type == "s" and str(c.value) == f"not available: {EXIT_COSTS_NO_SELLING_COSTS}"
     assert 400_000.0 not in [ws.cell(row=r, column=j).value for j in range(1, 10)]
     # The caption is unchanged and still sits under the table.
@@ -327,8 +333,9 @@ def test_review_f3_memo_exit_costs_is_the_glyph_when_only_the_lender_fee_is_stat
     table = html_out.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
     cells = re.findall(r"<td class='num'>([^<]*)<", table)
     assert cells
+    # F57: Exit costs is the third numeric cell (Exit NOI, Gross sale, Exit costs, Loan payoff, …).
     for i in range(0, len(cells), 8):
-        assert cells[i + 3] == REFUSAL_GLYPH, cells[i : i + 8]
+        assert cells[i + 2] == REFUSAL_GLYPH, cells[i : i + 8]
     assert "$400,000" not in table
     # Caption unchanged.
     assert "Exit costs = selling costs + transfer tax + lender exit fee" in html_out
@@ -362,9 +369,9 @@ def test_memo_exit_table_dashes_exit_costs_when_no_component_is_stated() -> None
     html_out = _render_exit_schedule(ret, model.get("deal_years"))
     table = html_out.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
     cells = re.findall(r"<td class='num'>([^<]*)<", table)
-    # Column 5 (index 3 among the numeric cells of a computed row) is the glyph, never $0.
+    # Column 4, Exit costs (index 2 among the numeric cells of a computed row; F57 order), is the glyph, never $0.
     for i in range(0, len(cells), 8):
-        assert cells[i + 3] == REFUSAL_GLYPH, cells[i : i + 8]
+        assert cells[i + 2] == REFUSAL_GLYPH, cells[i : i + 8]
     assert "$0<" not in table
 
 

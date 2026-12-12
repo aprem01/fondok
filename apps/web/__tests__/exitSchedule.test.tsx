@@ -470,15 +470,16 @@ describe('Returns — the exit schedule card', () => {
     );
     // Parity with the worker: read the constant out of labels.py (a parenthesised
     // run of adjacent string literals) rather than trusting a copy.
-    // vitest runs from apps/web; the worker is its sibling package.
-    const labelsPy = readFileSync(path.resolve(process.cwd(), '../worker/app/export/labels.py'), 'utf8');
+    // Anchored on this file like the sibling parity tests (memoNarrativeParity / diligenceRowsParity).
+    const labelsPy = readFileSync(path.resolve(__dirname, '../../worker/app/export/labels.py'), 'utf8');
     const start = labelsPy.indexOf('EXIT_COSTS_NOTE = (');
     expect(start).toBeGreaterThan(-1);
     const block = labelsPy.slice(start, labelsPy.indexOf('\n)', start));
     const workerNote = Array.from(block.matchAll(/"((?:[^"\\]|\\.)*)"/g), (m) => m[1]).join('');
     expect(workerNote).toBe(EXIT_COSTS_NOTE);
+    // Review pass 9 (F55): the worker's top-level EXIT_COSTS_LABEL — the assertion fails if the line is missing.
     const labelLine = labelsPy.match(/^EXIT_COSTS_LABEL = "([^"]*)"/m);
-    if (labelLine) expect(labelLine[1]).toBe(EXIT_COSTS_LABEL);
+    expect(labelLine?.[1]).toBe(EXIT_COSTS_LABEL);
     const dashLine = labelsPy.match(/^EXIT_COSTS_NO_SELLING_COSTS = "([^"]*)"/m);
     expect(dashLine?.[1]).toBe(EXIT_COSTS_NO_SELLING_COSTS);
   });
