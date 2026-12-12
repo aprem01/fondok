@@ -127,22 +127,32 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
 
   // F9 — a deal switch without a remount starts over: `settled` false and no
   // outputs, so no consumer prints the previous deal's figures (the Market
-  // tab's index span, the Index Analysis subtitle) during the first render
-  // for the new id. Mirrors useHistoricalBaseline.
-  useEffect(() => {
-    if (activeIdRef.current === String(dealId)) return;
-    activeIdRef.current = String(dealId);
+  // tab's index span, the Index Analysis subtitle). Review pass 3 (F18): the
+  // reset happens DURING RENDER (React's setState-in-render pattern), not in a
+  // passive effect, so even the first committed frame for the new id never
+  // carries the old deal — and this render's own return is nulled too, in
+  // case React commits it before the re-render. F21: `loading` is reset as
+  // well — a stale request's finally will not clear it for a non-active id.
+  const currentId = String(dealId);
+  const [servedId, setServedId] = useState(currentId);
+  const switching = servedId !== currentId;
+  if (switching) {
+    setServedId(currentId);
+    activeIdRef.current = currentId;
+    previousRef.current = null;
     setSettled(false);
     setOutputs(null);
     setPrevious(null);
-    previousRef.current = null;
     setError(null);
     setLastRunAt(null);
-  }, [dealId]);
+    setLoading(false);
+  }
 
   const refresh = useCallback(async () => {
     const id = String(dealId);
     if (!isWorkerConnected() || !dealId) {
+      // F21 — nothing to fetch for this id: nothing is loading either.
+      setLoading(false);
       setSettled(true);
       return;
     }
@@ -190,6 +200,10 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
     });
   }, [dealId, refresh]);
 
+  if (switching) {
+    // F18 — this very render is for the new id: nothing of the old deal leaves the hook.
+    return { outputs: null, previous: null, loading: false, settled: false, error: null, lastRunAt: null, refresh };
+  }
   return { outputs, previous, loading, settled, error, lastRunAt, refresh };
 }
 

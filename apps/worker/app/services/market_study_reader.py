@@ -856,6 +856,19 @@ _STAGE_WORD_TOKENS = (
 #: The SUPPLY-stage words alone (no renovation / closed words): a printed stage
 #: cell leads with one ("UNDER CONSTRUCTION", "Final Planning", "Planned").
 _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
+#: Review pass 3 (F16 / F20) — the SUPPLY stages only (never open / existing /
+#: operating): a lead from these can be a printed stage cell by itself.
+_SUPPLY_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
+#: Multi-token supply-stage phrases a printed cell leads with.
+_STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
+    ("under", "construction"),
+    ("final", "planning"),
+    ("under", "development"),
+)
+#: Cell separators: em / en dash, hyphen, colon, semicolon, brackets, slash, pipe, comma.
+_CELL_SEPARATOR_RE = re.compile("[—–\\-:;()/|,]")  # noqa: RUF001 — the dashes CoStar prints
+#: The first word, then a cell separator ("PLANNED — …", "Proposed (2027)", "Planned: …").
+_LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–\\-:;()/|,]+\\s*[—–\\-:;()/|,]")  # noqa: RUF001
 
 
 def _is_printed_stage_cell(text: str) -> bool:
@@ -867,22 +880,32 @@ def _is_printed_stage_cell(text: str) -> bool:
     contains an everyday stage word — "The 193-room Delano South Beach closed
     for renovation in 2024 and is planned to re-open in 2026" — is NOT a cell:
     the renovation regex reads it (F1b narrowed)."""
+    # Cell separators (dashes, colons, brackets …) are not word characters:
+    # "Planned: renovation" leads with the token "planned".
+    toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", text))
     words = text.split()
-    if not words or len(words) > SIBLING_FRAGMENT_MAX_WORDS:
+    if not toks or not words:
         return False
-    toks = _tokens(text)
-    if not toks:
+    # Review pass 3 (F16) — a SUPPLY-stage PHRASE lead ("Under Construction —
+    # adaptive reuse / renovation of the former bank tower", "Final planning -
+    # repositioning …", "UC") is a printed stage whatever its case, its length
+    # or the note after it. A single stage word standing as the cell ("Planned",
+    # "PLANNED — full renovation and re-opening", "Proposed (2027)") is one too.
+    if toks[0] == "uc" or any(tuple(toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
+        return True
+    if toks[0] in _SUPPLY_STAGE_TOKENS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
+        return True
+    # Everything else must be short to be a cell at all.
+    if len(words) > SIBLING_FRAGMENT_MAX_WORDS:
         return False
     if toks[0] in _PRINTED_STAGE_TOKENS:
-        # Led by a stage word. In upper-case cell style ("UNDER CONSTRUCTION —
-        # adaptive reuse / renovation …") the cell is printed whatever its note
-        # says; a lower-case everyday word ("existing hotel closed for a
-        # refurbishment", "open … closed for renovation") is prose when a
-        # renovation phrase follows it.
-        lead = words[0]
-        return (lead == lead.upper()) or not _is_renovation(text)
+        # A single everyday-word lead (open / existing / planned / closed …,
+        # F20: never an override, whatever its case): prose when a renovation
+        # phrase follows it ("OPEN - CLOSED FOR RENOVATION UNTIL 2026",
+        # "existing hotel closed for a refurbishment").
+        return not _is_renovation(text)
     upper_style = text == text.upper() and any(c.isalpha() for c in text)
-    return upper_style and bool(set(toks) & _PRINTED_STAGE_TOKENS) and not _is_renovation(text)
+    return upper_style and bool(set(toks) & _SUPPLY_STAGE_TOKENS) and not _is_renovation(text)
 
 
 def _is_sentence_fragment(raw: str) -> bool:
