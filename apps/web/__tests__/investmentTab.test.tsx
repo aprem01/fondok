@@ -19,7 +19,7 @@
  *     data-integrity bug.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NO_PRICE_NA, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
+import { ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_LABEL, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NO_PRICE_NA, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE } from '@/lib/purchasePrice';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import React from 'react';
 import type { EngineOutputsResponse, TimelineResponse } from '@/lib/api';
@@ -298,12 +298,18 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     delete expense.t12_ebitda;
   });
 
-  it('strikes the Entry Cap Rate on the entry NOI (not the displaced Year 1) and prints the in-place cap row and tile beside it', () => {
+  it('strikes the entry cap on the entry NOI (not the displaced Year 1) and prints the in-place cap row and tile beside it', () => {
     expense.run_rate_noi_at_entry = 3_400_000; // Year 1 ($3.1M) with its displacement taken out
     expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP; // ...and the engine's stamp that it was (fix 2026-11-28)
     expense.t12_ebitda = 2_720_000; // the basis statement's own NOI before reserve
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain('10.00%'); // 3.4M ÷ 34M
+    // QA round 6 (F42) — the live-b67 shape (an entry NOI stamped `held_index`): the Deal Summary
+    // row is called exactly ENTRY_CAP_LABEL, the one name the IC Memo tile, the PDF and the
+    // workbook print; "Entry Cap Rate" is gone from the page.
+    expect(ENTRY_CAP_LABEL).toBe('Entry Cap (Year 1, undisplaced)');
+    expect(screen.queryByText('Entry Cap Rate')).toBeNull();
+    expect(screen.queryByText(/Going-In/i)).toBeNull();
+    expect(rowValueCell(ENTRY_CAP_LABEL).textContent).toContain('10.00%'); // 3.4M ÷ 34M
     expect(screen.getAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false }).length).toBeGreaterThan(0);
     expect(rowValueCell(IN_PLACE_CAP_LABEL).textContent).toContain('8.00%'); // 2.72M ÷ 34M
     expect(screen.getAllByText(IN_PLACE_CAP_SUB, { exact: false }).length).toBeGreaterThan(0);
@@ -314,7 +320,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
   it('review 2026-11-27 round 2 (nit 4) — a run with no entry NOI: the Entry Cap note says projected and the Entry NOI row names the figure, never the basis', () => {
     // No `run_rate_noi_at_entry` on the fixture: an open hotel's pre-FON-122 run.
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain('9.12%'); // 3.1M ÷ 34M, the projected Year 1
+    expect(rowValueCell(ENTRY_CAP_PROJECTED_LABEL).textContent).toContain('9.12%'); // 3.1M ÷ 34M, the projected Year 1 (F42: labelled so)
     expect(screen.getAllByText(ENTRY_CAP_PROJECTED_SUB, { exact: false }).length).toBeGreaterThan(0);
     expect(ENTRY_CAP_PROJECTED_SUB).toBe('Projected Year 1 NOI ÷ price · re-run the model for the entry basis');
     expect(screen.getAllByText(ENTRY_NOI_PROJECTED_NOTE, { exact: false }).length).toBeGreaterThan(0);
@@ -336,7 +342,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expense.run_rate_noi_at_entry = 3_400_000;
     expense.t12_ebitda = 2_720_000;
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain('10.00%'); // the figure itself is untouched
+    expect(rowValueCell(ENTRY_CAP_EARLIER_RUN_LABEL).textContent).toContain('10.00%'); // the figure itself is untouched; the row says "(earlier run)" (F42)
     expect(screen.getAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.getAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
@@ -361,7 +367,7 @@ describe('InvestmentTab — entry cap on the undisplaced Year 1 and the in-place
     expense.run_rate_noi_at_entry = 3_100_000;
     expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain('9.12%'); // 3.1M ÷ 34M
+    expect(rowValueCell(ENTRY_CAP_LABEL).textContent).toContain('9.12%'); // 3.1M ÷ 34M
     expect(screen.queryAllByText(ON_UNDISPLACED_YEAR_ONE, { exact: false })).toHaveLength(0);
     expect(rowValueCell(IN_PLACE_CAP_LABEL).textContent).toContain('—');
     expect(screen.getAllByText(IN_PLACE_CAP_MISSING, { exact: false }).length).toBeGreaterThan(0);
@@ -1470,7 +1476,7 @@ describe('InvestmentTab — THE RULE on a refused cap (2026-11-28): the figure k
     expense.t12_period_end = '2025-03-31';
     expense.t12_months_before_close = 14;
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain('n/a, T-12 ends Mar 2025, 14 months before close');
+    expect(rowValueCell(ENTRY_CAP_EARLIER_RUN_LABEL).textContent).toContain('n/a, T-12 ends Mar 2025, 14 months before close'); // rule (a): the label follows the figure's basis
     expect(screen.getAllByText(`${ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} · See Yield on Cost on Returns`, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.getAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false }).length).toBeGreaterThan(0); // rule (a): the figure's note stays
     expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB, { exact: false })).toHaveLength(0); // rule (b): the refusal outranks the fallback sub
@@ -1485,7 +1491,7 @@ describe('InvestmentTab — THE RULE on a refused cap (2026-11-28): the figure k
     expense.run_rate_noi_at_entry = 3_400_000;
     expense.run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP;
     render(<InvestmentTab />);
-    expect(rowValueCell('Entry Cap Rate').textContent).toContain(NO_PRICE_NA);
+    expect(rowValueCell(ENTRY_CAP_LABEL).textContent).toContain(NO_PRICE_NA);
     expect(screen.queryAllByText(NOT_YET_OPEN, { exact: false })).toHaveLength(0);
     expect(screen.getAllByText(`${ENTRY_CAP_NO_PRICE_DEFINITION} · See Yield on Cost on Returns`, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.getAllByText(ENTRY_NOI_BASIS, { exact: false }).length).toBeGreaterThan(0); // rule (a)

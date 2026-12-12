@@ -210,7 +210,7 @@ vi.mock('@/lib/hooks/useDealProvenance', () => ({
     key && mockReasons[key] ? { source: '', value: null, reason: mockReasons[key] } : null,
 }));
 
-import { ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
+import { ENTRY_CAP_BARE_LABEL, ENTRY_CAP_EARLIER_RUN_LABEL, ENTRY_CAP_EARLIER_RUN_SUB, ENTRY_CAP_LABEL, ENTRY_CAP_NO_PRICE_DEFINITION, ENTRY_CAP_PROJECTED_LABEL, ENTRY_CAP_PROJECTED_SUB, ENTRY_CAP_SUB, ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION, ENTRY_NOI_BASIS, ENTRY_NOI_BASIS_STAMP, ENTRY_NOI_EARLIER_RUN_LABEL, ENTRY_NOI_EARLIER_RUN_NOTE, ENTRY_NOI_PROJECTED_LABEL, ENTRY_NOI_PROJECTED_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NOT_YET_OPEN, NO_PRICE_NA, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapSub, entryNoiInputLabel, entryNoiNote, inPlaceCap, t12OutOfDate } from '@/lib/purchasePrice';
 import OverviewTab, { EXIT_NOI_LABEL, exitNoiLabel, FUTURE_PL_REVENUE_LABEL, FUTURE_PL_LINK_LABEL, TARGET_LIRR_LABEL, TARGET_YOC_LABEL, TARGET_YOC_KEY, TRAILING_12_BASIS_LABEL, TRAILING_12_NO_STR_SOURCE, trailing12HalfStatedNote, trailing12ShortHistoryLabel } from '@/components/project/OverviewTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import { NOI_BEFORE_RESERVE_DEFINITION } from '@/lib/engines/noi';
@@ -247,7 +247,10 @@ const OVERVIEW_EXTRACTED = {
 /** The Overview row element for a General-Information label (label span → left span → row div).
  *  Scoped outside the popover, whose header repeats the label text. */
 function rowFor(label: string): HTMLElement {
-  const span = screen.getAllByText(label).find((el) => !el.closest('[role="dialog"]'));
+  // QA round 6 (F42): the entry cap ROW now carries the same label as the KPI
+  // tile above it (`entryCapLabel`), so a row lookup skips the tiles as well
+  // as any open popover.
+  const span = screen.getAllByText(label).find((el) => !el.closest('[role="dialog"]') && !el.closest('[data-testid^="overview-kpis"]'));
   if (!span) throw new Error(`no Overview row labelled ${label}`);
   return span.parentElement!.parentElement!;
 }
@@ -255,6 +258,10 @@ function rowFor(label: string): HTMLElement {
 function rowValue(label: string): string {
   const right = rowFor(label).lastElementChild as HTMLElement;
   return (right.lastElementChild as HTMLElement).textContent ?? '';
+}
+/** The provenance popover's accessible name for a row label (labels carry parentheses). */
+function whereFrom(label: string): RegExp {
+  return new RegExp(`Where ${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} came from`, 'i');
 }
 /** The provenance dot's accessible label on a row (null when no dot). */
 function rowDotLabel(label: string): string | null {
@@ -418,11 +425,12 @@ describe('OverviewTab — "Where this came from" popover', () => {
     expect(screen.queryByText('Entry NOI ÷ Entry Cap Rate')).not.toBeInTheDocument();
   });
 
-  it('Entry Cap Rate is calculated from the Purchase Price input — one way, never circular', () => {
+  it('the entry cap is calculated from the Purchase Price input — one way, never circular', () => {
     render(<OverviewTab projectId="deal-uuid-1" />);
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
-    expect(screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i })).toBeInTheDocument();
+    // The default fixture publishes no entry NOI: the row carries the projected label (F42).
+    fireEvent.click(within(entry).getByText(ENTRY_CAP_PROJECTED_LABEL));
+    expect(screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_PROJECTED_LABEL) })).toBeInTheDocument();
     expect(screen.getByText('Entry NOI ÷ Purchase Price')).toBeInTheDocument();
     // Its Purchase Price input is named as an input, not "Calculated".
     expect(screen.getByText('Input · Overview / CAPEX ↗')).toBeInTheDocument();
@@ -437,10 +445,11 @@ describe('OverviewTab — "Where this came from" popover', () => {
         expense: { ...base.engines.expense, outputs: { ...base.engines.expense.outputs, run_rate_noi_at_entry: runRate, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP } },
       },
     } as unknown as EngineOutputsResponse);
-    const openEntryCap = () => {
+    // F42: the row's label follows the entry basis — the stamped label by default, the projected one in (c).
+    const openEntryCap = (label: string = ENTRY_CAP_LABEL) => {
       const entry = screen.getByTestId('overview-section-entry-valuation');
-      fireEvent.click(within(entry).getByText('Entry Cap Rate'));
-      return screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+      fireEvent.click(within(entry).getByText(label));
+      return screen.getByRole('dialog', { name: whereFrom(label) }).textContent ?? '';
     };
     const count = (hay: string, needle: string) => hay.split(needle).length - 1;
 
@@ -470,8 +479,8 @@ describe('OverviewTab — "Where this came from" popover', () => {
     // (c) a run that published no entry NOI (pre-FON-122): the cap is on the projected Year 1 and says so.
     outputsRef.value = OUTPUTS;
     render(<OverviewTab projectId="deal-uuid-1" />);
-    expect(rowValue('Entry Cap Rate')).toBe('9.12%'); // 3.1M ÷ 34M, the projected Year 1
-    dialog = openEntryCap();
+    expect(rowValue(ENTRY_CAP_PROJECTED_LABEL)).toBe('9.12%'); // 3.1M ÷ 34M, the projected Year 1
+    dialog = openEntryCap(ENTRY_CAP_PROJECTED_LABEL);
     expect(dialog).toContain(ENTRY_CAP_PROJECTED_SUB);
     expect(count(dialog, ENTRY_NOI_BASIS)).toBe(0);
     // Review round 2 (nit 4): the label-sub under the row says the same — not the bare formula.
@@ -490,7 +499,7 @@ describe('OverviewTab — "Where this came from" popover', () => {
     outputsRef.value = withExpense({ run_rate_noi_at_entry: 3_400_000, t12_ebitda: 2_720_000 });
     render(<OverviewTab projectId="deal-uuid-1" />);
     expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000'); // the figure itself is untouched
-    expect(rowValue('Entry Cap Rate')).toBe('10.00%');
+    expect(rowValue(ENTRY_CAP_EARLIER_RUN_LABEL)).toBe('10.00%'); // F42: the row is labelled "(earlier run)" like the tile
     // The label-sub under the cap row is the earlier-run sentence, not the brief formula, not the projected one.
     expect(screen.getAllByText(ENTRY_CAP_EARLIER_RUN_SUB).length).toBeGreaterThan(0);
     expect(ENTRY_CAP_EARLIER_RUN_SUB).toBe('Entry NOI ÷ price · from a model run before the entry basis · re-run the model');
@@ -503,8 +512,8 @@ describe('OverviewTab — "Where this came from" popover', () => {
     expect(screen.getAllByText(ON_EARLIER_RUN, { exact: false }).length).toBeGreaterThan(0);
     // The Entry Cap popover: the earlier-run sentence; the input named as the earlier run's figure.
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
-    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    fireEvent.click(within(entry).getByText(ENTRY_CAP_EARLIER_RUN_LABEL));
+    let dialog = screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_EARLIER_RUN_LABEL) }).textContent ?? '';
     expect(dialog).toContain(ENTRY_CAP_EARLIER_RUN_SUB);
     expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
     expect(ENTRY_NOI_EARLIER_RUN_LABEL).toBe('Entry NOI (earlier run)');
@@ -527,7 +536,7 @@ describe('OverviewTab — "Where this came from" popover', () => {
     // The same figure WITH the engine's stamp: the basis, "Struck on …", and nothing says earlier run.
     outputsRef.value = withExpense({ run_rate_noi_at_entry: 3_400_000, run_rate_noi_basis: ENTRY_NOI_BASIS_STAMP, t12_ebitda: 2_720_000 });
     render(<OverviewTab projectId="deal-uuid-1" />);
-    expect(rowValue('Entry Cap Rate')).toBe('10.00%');
+    expect(rowValue(ENTRY_CAP_LABEL)).toBe('10.00%');
     expect(screen.getByText(ENTRY_CAP_SUB)).toBeInTheDocument();
     expect(screen.queryAllByText(ENTRY_CAP_EARLIER_RUN_SUB)).toHaveLength(0);
     expect(screen.queryAllByText(ENTRY_NOI_EARLIER_RUN_NOTE, { exact: false })).toHaveLength(0);
@@ -545,14 +554,14 @@ describe('OverviewTab — "Where this came from" popover', () => {
     outputsRef.value = OUTPUTS;
     render(<OverviewTab projectId="deal-uuid-1" />);
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    expect(rowValue('Entry Cap Rate')).toBe('9.12%');
+    expect(rowValue(ENTRY_CAP_PROJECTED_LABEL)).toBe('9.12%');
     // The label-subs: the Entry NOI definition, the PROJECTED cap sub, the in-place sub.
     expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
       'After property tax and insurance, before the FF&E reserve', ENTRY_CAP_PROJECTED_SUB, IN_PLACE_CAP_SUB,
     ]);
     // The cap popover names its input as the projected figure, never "Entry NOI" bare.
-    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
-    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    fireEvent.click(within(entry).getByText(ENTRY_CAP_PROJECTED_LABEL));
+    let dialog = screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_PROJECTED_LABEL) }).textContent ?? '';
     expect(dialog).toContain(ENTRY_NOI_PROJECTED_LABEL);
     expect(ENTRY_NOI_PROJECTED_LABEL).toBe('Entry NOI (projected Year 1)');
     expect(dialog).not.toContain(ENTRY_NOI_BASIS);
@@ -617,11 +626,11 @@ describe('OverviewTab — W5 "price": the Purchase Price is editable here', () =
     expect(screen.queryByRole('dialog', { name: /Where Purchase Price came from/i })).not.toBeInTheDocument();
   });
 
-  it('with no price the Entry Cap Rate is a dash carrying the missing-price reason', () => {
+  it('with no price the entry cap is a dash carrying the missing-price reason', () => {
     outputsRef.value = withoutCapital();
     render(<OverviewTab projectId="deal-uuid-1" />);
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    const row = within(entry).getByText('Entry Cap Rate').closest('div') as HTMLElement;
+    const row = within(entry).getByText(ENTRY_CAP_PROJECTED_LABEL).closest('div') as HTMLElement; // open, no entry NOI: projected
     const dash = row.querySelector('[data-refused]') as HTMLElement;
     expect(dash).toBeTruthy();
     expect(dash.getAttribute('data-refused')).toBe('missing_identity_inputs');
@@ -634,7 +643,7 @@ describe('OverviewTab — W5 "price": the Purchase Price is editable here', () =
     outputsRef.value = { deal_id: 'deal-uuid-1', engines: {} } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    const row = within(entry).getByText('Entry Cap Rate').closest('div') as HTMLElement;
+    const row = within(entry).getByText(ENTRY_CAP_PROJECTED_LABEL).closest('div') as HTMLElement;
     expect((row.querySelector('[data-refused]') as HTMLElement).getAttribute('data-refused')).toBe('stale_run');
   });
 
@@ -649,7 +658,7 @@ describe('OverviewTab — W5 "price": the Purchase Price is editable here', () =
     outputsRef.value = { ...OUTPUTS, engines } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    const row = within(entry).getByText('Entry Cap Rate').closest('div') as HTMLElement;
+    const row = within(entry).getByText(ENTRY_CAP_PROJECTED_LABEL).closest('div') as HTMLElement;
     expect((row.querySelector('[data-refused]') as HTMLElement).getAttribute('data-refused')).toBe('engine_error');
   });
 
@@ -1885,7 +1894,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
       engines: { ...base.engines, revenue: { status: 'complete', outputs: { closed_months: 18 } } },
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
-    expect(rowValue('Entry Cap Rate')).toBe('n/a, not yet open');
+    expect(rowValue(ENTRY_CAP_BARE_LABEL)).toBe('n/a, not yet open'); // F42: no figure → the bare label
     // Review 2026-11-28 (item 3) — the Entry NOI row reads "n/a, not yet open" too, and its
     // popover states the NOI definition alone: no basis is claimed for a figure that is not there.
     const label = 'Run-Rate / Entry NOI (before FF&E reserve)';
@@ -1912,7 +1921,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     const na = 'n/a, T-12 ends Mar 2025, 14 months before close';
-    expect(rowValue('Entry Cap Rate')).toBe(na);
+    expect(rowValue(ENTRY_CAP_EARLIER_RUN_LABEL)).toBe(na); // rule (a): the cap's label follows the figure's basis
     expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000'); // the figure stays (rule a)
     // Rule (b): the cap's label-sub is the refusal — not the earlier-run sub, not the formula.
     expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
@@ -1921,8 +1930,8 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     expect(screen.queryAllByText(ENTRY_NOI_BASIS, { exact: false })).toHaveLength(0);
     // The cap popover names its input as the earlier run's figure (rule a) and leads with the refusal.
     const entry = screen.getByTestId('overview-section-entry-valuation');
-    fireEvent.click(within(entry).getByText('Entry Cap Rate'));
-    let dialog = screen.getByRole('dialog', { name: /Where Entry Cap Rate came from/i }).textContent ?? '';
+    fireEvent.click(within(entry).getByText(ENTRY_CAP_EARLIER_RUN_LABEL));
+    let dialog = screen.getByRole('dialog', { name: whereFrom(ENTRY_CAP_EARLIER_RUN_LABEL) }).textContent ?? '';
     expect(dialog).toContain(ENTRY_NOI_EARLIER_RUN_LABEL);
     expect(dialog).toContain('The T-12 is out of date for an entry cap'); // QA round 6: one name
     expect(dialog).not.toContain(ENTRY_NOI_BASIS);
@@ -1954,7 +1963,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
       },
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
-    expect(rowValue('Entry Cap Rate')).toBe(NO_PRICE_NA); // rule (c): its own reason, never "not yet open"
+    expect(rowValue(ENTRY_CAP_LABEL)).toBe(NO_PRICE_NA); // rule (c): its own reason, never "not yet open"
     expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000');
     expect(screen.getAllByTestId('overview-row-label-sub').map((el) => el.textContent)).toEqual([
       'After property tax and insurance, before the FF&E reserve', ENTRY_CAP_NO_PRICE_DEFINITION, IN_PLACE_CAP_SUB,
@@ -2044,7 +2053,13 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
     expect(rowValue('Run-Rate / Entry NOI (before FF&E reserve)')).toBe('$3,400,000');
-    expect(rowValue('Entry Cap Rate')).toBe('10.00%'); // 3.4M ÷ 34M, not 3.1M ÷ 34M
+    // QA round 6 (F42) — the live-b67 shape (an entry NOI stamped `held_index`): the row is
+    // called exactly ENTRY_CAP_LABEL, the one name the memo tile, the PDF and the workbook
+    // print; "Entry Cap Rate" is gone from the page.
+    expect(ENTRY_CAP_LABEL).toBe('Entry Cap (Year 1, undisplaced)');
+    expect(rowValue(ENTRY_CAP_LABEL)).toBe('10.00%'); // 3.4M ÷ 34M, not 3.1M ÷ 34M
+    expect(screen.queryByText('Entry Cap Rate')).toBeNull();
+    expect(screen.queryByText(/Going-In/i)).toBeNull();
     expect(rowValue(IN_PLACE_CAP_LABEL)).toBe('8.00%'); // 2.72M ÷ 34M
     expect(screen.getByText(IN_PLACE_CAP_SUB)).toBeInTheDocument();
     expect(screen.getByText(ENTRY_CAP_SUB)).toBeInTheDocument();
@@ -2059,7 +2074,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
       },
     } as unknown as EngineOutputsResponse;
     render(<OverviewTab projectId="deal-uuid-1" />);
-    expect(rowValue('Entry Cap Rate')).toBe('9.12%'); // 3.1M ÷ 34M: nothing suppressed Year 1
+    expect(rowValue(ENTRY_CAP_LABEL)).toBe('9.12%'); // 3.1M ÷ 34M: nothing suppressed Year 1
     expect(rowValue(IN_PLACE_CAP_LABEL)).toBe('—');
     outputsRef.value = OUTPUTS;
   });
