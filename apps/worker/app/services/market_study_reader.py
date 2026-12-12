@@ -310,9 +310,10 @@ _STATUS_FILLER = frozenset({"status", "currently", "now", "project", "since"})
 #: Date / estimate words set aside before the vocabulary lookup ("Under
 #: Construction (est. Q2 2026)", "Construction 2026"). An OUTCOME with one is
 #: not an outcome: "Open Q3 2026" / "Delivered 2027" may be in the future.
-#: Review pass 14: a stage with an opening / delivery date ("U/C (opens
-#: 2027)", "UC — 2024 delivery") is not a stage name — the date may already
-#: have passed, so the row is disclosed.
+#: Review pass 14 / 15: a bare date beside a stage name is set aside — the
+#: report printed the stage. A stage with an opening / delivery NOTE ("U/C
+#: (opens 2027)", "UC — 2024 delivery") is not a stage name, so it is
+#: disclosed like any other note.
 _STATUS_DATE_RE = re.compile(r"^(?:(?:19|20)\d{2}|q[1-4]|h[12]|est|estimated|expected)$")
 
 StatusReading = Literal["under_construction", "final_planning", "planned", "outcome"]
@@ -1021,8 +1022,10 @@ _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
 #: "Construction" cell is printed only when the WHOLE cell is that word
 #: (``_CONSTRUCTION_CELL_RE``, optionally with a year).
 _SUPPLY_STAGE_LEADS = frozenset(
-    {"uc", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
+    {"uc", "planned", "proposed", "prospective", "unentitled", "entitled", "planning"}
 )
+#: Review pass 15: never "early" alone ("Early — closed for renovation …" is
+#: not a stage) — "Early Planning" / "Pre-Planning" are phrase leads below.
 #: Review pass 8 (F48 / F49) — the bare construction cell: the whole cell is
 #: the word ("Construction", "CONSTRUCTION", "Const.", "Construction 2026") …
 _CONSTRUCTION_CELL_RE = re.compile(r"^\s*const(?:ruction)?\.?(?:\s+(?:19|20)\d{2})?\s*$", re.IGNORECASE)
@@ -1044,15 +1047,23 @@ _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
     ("in", "construction"),
     ("final", "planning"),
     ("under", "development"),
+    ("early", "planning"),
+    ("pre", "planning"),
+    ("in", "planning"),
 )
 #: Cell separators: em / en dash, a SPACED hyphen, colon, semicolon, brackets,
 #: slash, pipe, comma. F25: a hyphen inside a word ("Under-Renovation") is not
 #: a separator.
 _CELL_SEPARATOR_RE = re.compile("[—–:;()/|,]|\\s-\\s|\\s-(?=\\S)|(?<=\\S)-\\s")  # noqa: RUF001 — the dashes CoStar prints
+#: Review pass 15 — the separators that END a printed stage (dash, colon,
+#: semicolon, bracket, slash, pipe): NOT a comma — "Currently under
+#: construction, the renovation of the Delano …" is a sentence (as F49 found
+#: for "Construction, renovation and reopening of the Raleigh …").
+_STAGE_END_RE = re.compile("[—–:;()/|]|\\s-\\s|\\s-(?=\\S)|(?<=\\S)-\\s")  # noqa: RUF001
 #: A leading label word and its punctuation ("Status: ", "Currently ").
 _LABEL_PREFIX_RE = re.compile(r"^\s*(?:(?:status|currently|now|project|since)\b[\s:;,]*)+", re.IGNORECASE)
 #: The first word, then a cell separator ("PLANNED — …", "Proposed (2027)", "Planned: …", "Planned - 2027").
-_LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–:;()/|,]+\\s*(?:[—–:;()/|,]|-\\s|\\s-)")  # noqa: RUF001
+_LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–:;()/|,]+\\s*(?:[—–:;()/|]|-\\s|\\s-)")  # noqa: RUF001
 
 
 def _is_printed_stage_cell(text: str) -> bool:
@@ -1082,12 +1093,17 @@ def _is_printed_stage_cell(text: str) -> bool:
     # ("Currently under construction is a full renovation of the Delano …") is
     # prose for the renovation regex.
     lead_text = _LABEL_PREFIX_RE.sub("", text)
-    head = _CELL_SEPARATOR_RE.split(lead_text, maxsplit=1)[0]
-    if not (len(words) <= SIBLING_FRAGMENT_MAX_WORDS or (head != lead_text and len(head.split()) <= 3)):
+    head = _STAGE_END_RE.split(_stage_text(lead_text), maxsplit=1)[0]
+    if not (len(words) <= SIBLING_FRAGMENT_MAX_WORDS or (head != _stage_text(lead_text) and len(head.split()) <= 3)):
         lead_text = text
+        head = _STAGE_END_RE.split(_stage_text(text), maxsplit=1)[0]
     lead_toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(lead_text))) or toks
     lead_words = lead_text.split() or words
-    if any(tuple(lead_toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
+    # Review pass 15: the phrase is the stage only when it is everything before
+    # the first dash / colon / bracket (a date beside it allowed) — "Under
+    # construction is the renovation of the 193-room Delano" is a sentence.
+    head_toks = tuple(t for t in _tokens(head) if not _STATUS_DATE_RE.match(t))
+    if head_toks in _STAGE_LEAD_PHRASES:
         return True
     if lead_toks[0] in _SUPPLY_STAGE_LEADS and (len(lead_words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(lead_text)):
         return True
@@ -1119,13 +1135,14 @@ def _is_sentence_fragment(raw: str) -> bool:
         return False
     if set(_tokens(raw)) & _STAGE_WORD_TOKENS:
         return False
-    # Review pass 11 / 14: a cell LED by an outcome word — "Complete",
-    # "(Complete)", "Complete, 2025" (F61: "complete" is a status-only word,
-    # kept out of the shared stage-word set) — is a printed status, not a prose
-    # fragment: it never inherits a renovation sibling. "the complete 140-room
-    # SLS South Beach" is still a fragment.
+    # Review pass 11 / 14 / 15: a cell that IS an outcome word, dated or not —
+    # "Complete", "(Complete)", "Complete, 2025" (F61: "complete" is a
+    # status-only word, kept out of the shared stage-word set) — is a printed
+    # status, not a prose fragment: it never inherits a renovation sibling.
+    # "complete gut rehab of the SLS" and "the complete 140-room SLS South
+    # Beach" are still fragments.
     cell_words, _dated = _status_words(raw)
-    if cell_words and cell_words[0] in STATUS_OUTCOME_TOKENS:
+    if len(cell_words) == 1 and cell_words[0] in STATUS_OUTCOME_TOKENS:
         return False
     return DEVELOPMENT_LANGUAGE_RE.search(raw) is None
 
@@ -1618,7 +1635,9 @@ def read_supply_growth(
     fp_rooms, fp_rooms_basis = fp_stage.rooms, fp_stage.basis
 
     planned = _pick_rooms(
-        [r for r in rows if set(_path_tokens(r.field_name)) & PLANNED_TOKENS],
+        # Review pass 15: never a "deferred" / "early" path — a deferred project
+        # is shelved, not Planned supply (Methodology, 03-sources).
+        [r for r in rows if set(_path_tokens(r.field_name)) & (PLANNED_TOKENS - {"early", "deferred"})],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
         forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}), as_of_year=as_of,
     )
