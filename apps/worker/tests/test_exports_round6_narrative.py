@@ -301,7 +301,9 @@ def test_pdf_diligence_section_prints_the_tabs_rows_in_the_tabs_order() -> None:
     assert all(r[3] == "Open" for r in rows)  # no analyst status recorded on the fixture
     # The fixture's Occupancy row (0.80 vs 0.762) prints percentages — the
     # tab's format rule, not a substring match — never "$0 against $0".
-    occupancy = next(e for e in expected if e["id"] == "Occupancy")
+    # Review pass 5 (F33): the row id is the concept, resolved from the label
+    # through ``concept_key`` as ``mapWorkerFlag`` resolves it.
+    occupancy = next(e for e in expected if e["id"] == "occupancy")
     assert occupancy["body"] == "Occupancy: broker materials report 80.0% against 76.2% in the actuals statement."
     assert "$0 against $0" not in _unescape(html)
     # The heading count is the tab's: one CRITICAL flag on the fixture, Open.

@@ -505,21 +505,24 @@ def payload_flag_to_web(row: dict[str, Any]) -> dict[str, Any]:
     off the concept/metric, and the NOI impact the way ``mapWorkerFlag`` does.
     """
     field = str(row.get("field") or row.get("metric") or "")
-    concept = row.get("concept")
+    # Review pass 5 (F33): the concept resolves exactly as ``mapWorkerFlag``
+    # does — the trimmed stamp when it has content, else ``conceptKey(field)``
+    # (a blank string falls through too).
+    concept = _nonblank(row.get("concept")) or concept_key(field)
     broker = _num(row.get("broker_value"))
     actual = _num(row.get("t12_value"))
+    # F33: ``variance_abs`` is the engine's ``delta`` or absent — never derived
+    # here. The web sorts an absent delta as 0 and prints no NOI impact for
+    # it; deriving broker - actual would put the two surfaces in a different
+    # order (and a figure the tab never shows on the page).
     variance_abs = _num(row.get("variance_abs"))
     # Review pass 4 (F29): a row that predates the stamping carries no
     # ``impact_basis``; the web derives it from the concept
     # (``mapWorkerFlag``: 'noi' for NOI_CONCEPTS, else 'other') — the same list,
-    # pinned by the mapped fixture — and a legacy row without the worker's
-    # ``delta`` takes broker - actual, the worker's own delta definition, so a
-    # $1.0M NOI gap in hand is never printed as "not estimated".
+    # pinned by the mapped fixture.
     basis = row.get("impact_basis")
     if basis is None:
-        basis = "noi" if (concept if concept is not None else concept_key(field)) in NOI_CONCEPTS else "other"
-    if variance_abs is None and broker is not None and actual is not None and "variance_abs" not in row:
-        variance_abs = broker - actual
+        basis = "noi" if concept in NOI_CONCEPTS else "other"
     noi_impact = _num(row.get("noi_impact_usd"))
     if noi_impact is None:
         noi_impact = abs(variance_abs if variance_abs is not None else 0) if basis == "noi" else 0
@@ -537,7 +540,7 @@ def payload_flag_to_web(row: dict[str, Any]) -> dict[str, Any]:
         "t12_value": actual,
         "variance_abs": variance_abs,
         "variance_pct": _num(row.get("variance_pct")),
-        "format": row.get("format") or detect_format(str(concept or field)),
+        "format": row.get("format") or detect_format(field),
         "broker_overstates": bool(overstates),
         "noi_impact_usd": noi_impact,
         "explanation": str(row.get("explanation") or row.get("recommended_action") or ""),

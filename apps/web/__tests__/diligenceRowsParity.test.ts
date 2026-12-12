@@ -162,6 +162,16 @@ const SORT_TIES: VarianceFlag[] = [
 ];
 
 /**
+ * Review pass 5 (F33): two Critical rows — one with a 50K delta, one whose
+ * delta is absent although broker − actual would be 9M. The absent one sorts
+ * as 0, after the 50K row, on both surfaces.
+ */
+const ABSENT_DELTA_SORT: VarianceFlag[] = [
+  flag({ metric: 'noi', severity: 'CRITICAL', field_label: 'NOI', impact_basis: 'noi', broker_value: 10_000_000, t12_value: 1_000_000, variance_abs: undefined, variance_pct: undefined, noi_impact_usd: 0 }),
+  flag({ metric: 'ffe_reserve', severity: 'CRITICAL', field_label: 'FF&E reserve', impact_basis: 'expense', broker_value: 300_000, t12_value: 350_000 }),
+];
+
+/**
  * Review pass 2 (F12): a flag with no broker figure, no actual, or neither
  * states no direction — the title is the label alone. The Kimpton export
  * fixture's "Insurance / Key" row (a value against a threshold band) is the
@@ -194,6 +204,7 @@ export const CASES: { name: string; flags: VarianceFlag[]; status: DiligenceStat
   { name: 'vs_market_adr_growth', flags: [VS_MARKET_ADR_GROWTH], status: {} },
   { name: 'noi_impact_usd_resolved_with_note', flags: [NOI_WITH_IMPACT], status: { noi: { status: 'Resolved', note: 'Tied to the T-12' } } },
   { name: 'eight_flags_ties_and_missing_variance_abs_sliced_to_six', flags: SORT_TIES, status: {} },
+  { name: 'absent_variance_abs_sorts_as_zero_after_a_small_delta', flags: ABSENT_DELTA_SORT, status: {} },
   {
     name: 'two_flags_resolved_and_accepted',
     flags: [KIMPTON_FLAGS[2], KIMPTON_FLAGS[0]],
@@ -326,6 +337,23 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     name: 'rooms_revenue_without_basis_is_other',
     input: { field: 'rooms_revenue', rule_id: RULE, severity: 'Warn', actual: 12_300_000, broker: 12_950_000, delta: 650_000, delta_pct: 0.0528, source_page: 4, note: 'Rooms revenue: broker vs actual.' },
     index: 13,
+    dealId: 'deal-1',
+  },
+  // Review pass 5 (F33): a flag with no delta keeps variance_abs absent and a
+  // zero NOI impact — the web never derives broker − actual (9M here), and the
+  // worker adapter must not either, or the two surfaces sort differently.
+  {
+    name: 'no_delta_keeps_variance_abs_absent_never_broker_minus_actual',
+    input: { field: 'noi', rule_id: RULE, severity: 'Critical', actual: 1_000_000, broker: 10_000_000, delta: null, delta_pct: null, source_page: 3, note: 'NOI: broker vs actual.' },
+    index: 14,
+    dealId: 'deal-1',
+  },
+  // F33: a blank concept stamp falls through to conceptKey(field), like a
+  // missing one — so the basis still derives as 'noi'.
+  {
+    name: 'blank_concept_falls_through_to_concept_key',
+    input: { field: 'usali.noi_usd', rule_id: RULE, severity: 'Critical', actual: 4_181_000, broker: 5_200_000, delta: 1_019_000, delta_pct: -0.196, source_page: 3, note: 'NOI: broker vs actual.', concept: '' },
+    index: 15,
     dealId: 'deal-1',
   },
 ];

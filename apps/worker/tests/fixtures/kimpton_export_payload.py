@@ -292,6 +292,9 @@ def kimpton_model() -> dict[str, Any]:
                 "metric": "NOI",
                 "broker_value": 5_200_000,
                 "t12_value": 4_181_000,
+                # F33: the engine's delta (broker - actual) rides on the row;
+                # the memo's adapter never derives it.
+                "variance_abs": 1_019_000,
                 "variance_pct": -0.1960,
                 "recommended_action": "Apply T-12 actual NOI as base case in underwriting; treat broker proforma as upside case only after PIP completion in Year 2.",
             },
@@ -301,6 +304,7 @@ def kimpton_model() -> dict[str, Any]:
                 "metric": "Occupancy",
                 "broker_value": 0.80,
                 "t12_value": 0.762,
+                "variance_abs": 0.038,
                 "variance_pct_pts": 3.8,
                 "recommended_action": "Cap base case occupancy at 77.5 percent (T-12 plus 130 bps) reflecting modest market growth.",
             },
@@ -310,6 +314,7 @@ def kimpton_model() -> dict[str, Any]:
                 "metric": "ADR",
                 "broker_value": 395.00,
                 "t12_value": 385.00,
+                "variance_abs": 10.0,
                 "variance_pct": 0.026,
                 "recommended_action": "Acceptable. Underwrite ADR uplift to $395 in Year 2 post-PIP.",
             },
