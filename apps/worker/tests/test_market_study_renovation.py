@@ -1943,3 +1943,33 @@ def test_review_pass22_nested_qualifier_slugs_one_name_rule_and_the_merge_path()
     assert s.detail is not None and renovation_noted_sentence(["Bank Tower Hotel"]) in s.detail
     assert "no status" not in s.detail
     _live_shape_holds()
+
+
+def test_review_pass23_measure_words_only_at_the_end_and_whole_qualifier_slugs() -> None:
+    """Review pass 23 — (1) a duration word only disqualifies a path it ends
+    ("existing_rooms_year_end", "supply_by_year.2025.rooms" stay room totals);
+    (2) a hyphenated nameless project slug that merely contains a qualifier word
+    stays a project; (3) a spreadsheet export's qualified figure is never quoted
+    in the detail (it may be another market's)."""
+    from dataclasses import replace as dc_replace
+
+    base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    no_existing = [r for r in STATED_ROWS if "existing" not in r.lname and "inventory" not in r.lname]
+    # (1)
+    for path in ("market_study.supply.existing_rooms_year_end", "market_study.supply.current_year_rooms"):
+        s = read_supply_growth([*no_existing, *UC_ROWS, _row(path, 12000, page=15)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.existing_rooms == 12000, path
+    # (2)
+    rows = [r for r in STATED_ROWS if not r.lname.startswith(("market_study.supply.under_construction",
+                                                               "under_construction."))]
+    s = read_supply_growth([*rows, _row("under_construction.the-existing-tower-addition.rooms", 150, page=19)],
+                           has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail is None or "Not read as a stage total" not in s.detail
+    assert any(h.keys == 150 for h in s.pipeline_hotels or [])
+    # (3)
+    sheet = dc_replace(_row("under_construction.on_hold.rooms", 300, page=1), doc_name="Orlando Supply.xlsx", doc_id="doc-x")
+    s = read_supply_growth([*STATED_ROWS, *UC_ROWS, sheet], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.detail == base.detail
+    assert s.under_construction_rooms == base.under_construction_rooms
+    _live_shape_holds()

@@ -97,6 +97,7 @@ import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
+from itertools import pairwise
 from typing import Any, Literal
 
 from .market_fields import FieldRef, FieldRow, coerce_float, coerce_int, pct_points
@@ -158,16 +159,30 @@ PIPELINE_TOKENS = frozenset(
     }
 )
 ROOMS_TOKENS = frozenset({"rooms", "keys", "units", "supply", "inventory"})
-#: Review pass 21 — words that make a figure a duration, a rate or money,
-#: never a room count, even under a "supply" path
-#: ("supply.under_construction_delivered_months = 18").
+#: Review pass 21/23 — a path ENDING in one of these measures a duration, a
+#: rate or money, never a room count, even under a "supply" path
+#: ("supply.under_construction_delivered_months = 18", "…_delivered_year").
+#: Only the last word counts: "existing_rooms_year_end" and
+#: "supply_by_year.2025.rooms" stay room totals.
 NON_ROOM_MEASURE_TOKENS = frozenset(
     {
-        "months", "month", "weeks", "week", "days", "day", "year", "years", "yr", "yrs", "quarter",
-        "quarters", "nights", "night", "avg", "average", "per", "rate", "pct", "percent", "share",
-        "ratio", "adr", "revpar", "occupancy", "cost", "costs", "usd", "dollars", "price", "budget",
+        "months", "month", "weeks", "week", "days", "day", "year", "years", "yr", "yrs", "nights", "night",
+        "rate", "pct", "percent", "share", "ratio", "adr", "revpar", "occupancy", "cost", "costs", "usd",
+        "dollars", "price", "budget",
     }
 )
+_ROOM_UNIT_WORDS = frozenset({"rooms", "keys", "units"})
+
+
+def _is_measure_path(tokens: Sequence[str]) -> bool:
+    """Review pass 23 — the path measures something other than a room count:
+    it ends in a duration / rate / money word, or it is a per-something
+    average of rooms ("avg_rooms_per_project")."""
+    if not tokens:
+        return False
+    if tokens[-1] in NON_ROOM_MEASURE_TOKENS:
+        return True
+    return any(a in _ROOM_UNIT_WORDS and b == "per" for a, b in pairwise(tokens))
 EXISTING_TOKENS = frozenset({"existing", "inventory", "total", "current"})
 SHARE_TOKENS = frozenset({"pct", "percent", "share", "ratio"})
 NOT_SUBMARKET_TOKENS = frozenset(
@@ -782,7 +797,7 @@ def _pick_rooms(
             continue
         if require_any and not (tokset & require_any):
             continue
-        if tokset & (forbid | GROWTH_TOKENS | NON_ROOM_MEASURE_TOKENS):
+        if tokset & (forbid | GROWTH_TOKENS) or _is_measure_path(toks):
             continue
         if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
             continue
@@ -989,12 +1004,26 @@ STATED_QUALIFIER_TOKENS = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | fr
 )
 
 
+_QUALIFIER_SLUG_WORDS = STATED_QUALIFIER_TOKENS | frozenset(
+    {"on", "the", "of", "and", "all", "total", "totals", "rooms", "keys", "units", "supply", "temporarily", "closed"}
+)
+
+
 def _uc_stated_figure_group(slug: str, has_name: bool) -> bool:
     """Review pass 21 — ``under_construction.<slug>.<attr>`` is a listed
     PROJECT unless it has no name and its slug is a qualifier
     ("under_construction.on_hold.rooms = 300" is a stated on-hold figure, not
     a nameless project to sum into the stage)."""
-    return not has_name and bool(set(_tokens(slug)) & STATED_QUALIFIER_TOKENS)
+    if has_name:
+        return False
+    # Review pass 23: the qualifier must be the WHOLE of a slug segment
+    # ("on_hold", "on-hold", "on_hold.total"), never one word of a project's
+    # slug ("the-existing-tower-addition" stays a project).
+    for seg in slug.split("."):
+        words = [w for w in re.split(r"[_\-\s/]+", seg) if w]
+        if words and set(words) & STATED_QUALIFIER_TOKENS and set(words) <= _QUALIFIER_SLUG_WORDS:
+            return True
+    return False
 
 
 def _uc_group_names(rows: Sequence[FieldRow]) -> dict[tuple[str, str | None], str]:
@@ -1822,6 +1851,8 @@ def read_supply_growth(
             continue
         if lname.startswith(PIPELINE_EXPORT_PREFIX) or PIPELINE_HOTEL_RE.match(lname):
             continue
+        if is_spreadsheet_doc(r.doc_name):
+            continue  # review pass 23: an export may cover other markets — never quoted unchecked
         if lname.startswith(UNDER_CONSTRUCTION_PREFIX):
             uc_parts = lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
             if (
@@ -1838,7 +1869,7 @@ def read_supply_growth(
         # "supply" figure is rooms too), never a project count (``room_rows``)
         # and — review pass 21 — never a duration, rate or money figure
         # ("supply.under_construction_delivered_months"), as the pickers.
-        if not t & (ROOMS_TOKENS - {"inventory"}) or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS | NON_ROOM_MEASURE_TOKENS):
+        if not t & (ROOMS_TOKENS - {"inventory"}) or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS) or _is_measure_path(ptoks):
             continue
         if t & {"count", "counts", "number", "num"} and not t & room_unit:
             continue

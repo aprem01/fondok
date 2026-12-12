@@ -810,8 +810,10 @@ as a stage total: "supply planned on hold rooms" (300); …"), unless it is a re
 the rooms the listed renovation projects' sentence already states. A figure filed under an
 under-construction group with no project name whose key is such a qualifier ("under construction on
 hold rooms" = 300) is that kind of stated figure, not a nameless project: it is never added to the
-stage, and it is named the same way. A duration, rate or money figure under a supply heading
-("under construction delivered months", a year, a room-night or an average) is never read as rooms.
+stage, and it is named the same way. A figure whose name ends in a duration, rate or money word
+("under construction delivered months", "… delivered year"), or a per-project average of rooms, is
+never read as rooms. A qualified figure from a spreadsheet export is not quoted, as an export may
+cover other markets.
 
 :::
 
