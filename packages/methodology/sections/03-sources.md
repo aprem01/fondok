@@ -1083,7 +1083,7 @@ OM does not give one — or that it is still being read while an OM extracts, or
 could not be loaded (with a retry); the sources re-read after each run and when an OM finishes
 extracting, so the pre-fill needs no reload. Run buttons there start the real run and stay disabled
 ("Running…") until it reaches a terminal state, not just its kickoff; while a price save's run is in
-flight the Deal Summary's Entry Cap Rate and Price / Key read "re-running…", and "pending run" if
+flight the Deal Summary's Entry Cap and Price / Key read "re-running…", and "pending run" if
 the saved price is not the one the last run used. The entry is written as
 `field_overrides.purchase_price` `{value, note}` and triggers a run. Precedence: analyst override >
 deal row > OM asking price; the loader never derives a price from a broker cap rate or a price per
