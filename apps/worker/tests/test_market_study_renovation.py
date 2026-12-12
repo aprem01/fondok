@@ -1051,7 +1051,10 @@ def test_review_f45_under_development_and_bare_construction_are_under_constructi
     # Review pass 8 (F49): a bare "Construction" is a printed cell only when the
     # WHOLE cell is the word — with a note after it the renovation regex reads it.
     assert _bucket_for("Construction", default=None, evidence="Construction") == "under_construction"
-    assert _bucket_for("Construction", default=None, evidence="Construction — adaptive reuse / renovation") == "renovation"
+    # Review pass 9 (F53): the extracted status names a stage and the cell leads
+    # with the construction word then a dash — the status decides.
+    assert _bucket_for("Construction", default=None, evidence="Construction — adaptive reuse / renovation") == "under_construction"
+    assert _bucket_for(None, default=None, evidence="Construction — adaptive reuse / renovation") == "renovation"
     # Not under construction: a project before construction stays unread (disclosed, not inflated).
     assert _bucket_for("Pre-Construction", default=None) is None and stage_unread("Pre-Construction")
 
@@ -1108,7 +1111,9 @@ def test_review_f47_f48_f49_a_bare_construction_cell_is_a_stage_only_when_it_is_
     assert not _is_printed_stage_cell(raleigh)
     assert _bucket_for("planned", default=None, evidence=raleigh) == "renovation"
     assert not _is_printed_stage_cell("Construction — adaptive reuse / renovation of the former bank tower")
-    assert _bucket_for("construction", default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") == "renovation"
+    # Without a stage in the status the regex decides; with one (F53) the status does.
+    assert _bucket_for(None, default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") == "renovation"
+    assert _bucket_for("construction", default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") == "under_construction"
     # The whole-word cell (optionally with a year) is printed; the phrase leads still win over a renovation note.
     for cell in ("Construction", "CONSTRUCTION", "Const.", "Construction 2026"):
         assert _is_printed_stage_cell(cell), cell
@@ -1156,4 +1161,87 @@ def test_review_f47_f48_f49_a_bare_construction_cell_is_a_stage_only_when_it_is_
     )
     assert [(h.name, h.bucket, h.basis) for h in s.renovation_hotels or []] == [("The Raleigh", "renovation", "stated")]
     assert s.planned_rooms == 0 and s.planned_rooms_basis == "reported"
+    _live_shape_holds()
+
+
+def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_deciding() -> None:
+    """Review pass 9 — F52: a note after the separator can say the work is not
+    under way ("Construction (on hold)" summed into UC while "Construction on
+    hold" was unread). F53: with a status already extracted as a stage, a
+    dash-led "Construction — … / renovation …" cell let the regex override it.
+    F54: STR's own phase name "In Construction" mapped to no stage."""
+    from app.services.market_study_reader import _is_printed_stage_cell, stage_unread
+
+    # F52 — held / stalled / not yet started: no live stage, disclosed as unread.
+    for cell in (
+        "Construction (on hold)", "Construction — stalled", "Construction, start 2027", "Construction — paused",
+        "Construction: halted", "Construction (suspended)", "Construction start 2027", "Construction pending",
+        "Construction financing secured", "Awaiting construction financing",
+    ):
+        assert _bucket_for(cell, default=None) is None, cell
+        assert stage_unread(cell), cell
+    # … "complete" is a delivered outcome, like "completed": None and not unread.
+    for cell in ("Construction: complete", "Construction complete", "Complete"):
+        assert _bucket_for(cell, default=None) is None, cell
+        assert not stage_unread(cell), cell
+    # … and a note that says nothing of the kind keeps the stage.
+    for cell in ("Construction — tower crane up", "Construction (podium topped out)", "Construction 2026"):
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+
+    # F53 — the extracted status names a stage; a dash / colon / bracket-led cell
+    # is the printed stage with a note: the status decides.
+    bank_tower = "Construction — adaptive reuse / renovation of the former bank tower"
+    assert _bucket_for("under_construction", default=None, evidence=bank_tower) == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence="Construction: adaptive reuse / renovation") == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence="Construction (renovation of the tower)") == "under_construction"
+    assert _bucket_for("planned", default=None, evidence=bank_tower) == "planned"
+    # … no stage in the status, or a comma-led sentence: the regex still reads it.
+    assert _bucket_for(None, default=None, evidence=bank_tower) == "renovation"
+    assert _bucket_for("", default=None, evidence=bank_tower) == "renovation"
+    raleigh = "Construction, renovation and reopening of the Raleigh slated for 2027"
+    assert _bucket_for("planned", default=None, evidence=raleigh) == "renovation"
+    assert _bucket_for("under_construction", default=None, evidence=raleigh) == "renovation"
+    # The status value itself carrying renovation words still wins (F1b rule unchanged).
+    assert _bucket_for("Construction — renovation", default=None, evidence="Construction — renovation") == "renovation"
+
+    # F54 — STR's phase names.
+    for cell in ("In Construction", "IN CONSTRUCTION", "In Construction — Moxy 160 keys", "in_construction"):
+        assert _bucket_for(cell, default=None) == "under_construction", cell
+        assert _is_printed_stage_cell(cell), cell
+        assert not stage_unread(cell), cell
+    assert _bucket_for("under_construction", default=None, evidence="In Construction — renovation of the Moxy") == "under_construction"
+    assert _bucket_for("Pre-Planning", default=None) == "planned"
+    assert _bucket_for("Planning", default=None) == "planned"
+    assert _bucket_for("Final Planning", default=None) == "final_planning"
+    # "in" alone is not a stage word: "Awaiting construction financing in 2027" stays unread.
+    assert _bucket_for("Awaiting construction financing in 2027", default=None) is None
+
+    def report_listed(n: int, name: str, rooms: int, status: str) -> list[FieldRow]:
+        p = f"property_overview.pipeline_hotel_{n}"
+        return [
+            _row(f"{p}_name", name, page=9, raw=name),
+            _row(f"{p}_rooms", rooms, page=9, raw=str(rooms)),
+            _row(f"{p}_status", status, page=9, raw=status),
+        ]
+
+    no_uc_total = [r for r in STATED_ROWS if "under_construction" not in r.field_name and "total_rooms" not in r.field_name]
+    s = read_supply_growth(
+        [
+            *no_uc_total,
+            *report_listed(1, "Moxy", 160, "In Construction"),
+            *report_listed(2, "Hold Hotel", 200, "Construction (on hold)"),
+            *report_listed(3, "Done Hotel", 250, "Construction: complete"),
+            *report_listed(4, "Crane Hotel", 120, "Construction — tower crane up"),
+        ],
+        has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
+    )
+    assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
+        "Moxy": "under_construction", "Hold Hotel": None, "Done Hotel": None, "Crane Hotel": "under_construction",
+    }
+    assert s.under_construction_rooms == 280 and s.under_construction_rooms_basis == "summed"
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and (
+        'Stage not read for 1 listed project ("Construction (on hold)"): '
+        "it is shown with the status as printed and counted in no stage."
+    ) in s.detail
     _live_shape_holds()
