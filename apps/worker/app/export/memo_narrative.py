@@ -157,8 +157,11 @@ def fmt_currency(n: float | int, *, compact: bool = False) -> str:
         return f"${to_fixed(n, 0)}"
     # toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}):
     # half-expand on the exact value, thousands separators, "-$1,234" for negatives.
-    q = _DECIMAL_CTX.quantize(Decimal(n), Decimal(1))
-    sign = "-" if q < 0 else ""
+    # Review pass 3 (F17): Intl rounds the shortest round-trip decimal, not the
+    # exact binary value, and keeps the sign of a negative value that rounds
+    # to zero ("-$0") — as js_locale_number does.
+    q = _DECIMAL_CTX.quantize(Decimal(repr(float(n))), Decimal(1))
+    sign = "-" if q.is_signed() else ""
     return f"{sign}${abs(int(q)):,}"
 
 
@@ -385,9 +388,18 @@ def irr_value(v: Any) -> float | None:
 
 
 def _closed_at_entry(inv: dict[str, Any]) -> bool:
-    """The payload's record of a closed-at-purchase hotel: ``_build_investment``
-    writes the cap under ``entry_cap_rate_run_rate`` for one, or one of its two
-    closed-only refusals (the dated T-12, "not yet open")."""
+    """The payload's record of a closed-at-purchase hotel.
+
+    Review pass 3 (F22): ``_build_investment`` stamps ``closed_at_entry`` (the
+    web's ``closedAtEntry().closed``); read it when present. A payload from
+    before the stamp falls back to the old inference — the cap written under
+    ``entry_cap_rate_run_rate`` or one of the two closed-only refusals (the
+    dated T-12, "not yet open") — which cannot see a closed hotel that wrote
+    only ``entry_cap_no_price`` (an open hotel writes that key too).
+    """
+    stamped = inv.get("closed_at_entry")
+    if isinstance(stamped, bool):
+        return stamped
     return (
         inv.get("entry_cap_rate_run_rate") is not None
         or bool(inv.get("entry_cap_not_yet_open"))
@@ -417,7 +429,9 @@ def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -
                                                                             ?? entry_cap_rate_year1_uw
     capNa                   closedAtEntry().na                              entry_cap_t12_out_of_date / _not_yet_open / _no_price
     capOnRunRate            closedAtEntry().normalized                      entry_noi_basis == run_rate and (closed or
-                                                                            |entry NOI - Year-1 NOI| > 0.5)
+                                                                            |entry NOI - Year-1 NOI| > 0.5); closed =
+                                                                            investment_engine.closed_at_entry (stamp),
+                                                                            else inferred from the closed-only cap keys
     entryBasis              closedAtEntry().entryBasis                      entry_noi_basis → held_index / earlier_run /
                                                                             projected; "closed" with no entry NOI
     entryNoi                expense.run_rate_noi_at_entry                   entry_noi_usd when basis is run_rate / earlier_run

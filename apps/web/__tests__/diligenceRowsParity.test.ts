@@ -286,6 +286,33 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     index: 7,
     dealId: 'deal-1',
   },
+  // Review pass 3 (F17): Intl rounds the SHORTEST decimal of the double, not its
+  // exact binary value — 1.0005 sits a hair under in binary yet prints "1.001".
+  // Each Delta below is what node printed for toLocaleString('en-US').
+  {
+    name: 'half_way_delta_rounds_up_as_intl_does',
+    input: { field: 'adr', rule_id: null, severity: 'Info', actual: 250.0005, broker: 251.001, delta: 1.0005, delta_pct: 0.004, source_page: null, note: null },
+    index: 8,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'negative_half_way_delta_rounds_away_as_intl_does',
+    input: { field: 'adr', rule_id: null, severity: 'Info', actual: 251.001, broker: 250.0005, delta: -1.0005, delta_pct: -0.004, source_page: null, note: null },
+    index: 9,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'exact_tie_delta_keeps_three_digits_then_strips',
+    input: { field: 'revpar', rule_id: null, severity: 'Info', actual: 1232.0675, broker: 2466.635, delta: 1234.5675, delta_pct: 1.002, source_page: null, note: null },
+    index: 10,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'eighth_scaled_delta_and_a_two_point_five_broker',
+    input: { field: 'occupancy', rule_id: null, severity: 'Info', actual: 2.4875, broker: 2.5, delta: 0.0125, delta_pct: 0.005, source_page: null, note: null },
+    index: 11,
+    dealId: 'deal-1',
+  },
 ];
 
 type Fixture = {
@@ -411,5 +438,17 @@ describe('diligence rows parity fixture', () => {
     expect(mapWorkerFlag(huge.input, huge.index, huge.dealId).explanation).toBe(
       'Broker pro forma 200000000000000000 vs the actual 150000000000000000 on Total Revenue. Delta 50,000,000,000,000,000.',
     );
+  });
+
+  it('Intl rounds the shortest decimal of a half-way delta, not its binary value', () => {
+    const deltaOf = (name: string) => {
+      const m = MAPPED.find((x) => x.name === name)!;
+      return /Delta (.*)\.$/.exec(mapWorkerFlag(m.input, m.index, m.dealId).explanation)![1];
+    };
+    expect(deltaOf('half_way_delta_rounds_up_as_intl_does')).toBe('1.001');
+    expect(deltaOf('negative_half_way_delta_rounds_away_as_intl_does')).toBe('-1.001');
+    expect(deltaOf('exact_tie_delta_keeps_three_digits_then_strips')).toBe('1,234.568');
+    expect(deltaOf('eighth_scaled_delta_and_a_two_point_five_broker')).toBe('0.013');
+    expect(mapWorkerFlag(MAPPED[11].input, 11, 'deal-1').explanation).toContain('Broker pro forma 2.5 vs the actual 2.4875');
   });
 });

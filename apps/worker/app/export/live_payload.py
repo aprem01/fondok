@@ -339,6 +339,13 @@ def _build_investment(
         out["year1_yield_on_cost"] = cash_noi_y1 / total_capital
     if stabilized_cash_noi is not None and total_capital and total_capital > 0:
         out["stabilized_yield_on_cost"] = stabilized_cash_noi / total_capital
+    # Review pass 3 (F22): the closed-at-purchase fact itself, so a reader
+    # (memo_narrative.extract_metrics) never infers it from WHICH cap key was
+    # written — a closed hotel with an entry NOI and no price writes only
+    # ``entry_cap_no_price``, which an open hotel writes too. Stamped on a
+    # block that has content; a deal with no investment data keeps no block.
+    if out:
+        out["closed_at_entry"] = bool(closed_at_entry)
     return out
 
 

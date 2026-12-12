@@ -46,7 +46,7 @@ from app.export.diligence_rows import (
     diligence_summary,
     open_critical_count,
 )
-from app.export.labels import entry_cap_label
+from app.export.labels import ENTRY_NOI_BASIS_STAMP, entry_cap_label
 from app.export.live_payload import (
     COMP_SET_NO_SOURCE_DETAIL,
     COMP_SET_PAIR_KEY,
@@ -55,10 +55,12 @@ from app.export.live_payload import (
     COMP_SET_T12_REVPAR_KEY,
     SUBJECT_T12_BASIS_KEY,
     SUBJECT_T12_OCC_KEY,
+    _build_investment,
     _comp_set_rows,
 )
 from app.export.memo_narrative import (
     NARRATIVE_EMPTY_DETAIL,
+    NO_PRICE_NA,
     effective_narrative,
     extract_metrics,
     narrative_for,
@@ -189,6 +191,33 @@ def test_fixture_metrics_map_from_the_payload_blocks() -> None:
     assert m["t12Occupancy"] == 0.762 and m["t12Adr"] == 385.0
     assert m["revenueCagr"] == 0.05
     assert m["renovation"] == 5_280_000
+
+
+def test_closed_no_price_hotel_prints_the_run_rate_basis_from_the_stamp() -> None:
+    """Review pass 3 (F22): closed at purchase, a stamped entry NOI equal to the
+    projected Year 1, no purchase price. The payload writes only
+    ``entry_cap_no_price`` — a key an open hotel writes too — so the memo
+    inferred "open" and, with |entry NOI - Year-1 NOI| = 0, dropped the
+    run-rate basis note the tab prints. ``_build_investment`` now stamps
+    ``closed_at_entry`` and ``extract_metrics`` reads it. The web side is pinned
+    in ``__tests__/closedAtEntryNoPrice.test.ts`` and the narrative parity case
+    ``closed_no_price_entry_noi_equals_year1_run_rate_note``."""
+    inv = _build_investment({}, 120, 2_000_000.0, True, 2_000_000.0, run_rate_basis=ENTRY_NOI_BASIS_STAMP)
+    assert inv["closed_at_entry"] is True
+    assert inv["entry_cap_no_price"] is True
+    assert "entry_cap_rate_run_rate" not in inv and "entry_cap_not_yet_open" not in inv
+    m = extract_metrics({"investment_engine": inv, "keys": 120}, None)
+    assert m["entryBasis"] == "held_index"
+    assert m["capOnRunRate"] is True
+    assert m["capNa"] == NO_PRICE_NA
+    assert m["capRate"] is None and m["purchasePrice"] is None
+    # An open hotel with the same figures: closure is stamped false, nothing normalized.
+    open_inv = _build_investment({}, 120, 2_000_000.0, False, 2_000_000.0, run_rate_basis=ENTRY_NOI_BASIS_STAMP)
+    assert open_inv["closed_at_entry"] is False
+    assert extract_metrics({"investment_engine": open_inv, "keys": 120}, None)["capOnRunRate"] is False
+    # A payload from before the stamp keeps the old inference, which cannot see this case.
+    legacy = {k: v for k, v in inv.items() if k != "closed_at_entry"}
+    assert extract_metrics({"investment_engine": legacy, "keys": 120}, None)["capOnRunRate"] is False
 
 
 def test_fixture_narrative_is_drafted_from_its_own_figures() -> None:
