@@ -203,11 +203,13 @@ def test_legacy_noi_row_derives_the_noi_impact_basis_like_the_web() -> None:
         "metric": "NOI",
         "broker_value": 5_200_000,
         "t12_value": 4_181_000,
+        "variance_abs": 1_019_000,  # the engine's delta, stamped on the fixture (F33)
         "variance_pct": -0.1960,
         "recommended_action": "Apply T-12 actual NOI as base case in underwriting.",
     }
     web = payload_flag_to_web(noi)
     assert web["impact_basis"] == "noi"
+    assert web["concept"] == "noi"
     assert web["noi_impact_usd"] == 1_019_000
     [item] = diligence_rows_from_payload([noi])
     assert item["title"] == "NOI — broker overstates the actual by 19.6%"
@@ -220,6 +222,75 @@ def test_legacy_noi_row_derives_the_noi_impact_basis_like_the_web() -> None:
     # An explicit basis on the row still wins over the derivation.
     assert payload_flag_to_web(dict(noi, impact_basis="other"))["impact_basis"] == "other"
     assert payload_flag_to_web(dict(rooms, impact_basis="noi"))["impact_basis"] == "noi"
+
+
+def test_adapter_never_derives_a_variance_the_web_does_not() -> None:
+    """Review pass 5 (F33): ``variance_abs`` is the engine's delta or absent —
+    the adapter does not compute broker - actual for a row without it. The web
+    sorts an absent delta as 0 (``mapWorkerFlag``: ``delta ?? 0`` for the NOI
+    impact, ``variance_abs`` undefined), so a Critical row with no delta sorts
+    AFTER a Critical row with a 50K delta on both surfaces — the same two rows
+    as the web's ``absent_variance_abs_sorts_as_zero_after_a_small_delta`` case
+    — and prints no NOI impact, not a 9M one."""
+    absent = {
+        "flag_id": "VF-001",
+        "severity": "CRITICAL",
+        "metric": "NOI",
+        "broker_value": 10_000_000,
+        "t12_value": 1_000_000,
+        "recommended_action": "NOI: broker vs actual.",
+    }
+    small = {
+        "flag_id": "VF-002",
+        "severity": "CRITICAL",
+        "metric": "FF&E reserve",
+        "field": "ffe_reserve",
+        "impact_basis": "expense",
+        "broker_value": 300_000,
+        "t12_value": 350_000,
+        "variance_abs": -50_000,
+        "recommended_action": "FF&E reserve: broker vs actual.",
+    }
+    web = payload_flag_to_web(absent)
+    assert web["variance_abs"] is None
+    assert web["noi_impact_usd"] == 0
+    items = diligence_rows_from_payload([absent, small])
+    assert [i["id"] for i in items] == ["ffe_reserve", "noi"]
+    assert items[1]["impact"] == "NOI impact not estimated"
+    assert "9" not in items[1]["impact"]
+    # And the same pair the web case feeds the rule, through the fixture.
+    case = next(c for c in CASES if c["name"] == "absent_variance_abs_sorts_as_zero_after_a_small_delta")
+    assert [r["id"] for r in case["expected"]["rows"]] == ["ffe_reserve", "noi"]
+
+
+def test_blank_concept_resolves_through_concept_key_like_the_web() -> None:
+    """Review pass 5 (F33): a ``concept`` stamped as "" (or whitespace) is no
+    concept — the adapter falls through to ``concept_key(field)`` as
+    ``mapWorkerFlag`` does, so the basis still derives as ``noi`` and the row
+    id / status key is the concept, never an empty string."""
+    row = {
+        "flag_id": "VF-001",
+        "severity": "CRITICAL",
+        "metric": "NOI",
+        "field": "usali.noi_usd",
+        "concept": "",
+        "broker_value": 5_200_000,
+        "t12_value": 4_181_000,
+        "variance_abs": 1_019_000,
+    }
+    for blank in ("", "   "):
+        web = payload_flag_to_web(dict(row, concept=blank))
+        assert web["concept"] == "noi"
+        assert web["impact_basis"] == "noi"
+        assert web["noi_impact_usd"] == 1_019_000
+    [item] = diligence_rows_from_payload([row])
+    assert item["id"] == "noi"
+    assert item["impact"] == "Estimated NOI impact $1.0M · broker figure taken at face vs. the actual"
+    mapped = next(m for m in MAPPED if m["name"] == "blank_concept_falls_through_to_concept_key")
+    assert mapped["expected"]["concept"] == "noi"
+    assert mapped["expected"]["impact_basis"] == "noi"
+    # A stamped concept with content still wins.
+    assert payload_flag_to_web(dict(row, concept="rooms_revenue"))["concept"] == "rooms_revenue"
 
 
 def test_non_finite_engine_deltas_are_absent_not_formatted() -> None:

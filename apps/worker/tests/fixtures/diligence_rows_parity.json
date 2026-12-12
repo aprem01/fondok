@@ -792,6 +792,88 @@
       }
     },
     {
+      "name": "absent_variance_abs_sorts_as_zero_after_a_small_delta",
+      "flags": [
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "NOI",
+          "broker_overstates": true,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "NOI: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "noi",
+          "impact_basis": "noi",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "noi",
+          "severity": "CRITICAL",
+          "broker_value": 10000000,
+          "t12_value": 1000000
+        },
+        {
+          "flag_id": "BROKER_VS_T12_NOI_VARIANCE-0",
+          "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+          "field_label": "FF&E reserve",
+          "broker_overstates": false,
+          "variance_abs": -50000,
+          "variance_pct": -0.14285714285714285,
+          "format": "currency",
+          "noi_impact_usd": 0,
+          "explanation": "FF&E reserve: broker vs the actual.",
+          "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+          "source_documents": [],
+          "concept": "ffe_reserve",
+          "impact_basis": "expense",
+          "basis_mismatch": false,
+          "unit_note": null,
+          "source_doc_type": null,
+          "actual_source": "Copy of The Angler_s - March 2025 Financials.xlsx",
+          "actual_basis": null,
+          "raw_fields": [],
+          "metric": "ffe_reserve",
+          "severity": "CRITICAL",
+          "broker_value": 300000,
+          "t12_value": 350000
+        }
+      ],
+      "status": {},
+      "expected": {
+        "rows": [
+          {
+            "id": "ffe_reserve",
+            "severity": "Critical",
+            "title": "FF&E reserve — broker understates the actual by 14.3%",
+            "body": "FF&E reserve: broker materials report $300K against $350K in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "Expense-line variance — NOI impact not estimated",
+            "raw": "concept ffe_reserve · impact basis expense · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field ffe_reserve · broker $300,000 vs actual $350,000",
+            "status": "Open",
+            "note": null,
+            "headline": "FF&E reserve — broker understates the actual by 14.3%"
+          },
+          {
+            "id": "noi",
+            "severity": "Critical",
+            "title": "NOI — broker overstates the actual",
+            "body": "NOI: broker materials report $10.0M against $1.0M in Copy of The Angler_s - March 2025 Financials.xlsx.",
+            "impact": "NOI impact not estimated",
+            "raw": "concept noi · impact basis noi · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx\nrule BROKER_VS_T12_NOI_VARIANCE · field noi · broker $10,000,000 vs actual $1,000,000",
+            "status": "Open",
+            "note": null,
+            "headline": "NOI — broker overstates the actual"
+          }
+        ],
+        "open_critical": 2,
+        "summary": "2 critical diligence items remain open"
+      }
+    },
+    {
       "name": "two_flags_resolved_and_accepted",
       "flags": [
         {
@@ -1875,6 +1957,99 @@
         ],
         "concept": "rooms_revenue",
         "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "no_delta_keeps_variance_abs_absent_never_broker_minus_actual",
+      "input": {
+        "field": "noi",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Critical",
+        "actual": 1000000,
+        "broker": 10000000,
+        "delta": null,
+        "delta_pct": null,
+        "source_page": 3,
+        "note": "NOI: broker vs actual."
+      },
+      "index": 14,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-14",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "CRITICAL",
+        "metric": "noi",
+        "field_label": "NOI",
+        "broker_value": 10000000,
+        "t12_value": 1000000,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "NOI: broker vs actual.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 3,
+            "field": "noi"
+          }
+        ],
+        "concept": "noi",
+        "impact_basis": "noi",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "blank_concept_falls_through_to_concept_key",
+      "input": {
+        "field": "usali.noi_usd",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Critical",
+        "actual": 4181000,
+        "broker": 5200000,
+        "delta": 1019000,
+        "delta_pct": -0.196,
+        "source_page": 3,
+        "note": "NOI: broker vs actual.",
+        "concept": ""
+      },
+      "index": 15,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-15",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "CRITICAL",
+        "metric": "usali.noi_usd",
+        "field_label": "NOI",
+        "broker_value": 5200000,
+        "t12_value": 4181000,
+        "variance_abs": 1019000,
+        "variance_pct": -0.196,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 1019000,
+        "explanation": "NOI: broker vs actual.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 3,
+            "field": "usali.noi_usd"
+          }
+        ],
+        "concept": "noi",
+        "impact_basis": "noi",
         "basis_mismatch": false,
         "unit_note": null,
         "source_doc_type": null,
