@@ -808,8 +808,11 @@ def test_review_f25_only_an_explicit_supply_stage_lead_is_a_printed_cell() -> No
     assert _is_printed_stage_cell("UC") and _bucket_for("UC", default=None, evidence="UC") == "under_construction"
     assert _is_printed_stage_cell("Proposed (2027)") and _bucket_for("proposed", default=None, evidence="Proposed (2027)") == "planned"
     assert _is_printed_stage_cell("Planned - 2027") and _bucket_for("planned", default=None, evidence="Planned - 2027") == "planned"
-    for lead in ("prospective", "unentitled", "early"):
+    for lead in ("prospective", "unentitled"):
         assert _is_printed_stage_cell(f"{lead.title()} — renovation note"), lead
+    # Review pass 15: "early" alone is a timing, never a stage lead; "Early Planning" is.
+    assert not _is_printed_stage_cell("Early — renovation note")
+    assert _is_printed_stage_cell("Early Planning — renovation note")
     # A spaced hyphen is a separator; one inside a word is not.
     assert _is_printed_stage_cell("Planned - renovation of the old wing")
     assert not _is_printed_stage_cell("Planned-renovation of the old wing")
@@ -1521,4 +1524,58 @@ def test_review_pass14_label_words_short_cells_only_outcome_status_keeps_renovat
     assert [(h.name, h.basis) for h in s.renovation_hotels or []] == [("Delano", "stated")]
     assert {h.name: h.bucket for h in s.pipeline_hotels or []}.get("Tower Hotel") is None
     assert s.stage_unread_rows == 1
+    _live_shape_holds()
+
+
+def test_review_pass15_outcome_fragment_early_lead_deferred_total_and_stage_led_sentences() -> None:
+    """Review pass 15 — (1) a renovation fragment opening with "complete" ("complete
+    gut rehab of the 140-room SLS South Beach") was read as a printed outcome and
+    could not inherit its renovation sibling, so its rooms were summed as Planned.
+    (2) "Early — closed for renovation …" was a printed stage cell. (3) A stated
+    "deferred" room total was read as the Planned total. (4) A sentence led by a
+    stage phrase and a comma or running text was a printed cell, so a renovation
+    was summed as under construction."""
+    from app.services.market_study_reader import _is_printed_stage_cell, _is_sentence_fragment
+
+    # (1)
+    assert _is_sentence_fragment("complete gut rehab of the 140-room SLS South Beach")
+    assert not _is_sentence_fragment("Complete, 2025")
+    sentence = "Other high-profile renovation projects include the 193-room Delano South Beach"
+    s = read_supply_growth(
+        [
+            *STATED_ROWS,
+            *_listed(1, name="Delano", rooms=193, status="planned", page=9, status_raw=sentence),
+            *_listed(2, name="SLS", rooms=140, status="planned", page=9,
+                     status_raw="complete gut rehab of the 140-room SLS South Beach"),
+        ],
+        has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
+    )
+    assert sorted(h.name for h in s.renovation_hotels or []) == ["Delano", "SLS"]
+    assert not any(h.bucket == "planned" for h in s.pipeline_hotels or [])
+    # (2)
+    for evidence in ("Early — closed for renovation and reopening 2026", "Early: renovation of the Delano"):
+        assert not _is_printed_stage_cell(evidence), evidence
+        assert _bucket_for("planned", default=None, evidence=evidence) == "renovation", evidence
+    # (3)
+    s = read_supply_growth(
+        [_row("market_study.supply.existing_rooms", 20000), _row("market_study.supply.deferred_rooms", 450)],
+        has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
+    )
+    assert s.planned_rooms != 450
+    # (4)
+    for evidence in (
+        "Currently under construction is the renovation of the 193-room Delano",
+        "Currently under construction, the renovation of the 193-room Delano South Beach will reopen in 2026",
+        "Under construction is the renovation of the 193-room Delano",
+        "Under construction, the renovation of the 193-room Delano",
+    ):
+        assert not _is_printed_stage_cell(evidence), evidence
+        assert _bucket_for("Under Construction", default=None, evidence=evidence) == "renovation", evidence
+    for evidence in (
+        "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower",
+        "Status: Under Construction — adaptive reuse / renovation of the former bank tower",
+        "In Construction — renovation of the Moxy", "Under Construction (2026): renovation of the podium",
+    ):
+        assert _is_printed_stage_cell(evidence), evidence
+        assert _bucket_for("Under Construction", default=None, evidence=evidence) == "under_construction", evidence
     _live_shape_holds()
