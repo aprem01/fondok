@@ -7,7 +7,7 @@
  * worker is not connected (so nothing waits forever).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import React from 'react';
 
 const getAll = vi.fn();
@@ -19,11 +19,54 @@ vi.mock('@/lib/api', () => ({
   userMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
-import { useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { notifyEngineOutputsChanged, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 
 beforeEach(() => {
   getAll.mockReset();
   connected = true;
+});
+
+// QA round 6 review pass 4 (F23) — a render that never commits (an interrupted
+// A→B→A transition) must leave no trace: refs are only written in commit-phase
+// code (effects / refresh), so the committed tree's refreshes keep landing.
+describe('useEngineOutputs · a discarded render for another id', () => {
+  it('after B\'s render is thrown away, a refresh for the committed A still updates A\'s outputs', async () => {
+    let fetches = 0;
+    getAll.mockImplementation(async (id: string) => ({ deal_id: id, engines: {}, n: ++fetches }));
+    let suspendOnce = true;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let setId!: (v: string) => void;
+    let startTransition!: (fn: () => void) => void;
+    function Probe({ id }: { id: string }) {
+      const r = useEngineOutputs(id);
+      if (id === 'deal-B' && suspendOnce) {
+        suspendOnce = false;
+        throw gate; // B's render is suspended inside a transition → never committed
+      }
+      return React.createElement('span', { 'data-testid': 'probe' }, `${r.outputs?.deal_id ?? 'none'}|${(r.outputs as { n?: number } | null)?.n ?? 0}|${r.settled}|${r.loading}`);
+    }
+    function Host() {
+      const [id, set] = React.useState('deal-A');
+      const [, start] = React.useTransition();
+      setId = set;
+      startTransition = start;
+      return React.createElement(React.Suspense, { fallback: 'fb' }, React.createElement(Probe, { id }));
+    }
+    const { getByTestId } = render(React.createElement(Host));
+    await waitFor(() => expect(getByTestId('probe').textContent).toBe('deal-A|1|true|false'));
+
+    // A→B inside a transition (B suspends, nothing commits), then straight back to A.
+    act(() => { startTransition(() => setId('deal-B')); });
+    act(() => { setId('deal-A'); });
+    release();
+    await waitFor(() => expect(getByTestId('probe').textContent).toBe('deal-A|1|true|false'));
+
+    // The failure scenario: a refresh for the committed id was dropped as "stale"
+    // because the discarded render had moved the active-id ref to B.
+    act(() => { notifyEngineOutputsChanged('deal-A'); });
+    await waitFor(() => expect(getByTestId('probe').textContent).toMatch(/^deal-A\|[2-9]\|true\|false$/));
+  });
 });
 
 // QA round 6 review pass 3 (F18 / F21) — the reset on an id change happens during

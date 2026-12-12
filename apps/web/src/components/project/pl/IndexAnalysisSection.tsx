@@ -521,13 +521,9 @@ function Row({
 }
 
 export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
-  const { outputs, settled: outputsSettled, loading: outputsLoading } = useEngineOutputs(dealId);
+  const { outputs, settled: outputsSettled } = useEngineOutputs(dealId);
   const { deal } = useDeal(dealId);
-  const {
-    baseline: historicalBaseline,
-    settled: baselineSettled,
-    loading: baselineLoading,
-  } = useHistoricalBaseline(dealId);
+  const { baseline: historicalBaseline, settled: baselineSettled } = useHistoricalBaseline(dealId);
   const [marketData, setMarketData] = useState<MarketDataAPIResponse | null>(null);
   // Review pass 2 (F10) — the market fetch has completed for this deal: one of
   // the three flags the shared index-span gate reads (`indexSeriesSpanReady`).
@@ -870,10 +866,9 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   // tab's caption agree in both states (a document-only deal prints its
   // document span on both; nothing settled prints a span on neither).
   // Review pass 2 (F10) — the ONE gate the Market tab also passes
-  // (`indexSeriesSpanReady`), the market fetch and both loading flags included.
-  const seriesSpan = indexSeriesSpanReady({
-    marketSettled, outputsSettled, outputsLoading, baselineSettled, baselineLoading,
-  })
+  // (`indexSeriesSpanReady`), the market fetch included. Review pass 4 (F31):
+  // the three settled flags only — a same-deal refresh keeps the span.
+  const seriesSpan = indexSeriesSpanReady({ marketSettled, outputsSettled, baselineSettled })
     ? indexSeriesSpan(seriesInputs)
     : null;
   const marketTitle = market.segment

@@ -511,8 +511,12 @@ export function stripPipelineFilterNote(detail: string | null | undefined, note:
  * projects (1,137 rooms) are existing inventory and are not counted as new
  * supply.") is rendered by the card's own footnote; remove it from the footer.
  */
+// Review pass 4 (F24): the worker appends " (N read from the same sentence as a
+// named renovation project)" before the period when any sibling was inferred
+// (the live b67bfdee shape); the clause is part of the sentence and is stripped
+// with it — the card's own footnote carries the disclosure instead.
 export const RENOVATION_SENTENCE_RE =
-  /\d[\d,]* listed renovation projects? ?(?:\([^)]*\))? (?:is|are) existing inventory and (?:is|are) not counted as new supply\.?/g;
+  /\d[\d,]* listed renovation projects? ?(?:\([^)]*\))? (?:is|are) existing inventory and (?:is|are) not counted as new supply(?: \(\d+ read from the same sentence as a named renovation project\))?\.?/g;
 
 export function stripRenovationSentence(detail: string): string {
   return detail.replace(RENOVATION_SENTENCE_RE, ' ').replace(/\s{2,}/g, ' ').trim();
@@ -1609,11 +1613,21 @@ export function SupplyPipeline({
   const renovations = supply?.renovation_hotels ?? [];
   const renovationRooms =
     supply?.renovation_rooms_listed ?? renovations.reduce((acc, h) => acc + (h.keys ?? 0), 0);
+  // Review pass 4 (F24) — the worker marks each renovation row `basis`
+  // "stated" (its own evidence says renovation) or "inferred" (read from the
+  // same sentence as a named renovation project); the footnote discloses the
+  // inferred count exactly as the worker's sentence does, so stripping that
+  // sentence from the footer loses nothing.
+  const renovationInferred = renovations.filter((h) => h.basis === 'inferred').length;
   const renovationNote =
     renovations.length > 0
       ? `${renovations.length} listed renovation ${plural(renovations.length, 'project', 'projects')}${
           renovationRooms > 0 ? ` (${renovationRooms.toLocaleString('en-US')} rooms)` : ''
-        } ${renovations.length === 1 ? 'is' : 'are'} existing inventory, not new supply`
+        } ${renovations.length === 1 ? 'is' : 'are'} existing inventory, not new supply${
+          renovationInferred > 0
+            ? ` (${renovationInferred} read from the same sentence as a named renovation project)`
+            : ''
+        }`
       : null;
   return (
     <SectionCard title="Supply Pipeline" note="CoStar Hospitality">
@@ -2248,7 +2262,7 @@ export default function MarketTab({ projectId }: { projectId: number | string })
     (dealProv?.engines?.[engine]?.[path]?.state as ValueState | undefined) ?? fallback;
 
   // Engine outputs — entry basis / cap for the comps context callouts.
-  const { outputs, loading: outputsLoading, settled: outputsSettled } = useEngineOutputs(dealId);
+  const { outputs, settled: outputsSettled } = useEngineOutputs(dealId);
   // QA round 6 (Sam, 2026-12-11) — the Index Analysis series span the Index
   // Summary link and the sub-tab caption print ("2019–2030"), from the SAME
   // inputs the Index Analysis subtitle derives it from (`indexSeriesInputs` /
@@ -2262,11 +2276,9 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   // print here exactly as the Index Analysis subtitle prints it; and the
   // baseline's own `settled` flag, so a null baseline is never read as "no
   // documents" while its request is still in flight.
-  const {
-    baseline: historicalBaseline,
-    loading: baselineLoading,
-    settled: baselineSettled,
-  } = useHistoricalBaseline(liveDeal ? dealId : null);
+  const { baseline: historicalBaseline, settled: baselineSettled } = useHistoricalBaseline(
+    liveDeal ? dealId : null,
+  );
   const entryPerKey = getEngineField<number>(outputs, 'capital', 'price_per_key') ?? null;
   const entryCapRaw = getEngineField<number>(outputs, 'capital', 'entry_cap_rate') ?? null;
   const exitCapRaw = getEngineField<number>(outputs, 'returns', 'exit_cap_rate') ?? null;
@@ -2279,10 +2291,9 @@ export default function MarketTab({ projectId }: { projectId: number | string })
   const strTrend = marketData?.str_trend ?? null;
   // Review pass 2 (F10) — the ONE gate the Index Analysis subtitle also passes
   // (`indexSeriesSpanReady`): the two surfaces cannot disagree on whether to
-  // print the span.
-  const indexSeriesInputsLoaded = indexSeriesSpanReady({
-    marketSettled, outputsSettled, outputsLoading, baselineSettled, baselineLoading,
-  });
+  // print the span. Review pass 4 (F31): settled flags only — a same-deal
+  // refresh keeps the span; a first load or an id switch hides it.
+  const indexSeriesInputsLoaded = indexSeriesSpanReady({ marketSettled, outputsSettled, baselineSettled });
   const seriesSpan = indexSeriesInputsLoaded ? indexSeriesSpan(indexSeriesInputs(outputs, historicalBaseline, strTrend)) : null;
   const hasStr = !!(strTrend && (strTrend.subject_occupancy_pct != null || strTrend.subject_adr_usd != null));
   const derivedComp = deriveCompSet(strTrend);

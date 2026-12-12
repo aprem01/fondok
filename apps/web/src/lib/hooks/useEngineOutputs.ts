@@ -137,9 +137,12 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   const [servedId, setServedId] = useState(currentId);
   const switching = servedId !== currentId;
   if (switching) {
+    // State only — review pass 4 (F23): no ref is written during render. A
+    // render can be thrown away before it commits (an interrupted A→B→A
+    // transition); a ref moved to B in that render would outlive it and every
+    // later refresh for the committed A would be dropped as "stale" (loading
+    // stuck true). The refs are re-synced in commit-phase code below.
     setServedId(currentId);
-    activeIdRef.current = currentId;
-    previousRef.current = null;
     setSettled(false);
     setOutputs(null);
     setPrevious(null);
@@ -148,8 +151,20 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
     setLoading(false);
   }
 
+  // F23 — commit-phase ref sync: the id this committed tree serves, and the
+  // "previous" snapshot belongs to it alone.
+  useEffect(() => {
+    if (activeIdRef.current !== currentId) previousRef.current = null;
+    activeIdRef.current = currentId;
+  }, [currentId]);
+
   const refresh = useCallback(async () => {
     const id = String(dealId);
+    // F23 — `refresh` is only ever called for the committed id (the effect
+    // below, the cross-component subscription, or a consumer): re-sync first,
+    // so a response is never dropped because a discarded render moved the ref.
+    if (activeIdRef.current !== id) previousRef.current = null;
+    activeIdRef.current = id;
     if (!isWorkerConnected() || !dealId) {
       // F21 — nothing to fetch for this id: nothing is loading either.
       setLoading(false);

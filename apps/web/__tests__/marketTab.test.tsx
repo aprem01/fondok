@@ -180,7 +180,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   return {
     ...actual,
     useEngineOutputs: () => ({
-      outputs: mockOutputs, previous: null, loading: false, settled: mockOutputsSettled, lastRunAt: null, refresh: vi.fn(),
+      outputs: mockOutputs, previous: null, loading: mockOutputsLoading, settled: mockOutputsSettled, lastRunAt: null, refresh: vi.fn(),
     }),
   };
 });
@@ -193,8 +193,11 @@ vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }
 // baseline can be exercised.
 let mockBaseline: unknown = null;
 let mockBaselineSettled = true;
+// Review pass 4 (F31): `loading` is a same-deal refresh and must not hide the span.
+let mockOutputsLoading = false;
+let mockBaselineLoading = false;
 vi.mock('@/lib/hooks/useHistoricalBaseline', () => ({
-  useHistoricalBaseline: () => ({ baseline: mockBaseline, loading: false, settled: mockBaselineSettled }),
+  useHistoricalBaseline: () => ({ baseline: mockBaseline, loading: mockBaselineLoading, settled: mockBaselineSettled }),
 }));
 
 import MarketTab from '@/components/project/MarketTab';
@@ -213,6 +216,8 @@ beforeEach(() => {
   mockOutputsSettled = true;
   mockBaseline = null;
   mockBaselineSettled = true;
+  mockOutputsLoading = false;
+  mockBaselineLoading = false;
   engineRunSpy.mockClear();
   vi.mocked(api.deals.update).mockClear();
   // Review pass 2 (F10): a test may hold the market fetch pending; every test starts resolved.
@@ -815,6 +820,39 @@ describe('MarketTab — the index series span is computed, never hard-coded (QA 
     expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
     expect(screen.queryByText(/Nautilus Sonesta|The Betsy Hotel/)).toBeNull();
     await waitFor(() => expect(vi.mocked(api.market.data)).toHaveBeenCalledWith('deal-uuid-2', expect.anything()));
+  });
+
+  it('F31 — a same-deal refresh (settled, loading) keeps the span on both surfaces', async () => {
+    // A re-run / an engine-outputs change flips `loading` while `settled` stays
+    // true for this deal: the span the settled inputs already gave stays put.
+    mockOutputs = kimptonOutputs();
+    mockOutputsSettled = true;
+    mockOutputsLoading = true;
+    mockBaselineSettled = true;
+    mockBaselineLoading = true;
+    const { container } = mount();
+    expect(await screen.findByText('Full 2019–2030 series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2033');
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    expect(await screen.findByText('Subject vs. competitive set · 2019–2030')).toBeInTheDocument();
+    expect(await screen.findByText('Historical and forecast index series, 2019–2030')).toBeInTheDocument();
+  });
+
+  it('F31 — a first load (loading, not settled) still hides the span on both surfaces', async () => {
+    mockOutputs = kimptonOutputs();
+    mockOutputsSettled = false;
+    mockOutputsLoading = true;
+    const { container } = mount();
+    expect(await screen.findByText('Full series in Index Analysis →')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('2019');
+    cleanup();
+    nav.params = new URLSearchParams('tab=market&sub=index-analysis');
+    mount();
+    expect(await screen.findByText('Historical and forecast index series')).toBeInTheDocument();
+    expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
+    expect(screen.queryByText(/Subject vs\. competitive set ·/)).toBeNull();
   });
 
   it('while the historical baseline has not settled the Market tab omits the span (a null baseline is not "no documents")', async () => {

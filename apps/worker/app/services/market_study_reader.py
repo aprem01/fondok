@@ -856,19 +856,23 @@ _STAGE_WORD_TOKENS = (
 #: The SUPPLY-stage words alone (no renovation / closed words): a printed stage
 #: cell leads with one ("UNDER CONSTRUCTION", "Final Planning", "Planned").
 _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | NOT_PIPELINE_STATUS_TOKENS
-#: Review pass 3 (F16 / F20) — the SUPPLY stages only (never open / existing /
-#: operating): a lead from these can be a printed stage cell by itself.
-_SUPPLY_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
+#: Review pass 3 / 4 (F16, F20, F25) — the EXPLICIT supply-stage leads that make
+#: a printed stage cell by themselves (never open / existing / operating, and —
+#: F25 — never the everyday pipeline words "opening", "delivered", "deferred",
+#: "abandoned" that ride along in PIPELINE_TOKENS).
+_SUPPLY_STAGE_LEADS = frozenset({"uc", "planned", "proposed", "prospective", "unentitled", "early"})
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
     ("under", "construction"),
     ("final", "planning"),
     ("under", "development"),
 )
-#: Cell separators: em / en dash, hyphen, colon, semicolon, brackets, slash, pipe, comma.
-_CELL_SEPARATOR_RE = re.compile("[—–\\-:;()/|,]")  # noqa: RUF001 — the dashes CoStar prints
-#: The first word, then a cell separator ("PLANNED — …", "Proposed (2027)", "Planned: …").
-_LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–\\-:;()/|,]+\\s*[—–\\-:;()/|,]")  # noqa: RUF001
+#: Cell separators: em / en dash, a SPACED hyphen, colon, semicolon, brackets,
+#: slash, pipe, comma. F25: a hyphen inside a word ("Under-Renovation") is not
+#: a separator.
+_CELL_SEPARATOR_RE = re.compile("[—–:;()/|,]|\\s-\\s|\\s-(?=\\S)|(?<=\\S)-\\s")  # noqa: RUF001 — the dashes CoStar prints
+#: The first word, then a cell separator ("PLANNED — …", "Proposed (2027)", "Planned: …", "Planned - 2027").
+_LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–:;()/|,]+\\s*(?:[—–:;()/|,]|-\\s|\\s-)")  # noqa: RUF001
 
 
 def _is_printed_stage_cell(text: str) -> bool:
@@ -891,9 +895,9 @@ def _is_printed_stage_cell(text: str) -> bool:
     # repositioning …", "UC") is a printed stage whatever its case, its length
     # or the note after it. A single stage word standing as the cell ("Planned",
     # "PLANNED — full renovation and re-opening", "Proposed (2027)") is one too.
-    if toks[0] == "uc" or any(tuple(toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
+    if any(tuple(toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
         return True
-    if toks[0] in _SUPPLY_STAGE_TOKENS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
+    if toks[0] in _SUPPLY_STAGE_LEADS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
         return True
     # Everything else must be short to be a cell at all.
     if len(words) > SIBLING_FRAGMENT_MAX_WORDS:
@@ -905,7 +909,7 @@ def _is_printed_stage_cell(text: str) -> bool:
         # "existing hotel closed for a refurbishment").
         return not _is_renovation(text)
     upper_style = text == text.upper() and any(c.isalpha() for c in text)
-    return upper_style and bool(set(toks) & _SUPPLY_STAGE_TOKENS) and not _is_renovation(text)
+    return upper_style and bool(set(toks) & _SUPPLY_STAGE_LEADS) and not _is_renovation(text)
 
 
 def _is_sentence_fragment(raw: str) -> bool:

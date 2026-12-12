@@ -2658,7 +2658,13 @@ export interface MarketPipelineHotel {
 /** QA round 6 (Sam, 2026-12-11) — a listed project the worker read as an
  *  EXISTING hotel under renovation / temporarily closed (bucket `renovation`):
  *  not pipeline supply, never in a stage row. Same shape as a pipeline hotel. */
-export type MarketRenovationHotel = Omit<MarketPipelineHotel, 'bucket'> & { bucket?: 'renovation' | null };
+export type MarketRenovationHotel = Omit<MarketPipelineHotel, 'bucket'> & {
+  bucket?: 'renovation' | null;
+  /** QA round 6 review — "stated": its own evidence carries the renovation
+   *  language; "inferred": read from the same sentence as a named renovation
+   *  project (the worker's sibling rule). Absent on an older worker. */
+  basis?: 'stated' | 'inferred' | null;
+};
 
 /** How a multi-market pipeline export was narrowed to the deal's market. */
 export interface MarketPipelineFilter {

@@ -320,12 +320,8 @@ export interface IndexSeriesGateFlags {
   marketSettled: boolean;
   /** `useEngineOutputs`: the first fetch for THIS deal id has completed. */
   outputsSettled: boolean;
-  /** `useEngineOutputs.loading` — a re-run refresh in flight. */
-  outputsLoading: boolean;
   /** `useHistoricalBaseline`: the fetch for THIS deal id has completed (or there was nothing to fetch). */
   baselineSettled: boolean;
-  /** `useHistoricalBaseline.loading`. */
-  baselineLoading: boolean;
 }
 
 /**
@@ -338,7 +334,12 @@ export interface IndexSeriesGateFlags {
  * expression they can never disagree about whether to show it.
  */
 export function indexSeriesSpanReady(f: IndexSeriesGateFlags): boolean {
-  return f.marketSettled && f.outputsSettled && !f.outputsLoading && f.baselineSettled && !f.baselineLoading;
+  // Review pass 4 (F31): the three SETTLED flags only. `loading` is a
+  // same-deal refresh (a re-run, an engine-outputs change) — the span the
+  // settled inputs already gave stays on the page rather than blinking out and
+  // back for every refresh; `settled` alone goes false on a first load and on
+  // an id switch, which is when the span must hide.
+  return f.marketSettled && f.outputsSettled && f.baselineSettled;
 }
 
 /** "TTM May 2025" — the header of the dedicated STR TTM column, from the
