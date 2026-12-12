@@ -171,39 +171,23 @@ FINAL_PLANNING_TOKENS = frozenset({"final"})
 #: construction — is a planned-stage status (CoStar lists "Unentitled" and
 #: "Entitled" side by side; neither is construction).
 PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "entitled", "prospective", "early", "deferred"})
-#: Review pass 5 (F36): "Under Const." — CoStar's abbreviated cell.
-CONSTRUCTION_TOKENS = frozenset({"construction", "const"})
 NOT_PIPELINE_STATUS_TOKENS = frozenset(
     {"abandoned", "canceled", "cancelled", "completed", "delivered", "open", "opened", "existing", "operating"}
 )
 #: Review pass 10 (F61): "complete" is a delivered outcome in a STATUS cell
-#: ("Construction: complete", F52) but an everyday word in prose ("the complete
+#: ("Construction: complete") but an everyday word in prose ("the complete
 #: 140-room SLS South Beach", "Complete gut rehab of the tower"), so it is
-#: tested only in the status reading (``_is_not_pipeline``) and kept out of
-#: ``NOT_PIPELINE_STATUS_TOKENS`` — which also feeds the printed-cell and
-#: sentence-fragment word sets.
+#: kept out of ``NOT_PIPELINE_STATUS_TOKENS``, which also feeds the
+#: printed-cell and sentence-fragment word sets.
 STATUS_ONLY_NOT_PIPELINE_TOKENS = frozenset({"complete"})
-#: Every outcome word that dismisses a status as not pipeline — read only where
-#: a status cell states its outcome (``_read_status``): the cell's first word
-#: ("Delivered", "Existing", "Complete"), or the first word after the stage
-#: ("Construction Completed", "Under Construction (complete)", "U/C: delivered").
+#: The outcome words a status cell can BE ("Delivered", "Existing", "Open",
+#: "Complete" — ``_read_status``): the project is not pipeline.
 STATUS_OUTCOME_TOKENS = NOT_PIPELINE_STATUS_TOKENS | STATUS_ONLY_NOT_PIPELINE_TOKENS
-#: … the completion words, an outcome wherever they stand ("Project cancelled",
-#: "Since delivered", "Under Construction (complete)"). "open" / "existing" /
-#: "operating" are an outcome only as the cell's first word ("Now open",
-#: "Existing"): inside a note they describe the site ("U/C — existing structure
-#: retained", "expected to open Q3 2026").
+#: The completion words that can follow a construction stage name ("Under
+#: Construction (complete)", "U/C: delivered", "Construction Completed").
 NOTE_OUTCOME_TOKENS = frozenset(
     {"complete", "completed", "delivered", "opened", "abandoned", "canceled", "cancelled"}
 )
-#: Review pass 9 (F52) / 12 — words that say the work is NOT (or not yet)
-#: under way: on hold / stalled / paused / halted / suspended, or not started
-#: ("start 2027", "pending financing", "awaiting permits"). A cell carrying one
-#: beside a stage is ``ambiguous`` (``_read_status``): disclosed, never summed.
-#: "financing secured" / "started Q1 2026" carry none of them.
-CONSTRUCTION_HOLD_TOKENS = frozenset({"hold", "stalled", "paused", "halted", "suspended"})
-CONSTRUCTION_NOT_STARTED_TOKENS = frozenset({"start", "starts", "starting", "pending", "awaiting"})
-NOT_UNDER_WAY_NOTE_LEADS = CONSTRUCTION_HOLD_TOKENS | CONSTRUCTION_NOT_STARTED_TOKENS
 #: QA round 6 (Sam, 2026-12-11, deal b67bfdee, doc 9f4630fa) — renovation
 #: language in a listed project's EVIDENCE (the status ref's ``raw_text``, or
 #: the name / rooms refs' when the project has no status ref) or in its status
@@ -312,7 +296,10 @@ _STAGE_CELLS: dict[tuple[str, ...], Bucket] = {
     ("pre", "planning"): "planned",
     ("preplanning",): "planned",
     ("in", "planning"): "planned",
-    **{(t,): "planned" for t in PLANNED_TOKENS},
+    # Review pass 14: never "Early" or "Deferred" alone — "Early 2027" is a
+    # timing, and a deferred project is shelved (like "Under Construction (on
+    # hold)", disclosed rather than summed).
+    **{(t,): "planned" for t in PLANNED_TOKENS - {"early", "deferred"}},
 }
 #: The construction stages a completion word can follow ("Under Construction
 #: (complete)", "U/C: delivered", "Construction Completed") — a delivered project.
@@ -323,18 +310,12 @@ _STATUS_FILLER = frozenset({"status", "currently", "now", "project", "since"})
 #: Date / estimate words set aside before the vocabulary lookup ("Under
 #: Construction (est. Q2 2026)", "Construction 2026"). An OUTCOME with one is
 #: not an outcome: "Open Q3 2026" / "Delivered 2027" may be in the future.
+#: Review pass 14: a stage with an opening / delivery date ("U/C (opens
+#: 2027)", "UC — 2024 delivery") is not a stage name — the date may already
+#: have passed, so the row is disclosed.
 _STATUS_DATE_RE = re.compile(r"^(?:(?:19|20)\d{2}|q[1-4]|h[12]|est|estimated|expected)$")
 
-#: The expected-opening word a dated stage cell can carry.
-_OPENING_WORDS = frozenset({"opening", "opens", "open", "delivery", "delivers", "delivering"})
-
 StatusReading = Literal["under_construction", "final_planning", "planned", "outcome"]
-
-
-def _status_tokens(status: str) -> list[str]:
-    """The tokens of a status cell with the cell separators (dashes, colons,
-    brackets, slashes, pipes, commas) read as spaces (F52 / F60)."""
-    return _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
 
 
 def _status_words(status: str) -> tuple[list[str], bool]:
@@ -359,10 +340,6 @@ def _read_status(status: str) -> StatusReading | None:
     if key in _STAGE_CELLS:
         return _STAGE_CELLS[key]  # type: ignore[return-value]
     if dated:
-        # A stage with its expected opening date ("U/C (opens 2027)",
-        # "Planned — opening 2027", "Under Construction — delivery Q2 2026").
-        if len(key) > 1 and key[-1] in _OPENING_WORDS and key[:-1] in _STAGE_CELLS:
-            return _STAGE_CELLS[key[:-1]]  # type: ignore[return-value]
         return None
     if len(key) == 1 and key[0] in STATUS_OUTCOME_TOKENS:
         return "outcome"
@@ -932,8 +909,10 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "renovation"
     # Review pass 9 (F53) / 13: a "Construction — adaptive reuse / renovation of
     # the former bank tower" cell is prose for the regex (F49), but when the
-    # extractor STATED a status (a stage, or one the reader discloses as
-    # unread — "Under Construction (on hold)") and the cell leads with the
+    # extractor STATED a status that is a stage or one the reader discloses as
+    # unread ("Under Construction (on hold)") — never an outcome word, which
+    # would drop an existing hotel closed for renovation from every list —
+    # and the cell leads with the
     # construction word then a dash / colon / bracket (not the comma-led Raleigh
     # sentence), the status decides — as "Under Construction — …" does by its
     # phrase lead.
@@ -941,7 +920,12 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         evidence
         and not _is_printed_stage_cell(evidence)
         and _is_renovation(evidence)
-        and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and status and status.strip())
+        and not (
+            _CONSTRUCTION_DASH_LEAD_RE.match(evidence)
+            and status
+            and status.strip()
+            and _read_status(status) != "outcome"
+        )
     ):
         return "renovation"
     if not status or not status.strip():
@@ -1065,6 +1049,8 @@ _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
 #: slash, pipe, comma. F25: a hyphen inside a word ("Under-Renovation") is not
 #: a separator.
 _CELL_SEPARATOR_RE = re.compile("[—–:;()/|,]|\\s-\\s|\\s-(?=\\S)|(?<=\\S)-\\s")  # noqa: RUF001 — the dashes CoStar prints
+#: A leading label word and its punctuation ("Status: ", "Currently ").
+_LABEL_PREFIX_RE = re.compile(r"^\s*(?:(?:status|currently|now|project|since)\b[\s:;,]*)+", re.IGNORECASE)
 #: The first word, then a cell separator ("PLANNED — …", "Proposed (2027)", "Planned: …", "Planned - 2027").
 _LEAD_THEN_SEPARATOR_RE = re.compile("^\\s*[^\\s—–:;()/|,]+\\s*(?:[—–:;()/|,]|-\\s|\\s-)")  # noqa: RUF001
 
@@ -1089,14 +1075,21 @@ def _is_printed_stage_cell(text: str) -> bool:
     # repositioning …", "UC") is a printed stage whatever its case, its length
     # or the note after it. A single stage word standing as the cell ("Planned",
     # "PLANNED — full renovation and re-opening", "Proposed (2027)") is one too.
-    # Review pass 13: a leading label word ("Status: Under Construction — …")
-    # does not hide the phrase lead — the status reader skips it too.
-    lead_toks = toks
-    while lead_toks and lead_toks[0] in _STATUS_FILLER:
-        lead_toks = lead_toks[1:]
+    # Review pass 13 / 14: a leading label word ("Status: Under Construction —
+    # …", "Status: Planned — …") does not hide the lead of a short cell, or of
+    # a cell whose stage is followed by a separator — the status reader skips
+    # it too. A long sentence that opens with one
+    # ("Currently under construction is a full renovation of the Delano …") is
+    # prose for the renovation regex.
+    lead_text = _LABEL_PREFIX_RE.sub("", text)
+    head = _CELL_SEPARATOR_RE.split(lead_text, maxsplit=1)[0]
+    if not (len(words) <= SIBLING_FRAGMENT_MAX_WORDS or (head != lead_text and len(head.split()) <= 3)):
+        lead_text = text
+    lead_toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(lead_text))) or toks
+    lead_words = lead_text.split() or words
     if any(tuple(lead_toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
         return True
-    if toks[0] in _SUPPLY_STAGE_LEADS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
+    if lead_toks[0] in _SUPPLY_STAGE_LEADS and (len(lead_words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(lead_text)):
         return True
     # Review pass 8 (F49): a single-word "Construction" cell (optionally with a
     # year) is printed; "Construction, renovation and reopening of the Raleigh
@@ -1126,12 +1119,13 @@ def _is_sentence_fragment(raw: str) -> bool:
         return False
     if set(_tokens(raw)) & _STAGE_WORD_TOKENS:
         return False
-    # Review pass 11 / 12: a cell LED by an outcome word — "Complete",
+    # Review pass 11 / 14: a cell LED by an outcome word — "Complete",
     # "(Complete)", "Complete, 2025" (F61: "complete" is a status-only word,
     # kept out of the shared stage-word set) — is a printed status, not a prose
     # fragment: it never inherits a renovation sibling. "the complete 140-room
     # SLS South Beach" is still a fragment.
-    if _read_status(raw) == "outcome":
+    cell_words, _dated = _status_words(raw)
+    if cell_words and cell_words[0] in STATUS_OUTCOME_TOKENS:
         return False
     return DEVELOPMENT_LANGUAGE_RE.search(raw) is None
 

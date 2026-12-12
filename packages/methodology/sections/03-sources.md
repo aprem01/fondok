@@ -778,20 +778,21 @@ the reading is traceable.
 
 A listed project's status is read against a closed vocabulary before its keys are summed. It counts
 in a stage only when the status is a stage name: Under Construction (also U/C, Under Const., In
-Construction, Under Development, Construction), Final Planning, or Planned (also Proposed,
-Planning, Early Planning, Pre-Planning, In Planning, Early, Entitled, Unentitled, Prospective, Deferred). A leading label word
-("Status:", "Currently") and a date or estimate ("2026", "Q2", "est.") are set aside, and a stage
-with its expected opening still counts ("U/C (opens 2027)", "Planned — opening 2027"). A status that
-is an undated outcome word (Delivered, Existing, Open, Opened, Complete, Abandoned, Cancelled), or a
+Construction, Under Development, Construction, Const.), Final Planning (also Final, Planning —
+Final), or Planned (also Proposed, Planning, Early Planning, Pre-Planning, In Planning, Entitled,
+Unentitled, Prospective). A leading label word ("Status:", "Currently") and a bare date or estimate
+("2026", "Q2", "est.") beside the stage name are set aside. A status that is an undated outcome word
+(Delivered, Existing, Open, Opened, Operating, Complete, Completed, Abandoned, Cancelled), or a
 construction stage followed by a completion word ("Under Construction (complete)"), is not
 pipeline. Hotels named in a renovation sentence are existing inventory closed for renovation and are
 never counted as new supply. Every other status is never summed, whatever list the project sits in:
 a stage name with a note ("Under Construction — conversion of existing office building", "Under
-Construction (on hold)"), a dated outcome that may lie in the future ("Open Q3 2026", "Opened 2025"),
-or anything else ("Opening 2026", "Demolished"). The detail names those projects ("Stage not read
-for N listed projects (…): they are shown with the status as printed and counted in no stage."),
-and the Supply Pipeline table shows each with its status as printed. Only a project with no status
-at all takes the stage of the report list it was read from.
+Construction (on hold)"), a stage with an opening or delivery date ("U/C (opens 2027)" — the date may
+already have passed), a dated outcome ("Open Q3 2026", "Opened 2025"), a timing or a shelved project
+("Early 2027", "Deferred"), or anything else ("Opening 2026", "Demolished"). The detail names those
+projects ("Stage not read for N listed projects (…): they are shown with the status as printed and
+counted in no stage."), and the Supply Pipeline table shows each with its status as printed. Only a
+project with no status at all takes the stage of the report list it was read from.
 
 :::
 
