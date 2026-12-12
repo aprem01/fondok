@@ -1864,141 +1864,48 @@ def test_review_pass20_disclosure_follows_the_web_merge_and_the_refused_scan_mat
     _live_shape_holds()
 
 
-def test_review_pass21_qualified_uc_groups_and_measures_are_not_rooms() -> None:
-    """Review pass 21 — (1) ``under_construction.on_hold.rooms = 300`` with no
-    project name is a stated on-hold figure: never summed into the stage as a
-    nameless project, and named in the detail; (2) a "supply" path figure that
-    is a duration is neither a stage room count nor a refused total; (3) the
-    merge keeps the renovation flag of the copy whose status it keeps, and reads
-    blank as JavaScript's ``trim`` does."""
-    from app.services.market_study_reader import _JS_TRIM, refused_total_sentence
 
-    base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    # (1)
-    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.on_hold.rooms", 300, page=19)]
-    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert s.under_construction_rooms == base.under_construction_rooms
-    assert all((h.name or "") != "" or h.keys != 300 for h in s.pipeline_hotels or [])
-    assert s.detail is not None and refused_total_sentence([("under construction on hold rooms", 300)]) in s.detail
-    # a NAMED project whose slug happens to carry a qualifier is still a project
-    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.hold_house.name", "Hold House", page=19),
-            _row("under_construction.hold_house.rooms", 120, page=19)]
-    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert any(h.name == "Hold House" and h.keys == 120 for h in s.pipeline_hotels or [])
-    assert s.detail is None or "Not read as a stage total" not in s.detail
-    # (2)
-    rows = [*STATED_ROWS, *UC_ROWS, _row("market_study.supply.under_construction_delivered_months", 18, page=15)]
-    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert s.under_construction_rooms == base.under_construction_rooms
-    assert s.detail == base.detail
-    # (3)
-    assert "\u00a0".strip(_JS_TRIM) == "" and "\u200b".strip(_JS_TRIM) == "\u200b"
-    _live_shape_holds()
-
-
-def test_review_pass22_nested_qualifier_slugs_one_name_rule_and_the_merge_path() -> None:
-    """Review pass 22 — (1) a nested or hyphenated qualifier slug is a stated
-    figure too; (2) the collector and the refused scan read a group's name the
-    same way (first name row, per document), so a qualified figure is never
-    dropped by both; (3) year / nights / average words are never rooms; (4) the
-    merge, run through ``read_supply_growth``, keeps the renovation flag of the
-    copy whose status it shows."""
+def test_review_pass21_to_25_refused_scan_measures_exports_and_the_merge() -> None:
+    """Review passes 21-25 — the refused-figure scan only NAMES a figure, never
+    counts one: (1) a duration / rate / money figure under a "supply" path is
+    never quoted as rooms, while a qualified room figure still is (also with a
+    trailing period word); (2) a spreadsheet's figure is quoted only when the
+    document names the deal's market; (3) the merge, run through
+    ``read_supply_growth``, keeps the renovation flag of the copy whose status
+    it shows, and reads blank as JavaScript's ``trim``."""
     from dataclasses import replace as dc_replace
 
-    from app.services.market_study_reader import refused_total_sentence, renovation_noted_sentence
+    from app.services.market_study_reader import _JS_TRIM, renovation_noted_sentence
 
     base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+
+    def run(*extra: FieldRow):
+        return read_supply_growth([*STATED_ROWS, *UC_ROWS, *extra], has_documents=True, as_of_year=AS_OF,
+                                  market_terms=["Miami Beach"])
+
     # (1)
-    for path in ("under_construction.on_hold.total.rooms", "under_construction.on-hold.rooms"):
-        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, _row(path, 300, page=19)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.under_construction_rooms == base.under_construction_rooms, path
-        assert not any(h.keys == 300 for h in s.pipeline_hotels or []), path
-        assert s.detail is not None and "Not read as a stage total" in s.detail and "(300)" in s.detail, path
-    # (2) a name in ANOTHER document, and a blank first name, leave the group nameless.
-    other_doc = dc_replace(_row("under_construction.on_hold.name", "Hold Tower", page=19), doc_id="doc-other")
-    for extra in ([other_doc], [_row("under_construction.on_hold.name", "", page=19),
-                                _row("under_construction.on_hold.name", "Hold Tower", page=19)]):
-        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, *extra, _row("under_construction.on_hold.rooms", 300, page=19)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.under_construction_rooms == base.under_construction_rooms
-        assert s.detail is not None and refused_total_sentence([("under construction on hold rooms", 300)]) in s.detail
-    # (3)
-    for path, v in (("market_study.supply.under_construction_delivered_year", 2025),
+    for path, v in (("market_study.supply.under_construction_delivered_months", 18),
+                    ("market_study.supply.under_construction_on_hold_cost_per_key", 450000),
                     ("market_study.supply.planned_deferred_years", 3),
-                    ("market_study.supply.under_construction_avg_rooms_per_project", 180)):
-        s = read_supply_growth([*STATED_ROWS, *UC_ROWS, _row(path, v, page=15)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.under_construction_rooms == base.under_construction_rooms, path
-        assert s.detail == base.detail, path
-    # (4) a blank-status list copy first, the renovation-noted copy second.
+                    ("market_study.supply.under_construction_on_hold_avg_rooms_per_project", 180)):
+        assert run(_row(path, v, page=15)).detail == base.detail, path
+    for path in ("market_study.supply.under_construction_on_hold", "market_study.supply.planned_rooms_on_hold_latest_quarter"):
+        s = run(_row(path, 300, page=15))
+        assert s.detail is not None and "Not read as a stage total" in s.detail and "(300)" in s.detail, path
+        assert s.under_construction_rooms == base.under_construction_rooms
+    # (2)
+    sheet = _row("market_study.supply.planned_rooms_on_hold", 300, page=1)
+    assert run(dc_replace(sheet, doc_name="Orlando Supply.xlsx", doc_id="doc-x")).detail == base.detail
+    s = run(dc_replace(sheet, doc_name="Miami Beach Supply.xlsx", doc_id="doc-x"))
+    assert s.detail is not None and "(300)" in s.detail
+    # (3) a blank-status list copy first, the renovation-noted copy second.
     bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
-    rows = [*STATED_ROWS, *UC_ROWS,
-            _row("property_overview.pipeline_hotel_7_name", "Bank Tower Hotel", page=15),
+    s = run(_row("property_overview.pipeline_hotel_7_name", "Bank Tower Hotel", page=15),
             _row("property_overview.pipeline_hotel_7_keys", 200, page=15),
             _row("property_overview.pipeline_hotel_7_status", " ", page=15),
-            *_listed(5, name="Bank Tower Hotel", rooms=200, status="Under Construction", page=19, status_raw=bank)]
-    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+            *_listed(5, name="Bank Tower Hotel", rooms=200, status="Under Construction", page=19, status_raw=bank))
     assert s.stage_unread_rows == 1
     assert s.detail is not None and renovation_noted_sentence(["Bank Tower Hotel"]) in s.detail
     assert "no status" not in s.detail
-    _live_shape_holds()
-
-
-def test_review_pass23_measure_words_only_at_the_end_and_whole_qualifier_slugs() -> None:
-    """Review pass 23 — (1) a duration word only disqualifies a path it ends
-    ("existing_rooms_year_end", "supply_by_year.2025.rooms" stay room totals);
-    (2) a hyphenated nameless project slug that merely contains a qualifier word
-    stays a project; (3) a spreadsheet export's qualified figure is never quoted
-    in the detail (it may be another market's)."""
-    from dataclasses import replace as dc_replace
-
-    base = read_supply_growth([*STATED_ROWS, *UC_ROWS], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    no_existing = [r for r in STATED_ROWS if "existing" not in r.lname and "inventory" not in r.lname]
-    # (1)
-    for path in ("market_study.supply.existing_rooms_year_end", "market_study.supply.current_year_rooms"):
-        s = read_supply_growth([*no_existing, *UC_ROWS, _row(path, 12000, page=15)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.existing_rooms == 12000, path
-    # (2)
-    rows = [r for r in STATED_ROWS if not r.lname.startswith(("market_study.supply.under_construction",
-                                                               "under_construction."))]
-    s = read_supply_growth([*rows, _row("under_construction.the-existing-tower-addition.rooms", 150, page=19)],
-                           has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert s.detail is None or "Not read as a stage total" not in s.detail
-    assert any(h.keys == 150 for h in s.pipeline_hotels or [])
-    # (3) review pass 24: a spreadsheet's qualified figure is still named (never
-    # dropped from both the stage and the disclosure).
-    sheet = dc_replace(_row("under_construction.on_hold.rooms", 300, page=1), doc_name="Miami Beach Supply.xlsx", doc_id="doc-x")
-    s = read_supply_growth([*STATED_ROWS, *UC_ROWS, sheet], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert s.under_construction_rooms == base.under_construction_rooms
-    assert s.detail is not None and "(300)" in s.detail
-    _live_shape_holds()
-
-
-def test_review_pass24_measures_anywhere_and_worded_qualifier_slugs() -> None:
-    """Review pass 24 — (1) a duration / average / per / money word anywhere in
-    a stage path is never a room total; a year only as the last word; (2) a
-    nameless qualifier slug with connective words or a year is a stated figure,
-    never summed into the stage."""
-    no_uc_total = [r for r in STATED_ROWS if not r.lname.startswith(("market_study.supply.under_construction",
-                                                                      "under_construction."))]
-    bare = read_supply_growth(no_uc_total, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert bare.under_construction_rooms is None
-    # (1)
-    for path, v in (("market_study.supply.under_construction_months_to_completion", 18),
-                    ("market_study.supply.under_construction_cost_per_key", 450000),
-                    ("market_study.supply.under_construction_average_rooms", 180),
-                    ("market_study.supply.under_construction_deliveries_per_annum", 120),
-                    ("market_study.supply.under_construction_delivered_year", 2025)):
-        s = read_supply_growth([*no_uc_total, _row(path, v, page=15)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.under_construction_rooms is None, path
-    # (2)
-    for slug in ("closed_for_renovation", "delivered_in_2025", "on_hold_projects"):
-        s = read_supply_growth([*no_uc_total, _row(f"under_construction.{slug}.rooms", 300, page=19)],
-                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-        assert s.under_construction_rooms is None, slug
-        assert not any(h.keys == 300 for h in s.pipeline_hotels or []), slug
-        assert s.detail is not None and "Not read as a stage total" in s.detail and "(300)" in s.detail, slug
+    assert "\u00a0".strip(_JS_TRIM) == "" and "\u200b".strip(_JS_TRIM) == "\u200b"
     _live_shape_holds()

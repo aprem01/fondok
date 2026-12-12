@@ -807,12 +807,10 @@ figure ("planned renovation rooms" are existing rooms closed for works, not new 
 project count, or from another stage's figure, nor from a qualified figure (existing, delivered,
 excluding). A refused room figure that names a stage is named in the detail with its value ("Not read
 as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
-the rooms the listed renovation projects' sentence already states. A figure filed under an
-under-construction group with no project name whose key is such a qualifier ("under construction on
-hold rooms" = 300) is that kind of stated figure, not a nameless project: it is never added to the
-stage, and it is named the same way. A stage figure whose name carries a duration, average, rate or money word
-("under construction delivered months", "… average rooms", "… deliveries per annum", "… cost per
-key"), or ends in a year word ("… delivered year"), is never read as rooms.
+the rooms the listed renovation projects' sentence already states. A duration, rate or money figure
+("under construction delivered months", "… cost per key", "… deferred years") is never named as
+rooms, nor is a per-project average of rooms. A spreadsheet export's figure is named only when the
+document's name carries the deal's market, as an export may cover other markets.
 
 :::
 

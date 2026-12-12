@@ -158,31 +158,33 @@ PIPELINE_TOKENS = frozenset(
     }
 )
 ROOMS_TOKENS = frozenset({"rooms", "keys", "units", "supply", "inventory"})
-#: Review pass 21/23/24 — words that make a figure a duration, an average, a
-#: rate or money, never a room count, wherever they sit in the path
-#: ("supply.under_construction_delivered_months", "…_months_to_completion",
-#: "…_average_rooms", "…_deliveries_per_annum", "…_cost_per_key").
-NON_ROOM_MEASURE_TOKENS = frozenset(
+#: Review pass 21/25 — the refused-figure scan (it only ever NAMES a figure,
+#: never counts one) never quotes a duration, rate or money figure as rooms
+#: ("supply.under_construction_delivered_months = 18"). Words that are a
+#: measure wherever they sit …
+_SCAN_MEASURE_TOKENS = frozenset(
     {
-        "months", "month", "weeks", "week", "days", "nights", "night", "quarter", "quarters", "avg",
-        "average", "per", "rate", "pct", "percent", "share", "ratio", "adr", "revpar", "occupancy",
-        "cost", "costs", "usd", "dollars", "price", "budget",
+        "months", "month", "weeks", "week", "days", "nights", "night", "pct", "percent", "share", "ratio",
+        "rate", "adr", "revpar", "occupancy", "cost", "costs", "usd", "dollars", "price", "budget",
     }
 )
-#: … and words that measure time only as the path's LAST word (after any
-#: trailing year): "…_delivered_year" is a date, "existing_rooms_year_end"
-#: and "supply_by_year.2025.rooms" are room totals.
-TRAILING_MEASURE_TOKENS = frozenset({"year", "years", "yr", "yrs", "day"})
+#: … and words that are one only as the path's last word (after any year).
+_SCAN_TRAILING_MEASURE_TOKENS = frozenset({"year", "years", "yr", "yrs", "day"})
 
 
-def _is_measure_path(tokens: Sequence[str]) -> bool:
-    """Review pass 24 — the path measures something other than a room count.
-    Applied by the stage pickers and the refused-figure scan only; the
-    existing-inventory picker keeps its own rules."""
-    if set(tokens) & NON_ROOM_MEASURE_TOKENS:
+def _scan_measure_path(tokens: Sequence[str]) -> bool:
+    if set(tokens) & _SCAN_MEASURE_TOKENS:
         return True
     rest = [t for t in tokens if not _YEAR_RE.match(t)]
-    return bool(rest) and rest[-1] in TRAILING_MEASURE_TOKENS
+    if rest and rest[-1] in _SCAN_TRAILING_MEASURE_TOKENS:
+        return True
+    # a per-something average of rooms ("avg_rooms_per_project")
+    return any(rest[i] in {"rooms", "keys", "units"} and rest[i + 1] == "per" for i in range(len(rest) - 1))
+
+
+#: Review pass 21 — JavaScript's ``String.prototype.trim`` set, so the merge
+#: mirror treats a blank status exactly as ``MarketTab.mergePipelineHotels``.
+_JS_TRIM = " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 EXISTING_TOKENS = frozenset({"existing", "inventory", "total", "current"})
 SHARE_TOKENS = frozenset({"pct", "percent", "share", "ratio"})
 NOT_SUBMARKET_TOKENS = frozenset(
@@ -776,7 +778,6 @@ def _pick_rooms(
     forbid: frozenset[str] = frozenset(),
     year_mode: Literal["undated", "dated"] = "undated",
     as_of_year: int,
-    refuse_measures: bool = False,
 ) -> tuple[int, str | None, FieldRef] | None:
     """A room count whose path tokens satisfy the rule.
 
@@ -798,7 +799,7 @@ def _pick_rooms(
             continue
         if require_any and not (tokset & require_any):
             continue
-        if tokset & (forbid | GROWTH_TOKENS) or (refuse_measures and _is_measure_path(toks)):
+        if tokset & (forbid | GROWTH_TOKENS):
             continue
         if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
             continue
@@ -993,65 +994,6 @@ def stage_unread(status: str | None, evidence: str | None = None) -> bool:
     return _read_status(status) != "outcome"
 
 
-#: Review pass 16/17/21 — the words that make a stated room figure NOT the
-#: stage's own new supply (works, closures, holds, shelved, delivered, and
-#: qualified totals). The stage pickers refuse them; the detail names them.
-STATED_QUALIFIER_TOKENS = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
-    {
-        "deferred", "abandoned", "canceled", "cancelled", "hold", "suspended", "shelved", "stalled",
-        "paused", "halted", "reopen", "reopening", "reopened", "repositioning", "reposition",
-        "refurbish", "refurbished", "reno", "delivered", "existing", "excluding", "excl",
-    }
-)
-
-
-_QUALIFIER_SLUG_WORDS = STATED_QUALIFIER_TOKENS | frozenset(
-    {
-        "on", "the", "of", "and", "or", "for", "in", "since", "to", "from", "all", "total", "totals", "rooms",
-        "keys", "units", "supply", "temporarily", "closed", "project", "projects", "hotel", "hotels",
-        "property", "properties",
-    }
-)
-
-
-def _uc_stated_figure_group(slug: str, has_name: bool) -> bool:
-    """Review pass 21 — ``under_construction.<slug>.<attr>`` is a listed
-    PROJECT unless it has no name and its slug is a qualifier
-    ("under_construction.on_hold.rooms = 300" is a stated on-hold figure, not
-    a nameless project to sum into the stage)."""
-    if has_name:
-        return False
-    # Review pass 23: the qualifier must be the WHOLE of a slug segment
-    # ("on_hold", "on-hold", "on_hold.total"), never one word of a project's
-    # slug ("the-existing-tower-addition" stays a project).
-    for seg in slug.split("."):
-        words = {w for w in re.split(r"[_\-\s/]+", seg) if w and not w.isdigit()}
-        if words & STATED_QUALIFIER_TOKENS and words <= _QUALIFIER_SLUG_WORDS:
-            return True
-    return False
-
-
-def _uc_group_names(rows: Sequence[FieldRow]) -> dict[tuple[str, str | None], str]:
-    """Review pass 22 — each ``under_construction.<slug>`` group's name, keyed
-    by (slug, document) and read exactly as ``_collect_pipeline_hotels`` reads
-    it (the FIRST string name row, stripped), so the collector and the
-    refused-figure scan always agree on which groups are projects."""
-    names: dict[tuple[str, str | None], str] = {}
-    for r in rows:
-        if not r.lname.startswith(UNDER_CONSTRUCTION_PREFIX) or not isinstance(r.value, str):
-            continue
-        parts = r.lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
-        if len(parts) < 2 or parts[0] in {"total", "totals", "summary"} or parts[-1] != "name":
-            continue
-        names.setdefault((".".join(parts[:-1]), r.doc_id), r.value.strip())
-    return names
-
-
-#: Review pass 21 — JavaScript's ``String.prototype.trim`` set, so the merge
-#: mirror treats a blank status exactly as ``MarketTab.mergePipelineHotels``.
-_JS_TRIM = " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-
-
 def _is_renovation_noted(bucket: Bucket | None, status: str | None, evidence: str | None) -> bool:
     """Review pass 18/20 — counted in no stage ONLY because the project's own
     cell notes a renovation beside a readable stage (or beside no status)."""
@@ -1082,6 +1024,12 @@ def _geo_matches(term: str, geo: str) -> bool:
         return True
     t, g = term.split(), geo.split()
     return bool(t) and any(g[i:i + len(t)] == t for i in range(len(g) - len(t) + 1))
+
+
+def doc_geo(doc_name: str | None) -> str:
+    """A document name as words, for ``_geo_matches`` ("Miami Beach
+    Supply.xlsx" → "miami beach supply xlsx")."""
+    return " ".join(w for w in re.split(r"[^a-z0-9]+", (doc_name or "").lower()) if w)
 
 
 def _matches_market(hotel_market: str | None, hotel_submarket: str | None, terms: Sequence[str]) -> bool:
@@ -1359,10 +1307,6 @@ def _collect_pipeline_hotels(
     )
     built: list[tuple[str, PipelineHotel, bool]] = []
     for (prefix, _doc), g in grouped.items():
-        if prefix.startswith(UNDER_CONSTRUCTION_PREFIX) and _uc_stated_figure_group(
-            prefix[len(UNDER_CONSTRUCTION_PREFIX):], bool(g.get("name"))
-        ):
-            continue  # a stated qualified figure (named in the detail), not a project
         kind = str(g["kind"])
         default: Bucket | None = "under_construction" if kind == "canonical" or prefix.startswith(UNDER_CONSTRUCTION_PREFIX) else None
         evidence = _renovation_evidence(g)
@@ -1768,7 +1712,13 @@ def read_supply_growth(
     # Review pass 17: the same words the renovation regex and the status reader
     # treat as works or as a hold, and never a project COUNT or a figure that
     # is not the stage's own rooms (existing / delivered / excluding).
-    not_supply = STATED_QUALIFIER_TOKENS
+    not_supply = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
+        {
+            "deferred", "abandoned", "canceled", "cancelled", "hold", "suspended", "shelved", "stalled",
+            "paused", "halted", "reopen", "reopening", "reopened", "repositioning", "reposition",
+            "refurbish", "refurbished", "reno", "delivered", "existing", "excluding", "excl",
+        }
+    )
     # A project COUNT ("final_planning_count", "pipeline_hotel_count_planning")
     # is never a room total; a path that names rooms / keys / units
     # ("rooms_under_construction_count") is.
@@ -1783,15 +1733,15 @@ def read_supply_growth(
             # Review pass 17: never another stage's figure filed under the
             # under-construction namespace ("final_planning_total_rooms").
             room_rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}),
-            forbid=not_supply | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | frozenset({"planning"}), as_of_year=as_of, refuse_measures=True,
+            forbid=not_supply | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | frozenset({"planning"}), as_of_year=as_of,
         )
         or _pick_rooms(
             room_rows, prefixes=("market_study.", "property_overview."),
-            require_all=frozenset({"under", "construction"}), forbid=uc_forbid, as_of_year=as_of, refuse_measures=True,
+            require_all=frozenset({"under", "construction"}), forbid=uc_forbid, as_of_year=as_of,
         )
         or _pick_rooms(
             room_rows, prefixes=("ttm_performance.subject.",), require_all=frozenset({"under", "construction"}),
-            forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of, refuse_measures=True,
+            forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
         )
     )
     listed = {b: sum(1 for h in hotels if h.bucket == b) for b in ("under_construction", "final_planning", "planned")}
@@ -1800,7 +1750,7 @@ def read_supply_growth(
 
     fp = _pick_rooms(
         room_rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
-        require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of, refuse_measures=True,
+        require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of,
     )
     fp_stage = _stage_rooms(fp, sums.get("final_planning"), listed["final_planning"], inputs)
     fp_rooms, fp_rooms_basis = fp_stage.rooms, fp_stage.basis
@@ -1815,7 +1765,7 @@ def read_supply_growth(
             or ("planning" in toks and "final" not in toks and toks & room_unit)
         ],
         prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
-        forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of, refuse_measures=True,
+        forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of,
     )
     planned_stage = _stage_rooms(planned, sums.get("planned"), listed["planned"], inputs)
     planned_rooms, planned_rooms_basis = planned_stage.rooms, planned_stage.basis
@@ -1839,7 +1789,7 @@ def read_supply_growth(
         ],
         prefixes=("market_study.", "property_overview."),
         forbid=NOT_SUBMARKET_TOKENS | PLANNED_TOKENS | frozenset({"under", "construction", "final", "planning", "pipeline"}),
-        as_of_year=as_of, refuse_measures=True,
+        as_of_year=as_of,
     )
     if renovation_stated is not None:
         inputs.append(renovation_stated[2])
@@ -1849,38 +1799,33 @@ def read_supply_growth(
     # is named in the detail — never dropped silently. A renovation figure is
     # left to the renovation sentence when renovation projects are listed.
     refused_totals: list[tuple[str, int]] = []
-    uc_names = _uc_group_names(rows)
     for r in rows:
         lname = r.lname
         if not lname.startswith(("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX)):
             continue
         if lname.startswith(PIPELINE_EXPORT_PREFIX) or PIPELINE_HOTEL_RE.match(lname):
             continue
-        uc_stated_group = False
         if lname.startswith(UNDER_CONSTRUCTION_PREFIX):
             uc_parts = lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
             if len(uc_parts) >= 2 and uc_parts[0] not in {"total", "totals", "summary"}:
-                slug = ".".join(uc_parts[:-1])
-                if not _uc_stated_figure_group(slug, bool(uc_names.get((slug, r.doc_id)))):
-                    continue  # a listed project's own field (``_collect_pipeline_hotels``), not a stated total
-                # Review pass 24: the collector dropped this group as a stated
-                # figure, so it is named here even when its key carries a year
-                # ("under_construction.delivered_in_2025.rooms").
-                uc_stated_group = True
+                continue  # a listed project's own field (``_collect_pipeline_hotels``), not a stated total
         ptoks = _path_tokens(r.field_name)
         t = set(ptoks)
         # The room vocabulary the stage pickers accept (``ROOMS_TOKENS``: a
-        # "supply" figure is rooms too), never a project count (``room_rows``)
-        # and — review pass 21 — never a duration, rate or money figure
-        # ("supply.under_construction_delivered_months"), as the pickers.
-        # A stated-figure group's own filler words ("on_hold_projects") are
-        # not a different-market signal.
-        not_sub = NOT_SUBMARKET_TOKENS - _QUALIFIER_SLUG_WORDS if uc_stated_group else NOT_SUBMARKET_TOKENS
-        if not t & (ROOMS_TOKENS - {"inventory"}) or t & (not_sub | GROWTH_TOKENS) or _is_measure_path(ptoks):
+        # "supply" figure is rooms too), never a project count (``room_rows``).
+        if not t & (ROOMS_TOKENS - {"inventory"}) or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS):
+            continue
+        if _scan_measure_path(ptoks):
             continue
         if t & {"count", "counts", "number", "num"} and not t & room_unit:
             continue
-        if _year_of(ptoks) is not None and not uc_stated_group:
+        if _year_of(ptoks) is not None:
+            continue
+        # Review pass 25: a spreadsheet export may cover other markets — its
+        # figure is quoted only when the document names this deal's market.
+        if is_spreadsheet_doc(r.doc_name) and not any(
+            _geo_matches(_norm_term(m), doc_geo(r.doc_name)) for m in market_terms if isinstance(m, str) and m.strip()
+        ):
             continue
         # Review pass 19: the stage may be in the namespace itself
         # ("under_construction.total_rooms_on_hold"), which ``_path_tokens``
@@ -1982,10 +1927,9 @@ def read_supply_growth(
             merged.append(h)
             continue
         o = merged[idx]
-        # Review pass 21: blank as JavaScript's ``trim`` reads it, and the
-        # renovation flag rides with the copy whose status is kept.
-        # Review pass 22: a blank second status never displaces the first,
-        # and the flag is only ever on a row in no stage.
+        # Review pass 21/22: blank as JavaScript's ``trim`` reads it; a blank
+        # second status never displaces the first; the renovation flag rides
+        # with the copy whose status is kept, and only on a row in no stage.
         keep_o = bool((o.status or "").strip(_JS_TRIM)) or not (h.status or "").strip(_JS_TRIM)
         bucket = o.bucket if o.bucket is not None else h.bucket
         merged[idx] = replace(
