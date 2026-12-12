@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, isWorkerConnected } from '@/lib/api';
 import type { HistoricalBaselineResponse } from '@/lib/api';
 
@@ -51,6 +51,20 @@ export function useHistoricalBaseline(
     setSettled(false);
   }
 
+  // Review pass 5 (F32) — the in-flight request, aborted in the COMMIT phase
+  // (a layout-effect cleanup, synchronous, before paint) the moment the id
+  // changes. The passive-effect cleanup below aborts it too, but that runs
+  // after paint: a response landing between the new id's commit and that
+  // flush passed the abort check and wrote the old deal's baseline under the
+  // new id.
+  const ctrlRef = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    return () => {
+      ctrlRef.current?.abort();
+      ctrlRef.current = null;
+    };
+  }, [currentId]);
+
   useEffect(() => {
     setSettled(false);
     // Review pass 2 (F11): a skip path owns `loading` too — the aborted request
@@ -75,6 +89,7 @@ export function useHistoricalBaseline(
       return;
     }
     const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
     setLoading(true);
     api.validation
       .historicalBaseline(dealId, ctrl.signal)

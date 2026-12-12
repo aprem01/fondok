@@ -436,6 +436,10 @@ class MarketSupplyGrowthBlock(BaseModel):
     renovation_hotels: list[PipelineHotelOut] = Field(default_factory=list)
     renovation_rooms_listed: int | None = None
     renovation_rooms_temporarily_closed: int | None = None
+    # Review pass 5 (F36) — listed projects in the market whose stated status
+    # the reader maps to no stage: listed with the status as printed, counted in
+    # no stage, and said in ``detail``.
+    stage_unread_rows: int = 0
 
     @classmethod
     def of(cls, s: SupplyReading) -> MarketSupplyGrowthBlock:
@@ -466,6 +470,7 @@ class MarketSupplyGrowthBlock(BaseModel):
             renovation_hotels=[PipelineHotelOut.of(h) for h in (s.renovation_hotels or [])],
             renovation_rooms_listed=s.renovation_rooms_listed,
             renovation_rooms_temporarily_closed=s.renovation_rooms_temporarily_closed,
+            stage_unread_rows=s.stage_unread_rows,
         )
 
 

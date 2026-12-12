@@ -29,6 +29,60 @@ beforeEach(() => {
   connected = true;
 });
 
+/** A commit heavier than the Scheduler's 5 ms frame: React then yields before
+ *  flushing that commit's passive effects (a later macrotask), and the
+ *  microtasks already queued — a resolved fetch — run in between. That is the
+ *  window a real, heavy Market-tab commit opens. */
+function spinPastSchedulerFrame(ms = 12): void {
+  const t0 = performance.now();
+  while (performance.now() - t0 < ms) { /* busy */ }
+}
+
+// QA round 6 review pass 5 (F32) — the previous id's request is aborted in the
+// COMMIT phase (a layout-effect cleanup), not in the passive-effect cleanup: a
+// response landing between the new id's commit and its passive effects used to
+// pass the abort check and write the old deal's baseline under the new id.
+describe('useHistoricalBaseline · a response for the previous id between the new id\'s commit and its passive effects', () => {
+  it('is dropped: the committed frame for B never shows A\'s baseline', async () => {
+    let resolveA!: (v: unknown) => void;
+    historicalBaseline.mockImplementation((id: string) =>
+      id === 'deal-A' ? new Promise((r) => { resolveA = r; }) : new Promise(() => {}),
+    );
+    let setId!: (v: string) => void;
+    function Probe({ id }: { id: string }) {
+      const r = useHistoricalBaseline(id);
+      React.useLayoutEffect(() => {
+        if (id !== 'deal-B') return;
+        resolveA({ ...BASELINE, deal_id: 'deal-A' });
+        spinPastSchedulerFrame();
+      }, [id]);
+      return React.createElement('span', { 'data-testid': 'probe' }, `${id}|${r.baseline?.deal_id ?? 'none'}|${r.settled}|${r.loading}`);
+    }
+    function Host() {
+      const [id, set] = React.useState('deal-A');
+      setId = set;
+      return React.createElement(Probe, { id });
+    }
+    const { getByTestId } = render(React.createElement(Host));
+    await waitFor(() => expect(historicalBaseline).toHaveBeenCalledWith('deal-A', expect.anything()));
+
+    const g = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const prevActEnv = g.IS_REACT_ACT_ENVIRONMENT;
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    g.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      React.startTransition(() => setId('deal-B'));
+      await waitFor(() => expect(getByTestId('probe').textContent).toMatch(/^deal-B\|/));
+      await new Promise((r) => setTimeout(r, 30));
+    } finally {
+      g.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      quiet.mockRestore();
+    }
+    // The failure scenario: "deal-B|deal-A|…" — A's baseline under B.
+    expect(getByTestId('probe').textContent).toBe('deal-B|none|false|true');
+  });
+});
+
 // QA round 6 review pass 3 (F18) — the reset on an id change happens during
 // render: the FIRST render for the new id, read synchronously by a render spy
 // before any effect flushes, already carries baseline=null / settled=false.

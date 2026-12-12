@@ -1105,3 +1105,46 @@ describe('IndexAnalysisSection — subtitle span survives a same-deal refresh (F
     expect(screen.queryByText(/Historical and forecast index series, /)).toBeNull();
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────
+// Review pass 5 (F37) — the market payload is keyed by the deal id it was
+// fetched for: the first committed frame for a new deal never carries the
+// previous deal's STR trend or comp set (F19 reset it in a passive effect).
+// ─────────────────────────────────────────────────────────────────────────
+const DEAL_B = '22222222-2222-2222-2222-222222222222'; // a live (UUID) deal, like DEAL
+
+describe('IndexAnalysisSection — the first committed frame for a new deal (F37)', () => {
+  it('carries none of the previous deal\'s STR comp set, read in that commit\'s layout phase', async () => {
+    vi.mocked(api.market.data).mockImplementation((id: string) =>
+      id === DEAL ? Promise.resolve(MARKET_NO_CBRE as never) : new Promise<never>(() => {}),
+    );
+    const frames: Array<{ id: string; text: string }> = [];
+    function Spy({ id }: { id: string }) {
+      React.useLayoutEffect(() => {
+        frames.push({ id, text: document.body.textContent ?? '' });
+      }, [id]);
+      return null;
+    }
+    let setId!: (id: string) => void;
+    function Host() {
+      const [id, set] = React.useState(DEAL);
+      setId = set;
+      return (
+        <div>
+          <IndexAnalysisSection dealId={id} />
+          <Spy id={id} />
+        </div>
+      );
+    }
+    render(<Host />);
+    // The STR MPI 103.2 is read from the market payload alone.
+    await waitFor(() => expect(screen.getAllByText(/103\.2/).length).toBeGreaterThan(0));
+
+    act(() => { setId(DEAL_B); });
+    const firstB = frames.find((f) => f.id === DEAL_B);
+    expect(firstB).toBeDefined();
+    // The failure scenario: deal A's STR indices in the first committed frame for deal B.
+    expect(firstB!.text).not.toContain('103.2');
+    expect(screen.queryByText(/103\.2/)).toBeNull();
+  });
+});
