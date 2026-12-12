@@ -634,4 +634,16 @@ describe('FON-126 — Supply Pipeline stage labels (Sam 2026-11-27)', () => {
     expect(pipelineStatusTooltip('under_construction', null)).toBeUndefined();
     expect(Object.values(PIPELINE_BUCKET_LABEL)).toEqual(['Under construction', 'Final planning', 'Planned']);
   });
+
+  it('review pass 19: a row counted in no stage never shows an extractor enum as its stage', () => {
+    // A renovation-noted "under_construction" cell is left out of every stage by the worker.
+    expect(pipelineBucketLabel(null, 'under_construction')).toBe('Not counted');
+    expect(pipelineBucketLabel(null, 'final_planning')).toBe('Not counted');
+    expect(pipelineBucketLabel(null, 'planned')).toBe('Not counted');
+    expect(pipelineStatusTooltip(null, 'under_construction')).toBe('Status as listed: under_construction');
+    // Document wording is still shown as printed.
+    expect(pipelineBucketLabel(null, 'Opening 2026')).toBe('Opening 2026');
+    expect(pipelineBucketLabel(null, 'Under Construction (on hold)')).toBe('Under Construction (on hold)');
+    expect(pipelineBucketLabel(null, 'Planned')).toBe('Planned');
+  });
 });

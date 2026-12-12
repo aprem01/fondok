@@ -12,7 +12,7 @@
  * `closed_no_price_entry_noi_equals_year1_run_rate_note` parity case.
  */
 import { describe, expect, it } from 'vitest';
-import { ENTRY_NOI_BASIS_STAMP, NO_PRICE_NA, closedAtEntry } from '@/lib/purchasePrice';
+import { ENTRY_NOI_BASIS_STAMP, closedAtEntry } from '@/lib/purchasePrice';
 
 describe('closedAtEntry — closed hotel, stamped entry NOI equal to Year 1, no price', () => {
   it('is normalized because the hotel is closed, and n/a for the missing price', () => {
@@ -24,12 +24,11 @@ describe('closedAtEntry — closed hotel, stamped entry NOI equal to Year 1, no 
     expect(at.cap).toBeUndefined();
   });
 
-  it('an open hotel with the same figures is not normalized and prints the same no-price n/a as the exports (review pass 18)', () => {
+  it('an open hotel with the same figures is not normalized and claims no n/a', () => {
     const at = closedAtEntry(0, 2_000_000, null, null, null, 2_000_000, ENTRY_NOI_BASIS_STAMP);
     expect(at.closed).toBe(false);
     expect(at.entryBasis).toBe('held_index');
     expect(at.normalized).toBe(false);
-    expect(at.noPrice).toBe(true);
-    expect(at.na).toBe(NO_PRICE_NA);
+    expect(at.na).toBeUndefined();
   });
 });

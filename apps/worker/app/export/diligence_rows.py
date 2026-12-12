@@ -69,10 +69,11 @@ FIELD_LABELS: dict[str, str] = {
 }
 #: ``useVariance.PERCENT_FIELDS`` — the only concepts the web formats as percent.
 PERCENT_FIELDS = frozenset({"occupancy", "occupancy_pct"})
-#: ``useVariance.PERCENT_TAIL_RE`` (review pass 18) — a margin / ratio / share /
-#: growth / occupancy field, or a ``_pct`` / ``_percent`` path, is a percent. A
-#: bare "rate" is not: the ADR is a rate in dollars (``average_daily_rate``).
-PERCENT_TAIL_RE = re.compile(r"(^|_)(pct|percent|ratio|margin|share|growth|occupancy)(_|$)")
+#: ``useVariance.PERCENT_TAIL_RE`` (review pass 18/19) — a path ENDING in a
+#: fraction word (margin / share / occupancy / growth[_vs_market] / _pct /
+#: _percent) is a percent; ``occupancy_tax`` and DSCR (a ``ratio``) are not,
+#: nor a bare "rate" (the ADR is a rate in dollars).
+PERCENT_TAIL_RE = re.compile(r"(^|_)(pct|percent|margin|share|occupancy)$|(^|_)growth(_vs_market)?$")
 #: ``useVariance.NOI_CONCEPTS`` — concepts whose dollar delta IS an NOI delta.
 NOI_CONCEPTS = frozenset({"noi", "gop"})
 DEFAULT_RULE_ID = "BROKER_VS_T12_NOI_VARIANCE"

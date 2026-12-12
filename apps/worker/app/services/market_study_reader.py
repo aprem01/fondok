@@ -1493,7 +1493,9 @@ def renovation_noted_sentence(names: Sequence[str]) -> str:
     worker sentence opener on the web — and names projects, never the cell,
     so no stage word in it routes it onto a stage row."""
     n = len(names)
-    shown = ", ".join(f'"{quoted_doc_name(nm)}"' for nm in dict.fromkeys(names))
+    # Every project is named (the caller passes each once), so the count and
+    # the list always agree.
+    shown = ", ".join(f'"{quoted_doc_name(nm)}"' for nm in names)
     return (
         f"Renovation noted beside the stage for {n} listed project{'s' if n != 1 else ''} ({shown}): "
         f"{'they are' if n != 1 else 'it is'} shown and counted in no stage, as the note may describe "
@@ -1764,8 +1766,14 @@ def read_supply_growth(
         t = set(ptoks)
         if not t & room_unit or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS) or _year_of(ptoks) is not None:
             continue
+        # Review pass 19: the stage may be in the namespace itself
+        # ("under_construction.total_rooms_on_hold"), which ``_path_tokens``
+        # strips — read it from the whole path.
+        full = set(re.split(r"[._]+", lname))
         names_stage = (
-            {"under", "construction"} <= t or "planning" in t or bool(t & (PLANNED_TOKENS - {"early", "deferred"}))
+            {"under", "construction"} <= full
+            or "planning" in full
+            or bool(full & (PLANNED_TOKENS - {"early", "deferred"}))
         )
         if not names_stage or not t & not_supply:
             continue
@@ -1784,7 +1792,11 @@ def read_supply_growth(
             continue
         # The whole path after its namespace ("supply on hold planned rooms"),
         # so a qualifier in a parent segment is never lost; dedup on the pair.
-        rest = r.field_name.split(".", 1)[1] if "." in r.field_name else r.field_name
+        rest = (
+            r.field_name
+            if lname.startswith(UNDER_CONSTRUCTION_PREFIX)
+            else (r.field_name.split(".", 1)[1] if "." in r.field_name else r.field_name)
+        )
         label = " ".join(w for w in re.split(r"[._]+", rest) if w)
         if (label, round(f)) not in refused_totals:
             refused_totals.append((label, round(f)))
@@ -1842,12 +1854,31 @@ def read_supply_growth(
         st = (h.status or "").strip()
         return not st or _read_status(st) not in (None, "outcome")
 
-    renovation_noted = [h for h in hotels if _renovation_noted(h)]
+    # Review pass 19: the web merges a project listed in two documents into
+    # ONE row by name + keys (``MarketTab.mergePipelineHotels``) and takes a
+    # stage from either copy. Disclose a no-stage row only when no same-named
+    # copy carries a stage, and each such project once.
+    def _norm_name(name: str | None) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+
+    def _twin(a: PipelineHotel, b: PipelineHotel) -> bool:
+        na = _norm_name(a.name)
+        return bool(na) and na == _norm_name(b.name) and (a.keys is None or b.keys is None or a.keys == b.keys)
+
+    unbucketed: list[PipelineHotel] = []
+    for h in hotels:
+        if h.bucket is not None:
+            continue
+        if any(o.bucket is not None and _twin(h, o) for o in hotels):
+            continue
+        if any(_twin(h, u) for u in unbucketed):
+            continue
+        unbucketed.append(h)
+    renovation_noted = [h for h in unbucketed if _renovation_noted(h)]
     unread_statuses = [
         h.status or ""
-        for h in hotels
-        if h.bucket is None
-        and not _renovation_noted(h)
+        for h in unbucketed
+        if not _renovation_noted(h)
         and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
     ]
 

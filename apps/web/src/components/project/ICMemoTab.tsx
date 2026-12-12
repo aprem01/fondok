@@ -80,7 +80,7 @@
  * because keeping the analyst's words does not make their figures current.
  */
 
-import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, NO_PRICE_NA, closedAtEntry, entryCapLabel, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
+import { ENTRY_CAP_PROJECTED_SUB, ENTRY_NOI_BASIS, ENTRY_NOI_EARLIER_RUN_NOTE, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_SUB, closedAtEntry, entryCapLabel, inPlaceCap, type EntryBasis } from '@/lib/purchasePrice';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
@@ -468,8 +468,6 @@ const pctOr = (v: number | null, d = 1): string => (v == null ? '—' : fmtPct(v
  */
 function entryCapSub(m: DealMetrics): string[] {
   // Rule (d), 2026-11-28: the figure prints whenever it exists, refused cap or not; yield on cost alone only without one.
-  // Review pass 18: no yield-on-cost pointer for the no-price refusal — yield on cost needs the price too.
-  if (m.capNa === NO_PRICE_NA) return m.entryNoi != null ? [`Entry NOI ${mm(m.entryNoi)}`] : [];
   if (m.capNa != null) return m.entryNoi != null ? [`Entry NOI ${mm(m.entryNoi)}`, 'See Yield on Cost on Returns'] : ['See Yield on Cost on Returns'];
   // Fix 2026-11-28 — the basis is said of a STAMPED entry NOI only; an earlier run's names itself.
   if (m.entryNoi != null) return [`Entry NOI ${mm(m.entryNoi)}`, m.entryBasis === 'held_index' ? ENTRY_NOI_BASIS : ENTRY_NOI_EARLIER_RUN_NOTE];

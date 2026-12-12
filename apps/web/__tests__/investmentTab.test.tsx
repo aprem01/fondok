@@ -1493,9 +1493,7 @@ describe('InvestmentTab — THE RULE on a refused cap (2026-11-28): the figure k
     render(<InvestmentTab />);
     expect(rowValueCell(ENTRY_CAP_LABEL).textContent).toContain(NO_PRICE_NA);
     expect(screen.queryAllByText(NOT_YET_OPEN, { exact: false })).toHaveLength(0);
-    // Review pass 18: no yield-on-cost pointer for the no-price refusal (yield on cost needs the price too).
-    expect(screen.getAllByText(ENTRY_CAP_NO_PRICE_DEFINITION, { exact: false }).length).toBeGreaterThan(0);
-    expect(screen.queryByText(`${ENTRY_CAP_NO_PRICE_DEFINITION} · See Yield on Cost on Returns`, { exact: false })).toBeNull();
+    expect(screen.getAllByText(`${ENTRY_CAP_NO_PRICE_DEFINITION} · See Yield on Cost on Returns`, { exact: false }).length).toBeGreaterThan(0);
     expect(screen.getAllByText(ENTRY_NOI_BASIS, { exact: false }).length).toBeGreaterThan(0); // rule (a)
   });
 });

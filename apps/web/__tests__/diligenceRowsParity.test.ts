@@ -369,6 +369,25 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     index: 17,
     dealId: 'deal-1',
   },
+  // Review pass 19: the percent words are anchored at the END of the path.
+  {
+    name: 'occupancy_tax_is_currency',
+    input: { field: 'broker_proforma.occupancy_tax', rule_id: RULE, severity: 'Info', actual: 400000, broker: 450000, delta: 50000, delta_pct: 0.125, source_page: 4, note: null },
+    index: 19,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'debt_service_coverage_ratio_is_not_percent',
+    input: { field: 'broker_proforma.debt_service_coverage_ratio', rule_id: RULE, severity: 'Info', actual: 1.25, broker: 1.35, delta: 0.1, delta_pct: 0.08, source_page: 4, note: null },
+    index: 20,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'gop_margin_pct_path_is_percent',
+    input: { field: 'broker_proforma.gop_margin_pct', rule_id: RULE, severity: 'Info', actual: 0.38, broker: 0.42, delta: 0.04, delta_pct: 0.105, source_page: 4, note: null },
+    index: 21,
+    dealId: 'deal-1',
+  },
   {
     name: 'growth_usd_path_is_currency',
     input: { field: 'broker_proforma.noi_growth_usd', rule_id: RULE, severity: 'Info', actual: 100000, broker: 150000, delta: 50000, delta_pct: 0.5, source_page: 4, note: null },

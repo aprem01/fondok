@@ -745,14 +745,23 @@ export const PIPELINE_BUCKET_LABEL: Record<NonNullable<MarketPipelineHotel['buck
   planned: 'Planned',
 };
 
+/** Review pass 19 — an extractor enum value (`under_construction`), not
+ *  wording a document prints. */
+const EXTRACTOR_STATUS_ENUM = /^[a-z]+(_[a-z]+)+$|^(planned|renovation)$/;
+
 /** The stage shown in the table: the bucket's label; with no bucket, the
- *  status exactly as the document lists it (never an invented stage). */
+ *  status exactly as the document lists it (never an invented stage). A row
+ *  counted in no stage whose status is an extractor enum value (a
+ *  renovation-noted "under_construction" cell) reads "Not counted" — the enum
+ *  would read as the very stage it was left out of; the tooltip keeps it. */
 export function pipelineBucketLabel(
   bucket: MarketPipelineHotel['bucket'],
   status: string | null | undefined,
 ): string {
   if (bucket) return PIPELINE_BUCKET_LABEL[bucket];
-  return status?.trim() || '—';
+  const raw = status?.trim();
+  if (raw && EXTRACTOR_STATUS_ENUM.test(raw)) return 'Not counted';
+  return raw || '—';
 }
 
 /** Tooltip: the raw status when it is not already the label. */

@@ -652,12 +652,8 @@ export default function InvestmentTab() {
   );
   // FON-122 — "n/a, …" when a closed-at-purchase hotel has no cap to print;
   // the cap's refusal reason (rule b) heads its note whenever there is one.
-  // Review pass 18 — an open hotel whose run struck an entry cap on its own
-  // price keeps that figure even when this page cannot resolve a price; the
-  // no-price n/a is for a cap nobody struck.
-  const runStruckCap = atEntry.noPrice && !atEntry.closed && has(wEntryCap);
-  const capNa = runStruckCap ? undefined : atEntry.na;
-  const capRefusal = runStruckCap ? null : entryCapRefusalDefinition(atEntry);
+  const { na: capNa } = atEntry;
+  const capRefusal = entryCapRefusalDefinition(atEntry);
   // Review 2026-11-27 (nit 4) / fix 2026-11-28 — the two rows say which figure
   // the entry NOI on screen is (`atEntry.entryBasis`), in the same words as the
   // exports: the basis for a stamped entry NOI only, "projected" when the run
@@ -907,7 +903,7 @@ export default function InvestmentTab() {
                 // only when the entry NOI is not the projected Year 1; on a projected
                 // fallback it says so and asks for a re-run (nit 4).
                 // Rule (b): the refusal reason first (then where to look), else the brief formula / the earlier-run or projected sentence.
-                note: [capRefusal ? (capNa && !atEntry.noPrice ? `${capRefusal} · See Yield on Cost on Returns` : capRefusal) : atEntry.normalized ? ENTRY_CAP_SUB : has(entryCap) ? entryCapFallbackSub(atEntry) : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
+                note: [capRefusal ? (capNa ? `${capRefusal} · See Yield on Cost on Returns` : capRefusal) : atEntry.normalized ? ENTRY_CAP_SUB : has(entryCap) ? entryCapFallbackSub(atEntry) : null, priceRunMarker, compCapRangeHint(compCapRange)].filter(Boolean).join(' · ') || undefined,
               },
               {
                 // FON-122 — the in-place cap: the T-12's own NOI before reserve ÷ price; "—" when it states none.

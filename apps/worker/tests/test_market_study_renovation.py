@@ -1756,3 +1756,46 @@ def test_review_pass18_renovation_noted_cells_blank_statuses_and_refused_totals_
     live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert live.detail is not None and "Not read as a stage total" not in live.detail
     _live_shape_holds()
+
+
+def test_review_pass19_namespace_stage_figures_twins_across_documents_and_counts() -> None:
+    """Review pass 19 — (1) a refused figure whose stage is its namespace
+    ("under_construction.total_rooms_on_hold") is named too; (2) a project
+    listed in two documents is ONE project, as the web merges it: a status-less
+    copy whose twin carries a stage is not disclosed, and a renovation-noted
+    project listed twice is named and counted once."""
+    from app.services.market_study_reader import refused_total_sentence, renovation_noted_sentence
+
+    rows = [*STATED_ROWS, *UC_ROWS, _row("under_construction.total_rooms_on_hold", 300, page=19)]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms == 1326
+    assert s.detail is not None
+    assert refused_total_sentence([("under construction total rooms on hold", 300)]) in s.detail
+
+    def doc_b(name: str, keys: int) -> list[FieldRow]:
+        return [
+            FieldRow(field_name="property_overview.pipeline_hotel_7_name", value=name, unit=None, page=15,
+                     doc_name="Other report.pdf", doc_id="doc-b", extraction_id="ext-b"),
+            FieldRow(field_name="property_overview.pipeline_hotel_7_keys", value=keys, unit=None, page=15,
+                     doc_name="Other report.pdf", doc_id="doc-b", extraction_id="ext-b"),
+        ]
+
+    # (2a) the status-less copy of a project the other document stages.
+    uc_name = next(r.value for r in UC_ROWS if r.field_name.endswith(".name"))
+    uc_keys = next(r.value for r in UC_ROWS if r.field_name.endswith(".rooms"))
+    s2 = read_supply_growth([*STATED_ROWS, *UC_ROWS, *doc_b(uc_name, uc_keys)], has_documents=True,
+                            as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s2.stage_unread_rows == 0
+    assert s2.detail is None or "Stage not read" not in s2.detail
+
+    # (2b) a renovation-noted project listed in two documents: named once, counted once.
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    twice = [
+        *STATED_ROWS, *UC_ROWS,
+        *_listed(5, name="Bank Tower Hotel", rooms=200, status="under_construction", page=19, status_raw=bank),
+        *_listed(6, name="Bank Tower Hotel", rooms=200, status="under_construction", page=20, status_raw=bank),
+    ]
+    s3 = read_supply_growth(twice, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s3.stage_unread_rows == 1
+    assert s3.detail is not None and renovation_noted_sentence(["Bank Tower Hotel"]) in s3.detail
+    _live_shape_holds()
