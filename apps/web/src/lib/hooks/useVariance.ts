@@ -161,12 +161,14 @@ function humanize(field: string): string {
 }
 
 /**
- * Review pass 18 — a fraction field (a margin, rate, ratio, share or growth,
- * or a `_pct` / `_percent` path) is a percent, not dollars: a `gop_margin`
- * flag printed "$0 against $0". A `_usd` path is always currency. Mirrored in
- * the worker's `diligence_rows.PERCENT_TAIL_RE` (parity-tested).
+ * Review pass 18 — a fraction field (a margin, ratio, share or growth, an
+ * occupancy, or a `_pct` / `_percent` path) is a percent, not dollars: a
+ * `gop_margin` flag printed "$0 against $0". A bare "rate" is NOT one — the
+ * ADR is a rate in dollars (`average_daily_rate`, `room_rate`). A `_usd` path
+ * is always currency. Mirrored in the worker's
+ * `diligence_rows.PERCENT_TAIL_RE` (parity-tested).
  */
-const PERCENT_TAIL_RE = /(^|_)(pct|percent|ratio|margin|rate|growth)(_|$)/;
+const PERCENT_TAIL_RE = /(^|_)(pct|percent|ratio|margin|share|growth|occupancy)(_|$)/;
 
 function detectFormat(field: string): VarianceFlag['format'] {
   const key = conceptKey(field);

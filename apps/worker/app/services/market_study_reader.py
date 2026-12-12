@@ -1484,6 +1484,23 @@ def renovation_excluded_sentence(count: int, rooms: int | None, inferred: int = 
     )
 
 
+def renovation_noted_sentence(names: Sequence[str]) -> str:
+    """Review pass 18 (F1b decided) — the detail sentence for listed projects
+    whose own cell notes a renovation beside the stage ("UNDER CONSTRUCTION —
+    adaptive reuse / renovation of the former bank tower"): named, shown in
+    the table and counted in no stage, because the note may describe works on
+    an existing hotel rather than new rooms. Opens with "Renovation noted" — a
+    worker sentence opener on the web — and names projects, never the cell,
+    so no stage word in it routes it onto a stage row."""
+    n = len(names)
+    shown = ", ".join(f'"{quoted_doc_name(nm)}"' for nm in dict.fromkeys(names))
+    return (
+        f"Renovation noted beside the stage for {n} listed project{'s' if n != 1 else ''} ({shown}): "
+        f"{'they are' if n != 1 else 'it is'} shown and counted in no stage, as the note may describe "
+        "works on an existing hotel rather than new rooms."
+    )
+
+
 def refused_total_sentence(figures: Sequence[tuple[str, int]]) -> str:
     """Review pass 18 — the detail sentence for stated stage figures the
     stage pickers refused ("planned on hold rooms", "under construction
@@ -1494,8 +1511,8 @@ def refused_total_sentence(figures: Sequence[tuple[str, int]]) -> str:
     many = len(figures) != 1
     return (
         f"Not read as a stage total: {shown}; "
-        f"{'these figures name' if many else 'the figure names'} renovation, closed, on-hold, shelved "
-        "or delivered rooms, which are not new supply."
+        f"{'each is' if many else 'it is'} a qualified figure (renovation, closed, on hold, shelved, "
+        "delivered, existing or excluding), not the stage's own room total."
     )
 
 
@@ -1752,15 +1769,24 @@ def read_supply_growth(
         )
         if not names_stage or not t & not_supply:
             continue
-        if renovations and t & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS):
+        if (
+            t & RENOVATION_PATH_TOKENS
+            and renovation_rooms_listed is not None
+            and coerce_float(r.value) == renovation_rooms_listed
+        ):
+            # The listed renovation projects' sentence states exactly these
+            # rooms ("5 listed renovation projects (1,137 rooms) …").
             continue
         if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
             continue
         f = coerce_float(r.value)
         if f is None or f <= 0 or abs(f - round(f)) > 1e-9:
             continue
-        label = " ".join(w for w in r.field_name.rsplit(".", 1)[-1].split("_") if w)
-        if all(label != seen for seen, _ in refused_totals):
+        # The whole path after its namespace ("supply on hold planned rooms"),
+        # so a qualifier in a parent segment is never lost; dedup on the pair.
+        rest = r.field_name.split(".", 1)[1] if "." in r.field_name else r.field_name
+        label = " ".join(w for w in re.split(r"[._]+", rest) if w)
+        if (label, round(f)) not in refused_totals:
             refused_totals.append((label, round(f)))
 
     def share(n: int | None) -> float | None:
@@ -1806,10 +1832,23 @@ def read_supply_growth(
     # Review pass 18: a listed project with NO status that no list default
     # placed (a report list / export row, or a renovation-noted cell) is in
     # no stage too — said the same way, shown as "no status".
+    # Review pass 18 (review): a project left out of every stage ONLY because
+    # its own cell notes a renovation beside a readable stage (or beside no
+    # status) gets its own sentence naming it — the generic "stage not read"
+    # wording would quote a status that IS readable and hide the reason.
+    def _renovation_noted(h: PipelineHotel) -> bool:
+        if h.bucket is not None or not h.evidence or not _is_renovation(h.evidence):
+            return False
+        st = (h.status or "").strip()
+        return not st or _read_status(st) not in (None, "outcome")
+
+    renovation_noted = [h for h in hotels if _renovation_noted(h)]
     unread_statuses = [
         h.status or ""
         for h in hotels
-        if h.bucket is None and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
+        if h.bucket is None
+        and not _renovation_noted(h)
+        and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
     ]
 
     reason: str | None = None
@@ -1830,6 +1869,8 @@ def read_supply_growth(
     # tooltip and printed twice.
     if unread_statuses:
         details.append(stage_unread_sentence(unread_statuses))
+    if renovation_noted:
+        details.append(renovation_noted_sentence([h.name or "unnamed project" for h in renovation_noted]))
     if refused_totals:
         details.append(refused_total_sentence(refused_totals))
     # Review (QA round 5, nit D): a stage whose projects are listed without key
@@ -1938,7 +1979,7 @@ def read_supply_growth(
         planned_rooms_basis=planned_rooms_basis,
         renovation_hotels=renovations,
         renovation_rooms_listed=renovation_rooms_listed,
-        stage_unread_rows=len(unread_statuses),
+        stage_unread_rows=len(unread_statuses) + len(renovation_noted),
         renovation_rooms_temporarily_closed=renovation_stated[0] if renovation_stated else None,
     )
 

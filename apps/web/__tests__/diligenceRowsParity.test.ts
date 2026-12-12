@@ -237,7 +237,7 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     dealId: 'deal-1',
   },
   {
-    name: 'gop_margin_is_currency_format_on_the_web_too',
+    name: 'gop_margin_is_percent_format_on_the_web_too',
     input: { field: 'gop_margin', rule_id: RULE, severity: 'Warn', actual: 0.38, broker: 0.42, delta: 0.04, delta_pct: 0.10526315789473684, source_page: 6, note: 'GOP margin: broker 42.0% vs actual 38.0%.', concept: 'gop_margin', concept_label: 'GOP margin', impact_basis: 'other' },
     index: 2,
     dealId: 'deal-1',
@@ -355,6 +355,25 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     input: { field: 'usali.noi_usd', rule_id: RULE, severity: 'Critical', actual: 4_181_000, broker: 5_200_000, delta: 1_019_000, delta_pct: -0.196, source_page: 3, note: 'NOI: broker vs actual.', concept: '' },
     index: 15,
     dealId: 'deal-1',
+  },  // Review pass 18: an ADR spelled as a "rate" stays dollars; a share and an
+  // occupancy rate are percent; a _usd path is dollars whatever its words.
+  {
+    name: 'average_daily_rate_is_currency_not_percent',
+    input: { field: 'broker_proforma.average_daily_rate', rule_id: RULE, severity: 'Warn', actual: 270, broker: 285, delta: 15, delta_pct: 0.05555555555555555, source_page: 4, note: null },
+    index: 16,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'market_share_is_percent',
+    input: { field: 'broker_proforma.market_share', rule_id: RULE, severity: 'Info', actual: 0.10, broker: 0.12, delta: 0.02, delta_pct: 0.2, source_page: 4, note: null },
+    index: 17,
+    dealId: 'deal-1',
+  },
+  {
+    name: 'growth_usd_path_is_currency',
+    input: { field: 'broker_proforma.noi_growth_usd', rule_id: RULE, severity: 'Info', actual: 100000, broker: 150000, delta: 50000, delta_pct: 0.5, source_page: 4, note: null },
+    index: 18,
+    dealId: 'deal-1',
   },
 ];
 
@@ -417,7 +436,7 @@ describe('diligence rows parity fixture', () => {
 
   it('a percent-format flag prints percentages and points, never "$0 against $0"', () => {
     const [row] = buildDiligenceRows([PERCENT_GOP_MARGIN], {});
-    expect(row.title).toBe('GOP margin — broker overstates the actual by 10.5 pts');
+    expect(row.title).toBe('GOP margin — broker overstates the actual by 4.0 pts');
     expect(row.body).toBe(`GOP margin: broker materials report 42.0% against 38.0% (derived: GOP ÷ total revenue) in ${T12_FILE}.`);
     expect(row.severity).toBe('Minor');
   });
@@ -451,7 +470,7 @@ describe('diligence rows parity fixture', () => {
     expect(rows.map((r) => r.headline)).toEqual([
       'NOI — broker overstates the actual by 43.0% — variance accepted',
       'Rooms dept expense — broker understates the actual by 8.1%',
-      'GOP margin — broker overstates the actual by 10.5 pts — resolved',
+      'GOP margin — broker overstates the actual by 4.0 pts — resolved',
     ]);
     expect(diligenceSummary(openCriticalCount(rows))).toBe('1 critical diligence item remains open');
   });

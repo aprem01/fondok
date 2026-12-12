@@ -383,7 +383,7 @@ def test_pdf_diligence_rows_follow_the_tab_on_percent_mismatch_market_and_status
         # Both WARN: GOP margin (|0.04|) sorts before ADR growth (|0.03|) on |variance_abs|.
         (
             "Minor",
-            "GOP margin — broker overstates the actual by 10.5 pts",
+            "GOP margin — broker overstates the actual by 4.0 pts",  # review pass 18: 42% - 38%
             "GOP margin: broker materials report 42.0% against 38.0% in T-12.xlsx.<br>NOI impact not estimated",
             "Open",
         ),

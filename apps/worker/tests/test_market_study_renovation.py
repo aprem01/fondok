@@ -656,7 +656,8 @@ def test_review_f1b_a_printed_stage_cell_wins_over_renovation_words_in_the_same_
     bank_row = [h for h in (s.pipeline_hotels or []) if h.name == "Bank Tower Hotel"]
     assert len(bank_row) == 1 and bank_row[0].bucket is None
     assert s.stage_unread_rows == 1
-    assert s.detail is not None and 'Stage not read for 1 listed project ("under_construction")' in s.detail
+    assert s.detail is not None and 'Renovation noted beside the stage for 1 listed project ("Bank Tower Hotel")' in s.detail
+    assert "Stage not read" not in s.detail
     # The stated UC total stays the report's.
     assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
 
@@ -1694,7 +1695,11 @@ def test_review_pass18_renovation_noted_cells_blank_statuses_and_refused_totals_
     with NO status is listed in no stage and disclosed ("no status"); (3) a
     stated stage figure refused for a not-supply word is named with its value.
     Sam's live shape is unchanged."""
-    from app.services.market_study_reader import refused_total_sentence, stage_unread_sentence
+    from app.services.market_study_reader import (
+        refused_total_sentence,
+        renovation_noted_sentence,
+        stage_unread_sentence,
+    )
 
     bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
     rows = [
@@ -1712,10 +1717,35 @@ def test_review_pass18_renovation_noted_cells_blank_statuses_and_refused_totals_
     # Stated totals are unchanged: the refused on-hold figure never replaces the stated Planned 0.
     assert (s.under_construction_rooms, s.final_planning_rooms, s.planned_rooms) == (1326, 1300, 0)
     assert s.detail is not None
-    assert stage_unread_sentence(["under_construction", ""]) in s.detail
-    assert 'Stage not read for 2 listed projects ("under_construction", no status): they are shown with the status as printed (or none)' in s.detail
-    assert refused_total_sentence([("planned on hold rooms", 300)]) in s.detail
-    assert 'Not read as a stage total: "planned on hold rooms" (300); the figure names' in s.detail
+    # (1) its own sentence, naming the project, never quoting the readable status.
+    assert renovation_noted_sentence(["Bank Tower Hotel"]) in s.detail
+    assert '"under_construction"' not in s.detail
+    # (2) the status-less project.
+    assert stage_unread_sentence([""]) in s.detail
+    # (3) the refused figure, labelled from its whole path, worded as a qualified figure.
+    assert refused_total_sentence([("supply planned on hold rooms", 300)]) in s.detail
+    assert (
+        'Not read as a stage total: "supply planned on hold rooms" (300); it is a qualified figure '
+        "(renovation, closed, on hold, shelved, delivered, existing or excluding), not the stage's own room total."
+    ) in s.detail
+    # An "excluding" figure is described as qualified, never as renovation rooms;
+    # a parent-segment qualifier is kept; the same leaf with two values is two figures.
+    rows2 = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        _row("market_study.supply.under_construction_rooms_excluding_renovations", 900, page=15),
+        _row("market_study.on_hold.planned_rooms", 300, page=15),
+        _row("property_overview.on_hold.planned_rooms", 250, page=15),
+    ]
+    s2 = read_supply_growth(rows2, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s2.planned_rooms == 0 and s2.under_construction_rooms == 1326
+    assert s2.detail is not None and refused_total_sentence(
+        [
+            ("supply under construction rooms excluding renovations", 900),
+            ("on hold planned rooms", 300),
+            ("on hold planned rooms", 250),
+        ]
+    ) in s2.detail
     # Blank-only wording.
     assert stage_unread_sentence([""]) == (
         "Stage not read for 1 listed project (no status): it is shown without a status and counted in no stage."

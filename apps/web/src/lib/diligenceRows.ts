@@ -75,11 +75,17 @@ export function buildDiligenceRows(
       const isPercent = f.format === 'percent';
       const isMarket = /_vs_market$/.test(id);
       const fmtV = (v: number) => (isPercent ? fmtPct(v, 1) : fmtCurrency(v, { compact: true }));
-      const pctText =
-        f.variance_pct != null
-          ? isPercent
-            ? `${(Math.abs(f.variance_pct) * 100).toFixed(1)} pts`
-            : fmtPct(Math.abs(f.variance_pct), 1)
+      // Review pass 18: a percent row's gap is in POINTS — the absolute
+      // difference (|broker − actual| × 100), never the relative change
+      // (gop_margin 42% vs 38% is 4.0 pts, not 10.5). For a ratio concept
+      // (occupancy) the worker's delta_pct already IS the absolute gap.
+      const ptsBase = f.variance_abs ?? f.variance_pct;
+      const pctText = isPercent
+        ? ptsBase != null
+          ? `${(Math.abs(ptsBase) * 100).toFixed(1)} pts`
+          : null
+        : f.variance_pct != null
+          ? fmtPct(Math.abs(f.variance_pct), 1)
           : null;
 
       // FON-54a plausibility guard: the two figures are not on the same

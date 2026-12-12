@@ -1021,7 +1021,9 @@ describe('SupplyPipeline — refused-figure and no-status sentences stay out of 
   const STAGE =
     'Stage not read for 2 listed projects ("under_construction", no status): they are shown with the status as printed (or none) and counted in no stage.';
   const REFUSED =
-    'Not read as a stage total: "planned on hold rooms" (300); the figure names renovation, closed, on-hold, shelved or delivered rooms, which are not new supply.';
+    'Not read as a stage total: "supply planned on hold rooms" (300); it is a qualified figure (renovation, closed, on hold, shelved, delivered, existing or excluding), not the stage\'s own room total.';
+  const RENO_NOTED =
+    'Renovation noted beside the stage for 1 listed project ("Bank Tower Hotel"): it is shown and counted in no stage, as the note may describe works on an existing hotel rather than new rooms.';
   const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
   const supplyWith = (detail: string): MarketSupplyGrowthBlock => ({
     ...LIVE,
@@ -1035,8 +1037,10 @@ describe('SupplyPipeline — refused-figure and no-status sentences stay out of 
     ['refused after keyed', `${PLANNED_ZERO} ${REFUSED}`, [PLANNED_ZERO, REFUSED]],
     ['stage + refused before keyed', `${STAGE} ${REFUSED} ${PLANNED_ZERO}`, [STAGE, REFUSED, PLANNED_ZERO]],
     ['keyed then stage then refused', `${PLANNED_ZERO} ${STAGE} ${REFUSED}`, [PLANNED_ZERO, STAGE, REFUSED]],
+    ['keyed then renovation-noted', `${PLANNED_ZERO} ${RENO_NOTED}`, [PLANNED_ZERO, RENO_NOTED]],
   ])('%s: split apart and the Planned tooltip holds only its own sentence', (_label, detail, parts) => {
     expect(isWorkerSentenceOpener(REFUSED)).toBe(true);
+    expect(isWorkerSentenceOpener(RENO_NOTED)).toBe(true);
     expect(mergeKeyedFragments(splitDetailSentences(detail))).toEqual(parts);
     expect(pickKeyedSupplyDetail(detail, null, 'planned')).toBe(PLANNED_ZERO);
   });

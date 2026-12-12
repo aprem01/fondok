@@ -69,9 +69,10 @@ FIELD_LABELS: dict[str, str] = {
 }
 #: ``useVariance.PERCENT_FIELDS`` — the only concepts the web formats as percent.
 PERCENT_FIELDS = frozenset({"occupancy", "occupancy_pct"})
-#: ``useVariance.PERCENT_TAIL_RE`` (review pass 18) — a margin / rate / ratio /
-#: share / growth field, or a ``_pct`` / ``_percent`` path, is a percent.
-PERCENT_TAIL_RE = re.compile(r"(^|_)(pct|percent|ratio|margin|rate|growth)(_|$)")
+#: ``useVariance.PERCENT_TAIL_RE`` (review pass 18) — a margin / ratio / share /
+#: growth / occupancy field, or a ``_pct`` / ``_percent`` path, is a percent. A
+#: bare "rate" is not: the ADR is a rate in dollars (``average_daily_rate``).
+PERCENT_TAIL_RE = re.compile(r"(^|_)(pct|percent|ratio|margin|share|growth|occupancy)(_|$)")
 #: ``useVariance.NOI_CONCEPTS`` — concepts whose dollar delta IS an NOI delta.
 NOI_CONCEPTS = frozenset({"noi", "gop"})
 DEFAULT_RULE_ID = "BROKER_VS_T12_NOI_VARIANCE"
@@ -104,8 +105,9 @@ def field_label(field: str) -> str:
 
 
 def detect_format(field: str) -> str:
-    """``detectFormat`` — ``percent`` for an occupancy path, else ``currency``
-    (the web has no per-key fields from the worker yet)."""
+    """``detectFormat`` — ``currency`` for a ``_usd`` path; ``percent`` for an
+    occupancy path or a fraction field (``PERCENT_TAIL_RE``); else
+    ``currency`` (the web has no per-key fields from the worker yet)."""
     tail = (field[field.rfind(".") + 1 :] if "." in field else field).lower()
     if tail.endswith("_usd"):
         return "currency"
@@ -344,12 +346,14 @@ def _one_row(f: dict[str, Any], status: dict[str, dict[str, Any]]) -> dict[str, 
     is_percent = f.get("format") == "percent"
     is_market = row_id.endswith("_vs_market")
     variance_pct = f.get("variance_pct")
-    if variance_pct is not None:
-        pct_text = (
-            f"{to_fixed(abs(variance_pct) * 100, 1)} pts"
-            if is_percent
-            else fmt_pct(abs(variance_pct), 1)
-        )
+    # Review pass 18 (``diligenceRows.ts`` twin): a percent row's gap is in
+    # POINTS — |broker - actual| * 100 from ``variance_abs``, never the
+    # relative change; ``variance_pct`` only when no absolute is published.
+    pts_base = f.get("variance_abs") if f.get("variance_abs") is not None else variance_pct
+    if is_percent:
+        pct_text = f"{to_fixed(abs(pts_base) * 100, 1)} pts" if pts_base is not None else None
+    elif variance_pct is not None:
+        pct_text = fmt_pct(abs(variance_pct), 1)
     else:
         pct_text = None
 

@@ -316,13 +316,13 @@
           {
             "id": "gop_margin",
             "severity": "Minor",
-            "title": "GOP margin — broker overstates the actual by 10.5 pts",
+            "title": "GOP margin — broker overstates the actual by 4.0 pts",
             "body": "GOP margin: broker materials report 42.0% against 38.0% (derived: GOP ÷ total revenue) in Copy of The Angler_s - March 2025 Financials.xlsx.",
             "impact": "NOI impact not estimated",
             "raw": "concept gop_margin · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx · derived: GOP ÷ total revenue\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.gop_margin_pct · broker 42.0% vs actual 38.0% · p.6 · percent read as a fraction",
             "status": "Open",
             "note": null,
-            "headline": "GOP margin — broker overstates the actual by 10.5 pts"
+            "headline": "GOP margin — broker overstates the actual by 4.0 pts"
           }
         ],
         "open_critical": 0,
@@ -1137,13 +1137,13 @@
           {
             "id": "gop_margin",
             "severity": "Minor",
-            "title": "GOP margin — broker overstates the actual by 10.5 pts",
+            "title": "GOP margin — broker overstates the actual by 4.0 pts",
             "body": "GOP margin: broker materials report 42.0% against 38.0% (derived: GOP ÷ total revenue) in Copy of The Angler_s - March 2025 Financials.xlsx.",
             "impact": "NOI impact not estimated",
             "raw": "concept gop_margin · impact basis other · 1 raw field consolidated\nactual from Copy of The Angler_s - March 2025 Financials.xlsx · derived: GOP ÷ total revenue\nrule BROKER_VS_T12_NOI_VARIANCE · field broker_proforma.gop_margin_pct · broker 42.0% vs actual 38.0% · p.6 · percent read as a fraction",
             "status": "Resolved",
             "note": null,
-            "headline": "GOP margin — broker overstates the actual by 10.5 pts — resolved"
+            "headline": "GOP margin — broker overstates the actual by 4.0 pts — resolved"
           }
         ],
         "open_critical": 1,
@@ -1390,7 +1390,7 @@
       }
     },
     {
-      "name": "gop_margin_is_currency_format_on_the_web_too",
+      "name": "gop_margin_is_percent_format_on_the_web_too",
       "input": {
         "field": "gop_margin",
         "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
@@ -2050,6 +2050,147 @@
         ],
         "concept": "noi",
         "impact_basis": "noi",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "average_daily_rate_is_currency_not_percent",
+      "input": {
+        "field": "broker_proforma.average_daily_rate",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Warn",
+        "actual": 270,
+        "broker": 285,
+        "delta": 15,
+        "delta_pct": 0.05555555555555555,
+        "source_page": 4,
+        "note": null
+      },
+      "index": 16,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-16",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "WARN",
+        "metric": "broker_proforma.average_daily_rate",
+        "field_label": "Average Daily Rate",
+        "broker_value": 285,
+        "t12_value": 270,
+        "variance_abs": 15,
+        "variance_pct": 0.05555555555555555,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma 285 vs the actual 270 on Average Daily Rate. Delta 15.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 4,
+            "field": "broker_proforma.average_daily_rate"
+          }
+        ],
+        "concept": "average_daily_rate",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "market_share_is_percent",
+      "input": {
+        "field": "broker_proforma.market_share",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Info",
+        "actual": 0.1,
+        "broker": 0.12,
+        "delta": 0.02,
+        "delta_pct": 0.2,
+        "source_page": 4,
+        "note": null
+      },
+      "index": 17,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-17",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "INFO",
+        "metric": "broker_proforma.market_share",
+        "field_label": "Market Share",
+        "broker_value": 0.12,
+        "t12_value": 0.1,
+        "variance_abs": 0.02,
+        "variance_pct": 0.2,
+        "format": "percent",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma 0.12 vs the actual 0.1 on Market Share. Delta 0.02.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 4,
+            "field": "broker_proforma.market_share"
+          }
+        ],
+        "concept": "market_share",
+        "impact_basis": "other",
+        "basis_mismatch": false,
+        "unit_note": null,
+        "source_doc_type": null,
+        "actual_source": null,
+        "actual_basis": null,
+        "raw_fields": []
+      }
+    },
+    {
+      "name": "growth_usd_path_is_currency",
+      "input": {
+        "field": "broker_proforma.noi_growth_usd",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "Info",
+        "actual": 100000,
+        "broker": 150000,
+        "delta": 50000,
+        "delta_pct": 0.5,
+        "source_page": 4,
+        "note": null
+      },
+      "index": 18,
+      "deal_id": "deal-1",
+      "expected": {
+        "flag_id": "BROKER_VS_T12_NOI_VARIANCE-18",
+        "rule_id": "BROKER_VS_T12_NOI_VARIANCE",
+        "severity": "INFO",
+        "metric": "broker_proforma.noi_growth_usd",
+        "field_label": "Noi Growth",
+        "broker_value": 150000,
+        "t12_value": 100000,
+        "variance_abs": 50000,
+        "variance_pct": 0.5,
+        "format": "currency",
+        "broker_overstates": true,
+        "noi_impact_usd": 0,
+        "explanation": "Broker pro forma 150000 vs the actual 100000 on Noi Growth. Delta 50,000.",
+        "recommended_action": "Review the cited actual line and re-underwrite the broker assumption.",
+        "source_documents": [
+          {
+            "document_id": "deal-1",
+            "page": 4,
+            "field": "broker_proforma.noi_growth_usd"
+          }
+        ],
+        "concept": "noi_growth",
+        "impact_basis": "other",
         "basis_mismatch": false,
         "unit_note": null,
         "source_doc_type": null,

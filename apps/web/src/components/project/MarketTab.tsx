@@ -632,10 +632,11 @@ export function supplySentenceKey(sentence: string): SupplyRowKey | null {
 // stage-unread sentence ("Stage not read for N listed project(s) (…): …") is
 // one too — a pass-5 worker emitted it LAST, right after the keyed "Planned:
 // …" sentence, and it rode into the Planned tooltip and printed twice.
-// Review pass 18: so is the refused-figure sentence ("Not read as a stage
-// total: "planned on hold rooms" (300); …").
+// Review pass 18: so are the refused-figure sentence ("Not read as a stage
+// total: "planned on hold rooms" (300); …") and the renovation-noted one
+// ("Renovation noted beside the stage for N listed project(s) (…): …").
 const WORKER_SENTENCE_OPENER =
-  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b|not read as a stage total\b)/i;
+  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b|not read as a stage total\b|renovation noted beside the stage\b)/i;
 export function isWorkerSentenceOpener(fragment: string): boolean {
   return WORKER_SENTENCE_OPENER.test(fragment.trimStart());
 }

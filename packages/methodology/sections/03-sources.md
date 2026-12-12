@@ -787,7 +787,8 @@ construction stage followed by a completion word ("Under Construction (complete)
 pipeline. Hotels named in a renovation sentence are existing inventory closed for renovation and are
 never counted as new supply. A project whose own cell names a renovation beside its stage ("UNDER
 CONSTRUCTION — adaptive reuse / renovation of the former bank tower") is not counted either: it may
-be new rooms or works on an existing hotel, so it is shown and disclosed like an unread status.
+be new rooms or works on an existing hotel, so it is shown, counted in no stage and named in the
+detail ("Renovation noted beside the stage for N listed projects (…): …").
 Every other status is never summed, whatever list the project sits in:
 a stage name with a note ("Under Construction — conversion of existing office building", "Under
 Construction (on hold)"), a stage with an opening or delivery date ("U/C (opens 2027)" — the date may
@@ -795,14 +796,15 @@ already have passed), a dated outcome ("Open Q3 2026", "Opened 2025"), a timing 
 ("Early 2027", "Deferred"), or anything else ("Opening 2026", "Demolished"). The detail names those
 projects ("Stage not read for N listed projects (…): they are shown with the status as printed and
 counted in no stage."), and the Supply Pipeline table shows each with its status as printed. A
-project with no status at all takes a stage only from the report's under-construction list; with no
+project with no status at all takes a stage only from an under-construction project list; with no
 status in any other list it is shown and disclosed the same way ("… (no status): they are shown
 without a status and counted in no stage."). A report's own stated stage total is never read from a
 renovation, reopening, repositioning, temporarily-closed, on-hold, deferred, abandoned or cancelled
 figure ("planned renovation rooms" are existing rooms closed for works, not new supply), from a
-project count, or from another stage's figure. A refused room figure that names a stage is named in
-the detail with its value ("Not read as a stage total: "planned on hold rooms" (300); …"), unless it
-is a renovation figure the listed renovation projects' sentence already accounts for.
+project count, or from another stage's figure, nor from a qualified figure (existing, delivered,
+excluding). A refused room figure that names a stage is named in the detail with its value ("Not read
+as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
+the rooms the listed renovation projects' sentence already states.
 
 :::
 

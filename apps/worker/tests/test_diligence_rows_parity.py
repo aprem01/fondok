@@ -86,7 +86,7 @@ def test_the_review_failures_are_gone() -> None:
     [row] = build_diligence_rows(percent["flags"], {})
     assert "42.0% against 38.0%" in row["body"]
     assert "$0" not in row["body"]
-    assert row["title"].endswith("by 10.5 pts")
+    assert row["title"].endswith("by 4.0 pts")  # review pass 18: points, not the relative change
 
     mismatch = next(c for c in CASES if c["name"] == "basis_mismatch_occupancy_no_severity")
     [row] = build_diligence_rows(mismatch["flags"], {})
