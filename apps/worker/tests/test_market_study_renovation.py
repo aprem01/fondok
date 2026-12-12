@@ -1967,9 +1967,38 @@ def test_review_pass23_measure_words_only_at_the_end_and_whole_qualifier_slugs()
                            has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.detail is None or "Not read as a stage total" not in s.detail
     assert any(h.keys == 150 for h in s.pipeline_hotels or [])
-    # (3)
-    sheet = dc_replace(_row("under_construction.on_hold.rooms", 300, page=1), doc_name="Orlando Supply.xlsx", doc_id="doc-x")
+    # (3) review pass 24: a spreadsheet's qualified figure is still named (never
+    # dropped from both the stage and the disclosure).
+    sheet = dc_replace(_row("under_construction.on_hold.rooms", 300, page=1), doc_name="Miami Beach Supply.xlsx", doc_id="doc-x")
     s = read_supply_growth([*STATED_ROWS, *UC_ROWS, sheet], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
-    assert s.detail == base.detail
     assert s.under_construction_rooms == base.under_construction_rooms
+    assert s.detail is not None and "(300)" in s.detail
+    _live_shape_holds()
+
+
+def test_review_pass24_measures_anywhere_and_worded_qualifier_slugs() -> None:
+    """Review pass 24 — (1) a duration / average / per / money word anywhere in
+    a stage path is never a room total; a year only as the last word; (2) a
+    nameless qualifier slug with connective words or a year is a stated figure,
+    never summed into the stage."""
+    no_uc_total = [r for r in STATED_ROWS if not r.lname.startswith(("market_study.supply.under_construction",
+                                                                      "under_construction."))]
+    bare = read_supply_growth(no_uc_total, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert bare.under_construction_rooms is None
+    # (1)
+    for path, v in (("market_study.supply.under_construction_months_to_completion", 18),
+                    ("market_study.supply.under_construction_cost_per_key", 450000),
+                    ("market_study.supply.under_construction_average_rooms", 180),
+                    ("market_study.supply.under_construction_deliveries_per_annum", 120),
+                    ("market_study.supply.under_construction_delivered_year", 2025)):
+        s = read_supply_growth([*no_uc_total, _row(path, v, page=15)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.under_construction_rooms is None, path
+    # (2)
+    for slug in ("closed_for_renovation", "delivered_in_2025", "on_hold_projects"):
+        s = read_supply_growth([*no_uc_total, _row(f"under_construction.{slug}.rooms", 300, page=19)],
+                               has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+        assert s.under_construction_rooms is None, slug
+        assert not any(h.keys == 300 for h in s.pipeline_hotels or []), slug
+        assert s.detail is not None and "Not read as a stage total" in s.detail and "(300)" in s.detail, slug
     _live_shape_holds()
