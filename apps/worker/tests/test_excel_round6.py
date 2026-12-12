@@ -28,7 +28,6 @@ Sam's own figures:
 from __future__ import annotations
 
 import copy
-import os
 import re
 import shutil
 import tempfile
@@ -36,8 +35,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 from app.export.labels import (
     EXIT_COSTS_NO_SELLING_COSTS,

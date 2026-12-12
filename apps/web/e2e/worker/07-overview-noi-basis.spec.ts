@@ -66,8 +66,11 @@ test.describe('Overview — NOI basis is always stated', () => {
 
   test('no row is labelled a bare, unqualified "NOI"', async ({ page }) => {
     await gotoDeal(page, OVERVIEW);
-    // Anchor on a row we know renders, so an empty page can't pass this.
-    await expect(page.getByText('Entry Cap Rate')).toBeVisible();
+    // Anchor on a row we know renders, so an empty page can't pass this. The
+    // row prints entryCapLabel(...) — "Entry Cap (projected Year 1)" for this
+    // stub, "(Year 1, undisplaced)" / "(earlier run)" / bare for other bases —
+    // and the KPI tile shares the label, hence the prefix match + first().
+    await expect(page.getByText(/^Entry Cap\b/).first()).toBeVisible();
 
     for (const label of AMBIGUOUS_NOI_LABELS) {
       await expect(
