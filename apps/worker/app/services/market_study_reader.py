@@ -174,8 +174,15 @@ PLANNED_TOKENS = frozenset({"planned", "proposed", "unentitled", "entitled", "pr
 #: Review pass 5 (F36): "Under Const." — CoStar's abbreviated cell.
 CONSTRUCTION_TOKENS = frozenset({"construction", "const"})
 NOT_PIPELINE_STATUS_TOKENS = frozenset(
-    {"abandoned", "canceled", "cancelled", "completed", "delivered", "open", "opened", "existing", "operating"}
+    {"abandoned", "canceled", "cancelled", "complete", "completed", "delivered", "open", "opened", "existing", "operating"}
 )
+#: Review pass 9 (F52) — a construction cell whose note says the work is NOT
+#: under way: on hold / stalled / paused / halted / suspended, or not yet
+#: started ("Construction, start 2027", "Construction pending", "Construction
+#: financing secured"). Such a row states no live stage: it is left to
+#: ``stage_unread`` (disclosed in the stage sentence), never summed.
+CONSTRUCTION_HOLD_TOKENS = frozenset({"hold", "stalled", "paused", "halted", "suspended"})
+CONSTRUCTION_NOT_STARTED_TOKENS = frozenset({"start", "starts", "starting", "pending", "financing", "awaiting"})
 #: QA round 6 (Sam, 2026-12-11, deal b67bfdee, doc 9f4630fa) — renovation
 #: language in a listed project's EVIDENCE (the status ref's ``raw_text``, or
 #: the name / rooms refs' when the project has no status ref) or in its status
@@ -813,12 +820,28 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     """
     if _is_renovation(status):
         return "renovation"
-    if evidence and not _is_printed_stage_cell(evidence) and _is_renovation(evidence):
+    # Review pass 9 (F53): a "Construction — adaptive reuse / renovation of the
+    # former bank tower" cell is prose for the regex (F49), but when the
+    # extractor's STATUS already names a stage and the cell leads with the
+    # construction word then a dash / colon / bracket (not the comma-led Raleigh
+    # sentence), the status decides — as "Under Construction — …" does by its
+    # phrase lead.
+    if (
+        evidence
+        and not _is_printed_stage_cell(evidence)
+        and _is_renovation(evidence)
+        and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and _status_names_a_stage(status))
+    ):
         return "renovation"
     if not status or not status.strip():
         return default
-    s = set(_tokens(status))
-    if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s:
+    # Review pass 9 (F52): cell separators are not word characters here either
+    # — "Construction (on hold)" carries the token "hold", not "hold)".
+    toks = _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
+    s = set(toks)
+    # Review pass 9 (F54): STR's own phase name is "In Construction" (STR
+    # prints In Construction / Final Planning / Planning / Pre-Planning).
+    if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s or _leads_or_contains(toks, ("in", "construction")):
         return "under_construction"
     # Review pass 7 (F45): "Under Development" is a printed supply-stage cell
     # (``_STAGE_LEAD_PHRASES``) that mapped to no stage, so the row was
@@ -851,6 +874,12 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     # word ("Construction start 2027", "Construction pending", "Construction
     # financing secured", "Awaiting construction financing") states no stage
     # and is left to ``stage_unread`` — disclosed, never summed.
+    # Review pass 9 (F52): the note after the separator can say the work is
+    # not under way — "Construction (on hold)", "Construction — stalled",
+    # "Construction, start 2027" — and then no live stage is stated.
+    # ("Construction: complete" is a delivered outcome: None above.)
+    if s & CONSTRUCTION_HOLD_TOKENS or s & CONSTRUCTION_NOT_STARTED_TOKENS:
+        return default
     if _CONSTRUCTION_CELL_RE.match(status) or _CONSTRUCTION_LEAD_RE.match(status):
         return "under_construction"
     # Review pass 6 (F43): "Opening 2026" is NOT read as under construction on
@@ -858,6 +887,18 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     # proposed / planning rows too. Without a stage token the row is unread
     # (``stage_unread`` counts and names it): disclosed, never inflated.
     return default
+
+
+def _leads_or_contains(toks: Sequence[str], phrase: tuple[str, ...]) -> bool:
+    """The token phrase appears, adjacent and in order, anywhere in ``toks``."""
+    n = len(phrase)
+    return any(tuple(toks[i : i + n]) == phrase for i in range(len(toks) - n + 1))
+
+
+def _status_names_a_stage(status: str | None) -> bool:
+    """Review pass 9 (F53): the extracted status value alone reads as one of the
+    three supply stages (the evidence is not consulted)."""
+    return _bucket_for(status, default=None) in ("under_construction", "final_planning", "planned")
 
 
 def stage_unread(status: str | None) -> bool:
@@ -949,10 +990,17 @@ _CONSTRUCTION_CELL_RE = re.compile(r"^\s*const(?:ruction)?\.?(?:\s+(?:19|20)\d{2
 _CONSTRUCTION_LEAD_RE = re.compile(
     "^\\s*const(?:ruction)?\\.?\\s*(?:[—–:;()/|,]|-\\s|\\s-|(?:19|20)\\d{2}\\s*$)", re.IGNORECASE  # noqa: RUF001
 )
+#: Review pass 9 (F53) — the construction word then a dash / colon / bracket
+#: (NOT a comma: "Construction, renovation and reopening of the Raleigh …" is a
+#: sentence). With an extracted status that names a stage, the status decides.
+_CONSTRUCTION_DASH_LEAD_RE = re.compile(
+    "^\\s*const(?:ruction)?\\.?\\s*(?:[—–:;()/|]|-\\s|\\s-)", re.IGNORECASE  # noqa: RUF001
+)
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
     ("under", "construction"),
     ("under", "const"),
+    ("in", "construction"),
     ("final", "planning"),
     ("under", "development"),
 )
