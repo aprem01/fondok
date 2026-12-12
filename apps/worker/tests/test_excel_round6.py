@@ -37,7 +37,7 @@ from uuid import uuid4
 
 import pytest
 
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./fondok.db")
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 from app.export.labels import (
     EXIT_COSTS_NO_SELLING_COSTS,
