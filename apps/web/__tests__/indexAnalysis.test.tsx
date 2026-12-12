@@ -215,6 +215,9 @@ beforeEach(() => {
   mockSources = {};
   mockOutputsSettled = true;
   mockOutputsLoading = false;
+  // A test may route these by deal id; every test starts on the plain mocks.
+  vi.mocked(api.market.data).mockImplementation(async () => mockMarket as never);
+  vi.mocked(api.market.indexMethodology).mockImplementation(async () => mockIndexMethodology as never);
   updateDeal.mockClear();
 });
 afterEach(() => cleanup());
@@ -1146,5 +1149,50 @@ describe('IndexAnalysisSection — the first committed frame for a new deal (F37
     // The failure scenario: deal A's STR indices in the first committed frame for deal B.
     expect(firstB!.text).not.toContain('103.2');
     expect(screen.queryByText(/103\.2/)).toBeNull();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Review pass 6 (F40) — the analyst MPI / ARI targets (`methodology`) are keyed
+// by the deal id they were fetched for: the previous deal's targets never drive
+// the new deal's penetration table or "Revenue Opportunity at Target" — not
+// until its own response lands, and not forever when that response fails.
+// ─────────────────────────────────────────────────────────────────────────
+describe('IndexAnalysisSection — the analyst targets are the new deal\'s or none (F40)', () => {
+  it('after a deal switch the previous deal\'s Year-2 MPI target is gone, pending or failed', async () => {
+    const targets = methodology({
+      toggle_on: true,
+      by_year: byYearRows({ mpiYear2: 115, ariScalar: 105 }), hold_years: 3, by_year_applies: true, by_year_disabled_reason: null,
+    });
+    const DEAL_C = '33333333-3333-3333-3333-333333333333';
+    vi.mocked(api.market.indexMethodology).mockImplementation((id: string) => {
+      if (id === DEAL) return Promise.resolve(targets as never);
+      if (id === DEAL_C) return Promise.reject(new Error('500'));
+      return new Promise<never>(() => {}); // DEAL_B: never lands
+    });
+    let setId!: (id: string) => void;
+    function Host() {
+      const [id, set] = React.useState(DEAL);
+      setId = set;
+      return <IndexAnalysisSection dealId={id} />;
+    }
+    render(<Host />);
+    const at = (id: string) => Array.from(screen.getByTestId(id).querySelectorAll('td')).slice(1);
+    await waitFor(() => expect(at('index-penetration-mpi')[FIRST_FORECAST + 1]).toHaveTextContent('115.0'));
+
+    // Deal B: its methodology never lands. The failure scenario: A's 115.0
+    // target still printed under B.
+    act(() => { setId(DEAL_B); });
+    await waitFor(() => expect(vi.mocked(api.market.indexMethodology)).toHaveBeenCalledWith(DEAL_B, expect.anything()));
+    await waitFor(() => expect(at('index-penetration-mpi')[FIRST_FORECAST + 1]).toHaveTextContent('103.2'));
+    expect(screen.queryByText('115.0')).toBeNull();
+    expect(screen.queryByText('105.0')).toBeNull();
+
+    // Deal C: its methodology FAILS — still none of A's or B's.
+    act(() => { setId(DEAL_C); });
+    await waitFor(() => expect(vi.mocked(api.market.indexMethodology)).toHaveBeenCalledWith(DEAL_C, expect.anything()));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(at('index-penetration-mpi')[FIRST_FORECAST + 1]).toHaveTextContent('103.2');
+    expect(screen.queryByText('115.0')).toBeNull();
   });
 });

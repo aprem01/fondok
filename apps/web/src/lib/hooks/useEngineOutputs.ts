@@ -164,11 +164,17 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
 
   const refresh = useCallback(async () => {
     const id = String(dealId);
-    // F23 — `refresh` is only ever called for the committed id (the effect
-    // below, the cross-component subscription, or a consumer): re-sync first,
-    // so a response is never dropped because a discarded render moved the ref.
-    if (activeIdRef.current !== id) previousRef.current = null;
-    activeIdRef.current = id;
+    // Review pass 6 (F39) — `refresh` is a closure over ITS render's id. The
+    // committed id is written by the layout effect above, so a refresh whose
+    // id is not the committed one is stale — a consumer's held `refresh`
+    // (GroundedWorksheet's `await refresh()` after a run, ReturnsTab's Retry)
+    // or the previous deal's subscription firing before its cleanup — and is
+    // dropped. It used to promote its id back onto the ref: the new deal's
+    // response was then dropped as stale, loading stuck, and the old deal's
+    // outputs landed under the new id. (F23's discarded-render case needs no
+    // re-sync here: a render that never committed never ran the layout effect,
+    // so the ref still names the committed id.)
+    if (activeIdRef.current !== id) return;
     if (!isWorkerConnected() || !dealId) {
       // F21 — nothing to fetch for this id: nothing is loading either.
       setLoading(false);

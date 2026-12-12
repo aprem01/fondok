@@ -534,7 +534,13 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
   const [marketFetched, setMarketFetched] = useState<{ for: string; data: MarketDataAPIResponse | null } | null>(null);
   const marketData = marketFetched?.for === dealId ? marketFetched.data : null;
   const marketSettled = marketFetched?.for === dealId;
-  const [methodology, setMethodology] = useState<IndexMethodologyResponse | null>(null);
+  // Review pass 6 (F40) — the analyst MPI / ARI targets, keyed by the deal id
+  // they were fetched for and read only when it is this deal's (like the market
+  // payload): the previous deal's targets never drive "Revenue Opportunity at
+  // Target" for the new deal — not until its response lands, not forever when
+  // that response fails.
+  const [methodologyFetched, setMethodologyFetched] = useState<{ for: string; data: IndexMethodologyResponse | null } | null>(null);
+  const methodology = methodologyFetched?.for === dealId ? methodologyFetched.data : null;
   const [loading, setLoading] = useState(false);
 
   const liveMode = isWorkerConnected() && !!dealId && !/^\d+$/.test(dealId);
@@ -570,9 +576,13 @@ export default function IndexAnalysisSection({ dealId }: { dealId: string }) {
     api.market
       .indexMethodology(dealId, ctrl.signal)
       .then((r) => {
-        if (r) setMethodology(r);
+        if (ctrl.signal.aborted) return;
+        setMethodologyFetched({ for: dealId, data: (r as IndexMethodologyResponse | null) ?? null });
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (ctrl.signal.aborted || (e as Error).name === 'AbortError') return;
+        setMethodologyFetched({ for: dealId, data: null });
+      });
     return () => ctrl.abort();
   }, [dealId, liveMode]);
 

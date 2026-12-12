@@ -817,8 +817,7 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "renovation"
     if not status or not status.strip():
         return default
-    toks = _tokens(status)
-    s = set(toks)
+    s = set(_tokens(status))
     if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s:
         return "under_construction"
     # Review pass 5 (F35): a planning cell is FINAL planning only when it says
@@ -833,17 +832,17 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "planned"
     if s & NOT_PIPELINE_STATUS_TOKENS:
         return None
-    # Review pass 5 (F36): "Opening 2026" — a hotel with an announced opening
-    # year is being built. Only with a 4-digit year; a bare "Opening" states no
-    # stage and stays unread (``stage_unread`` counts it).
-    if "opening" in s and any(_YEAR_RE.match(t) for t in toks):
-        return "under_construction"
+    # Review pass 6 (F43): "Opening 2026" is NOT read as under construction on
+    # the strength of the date — CoStar prints an expected-opening year on
+    # proposed / planning rows too. Without a stage token the row is unread
+    # (``stage_unread`` counts and names it): disclosed, never inflated.
     return default
 
 
 def stage_unread(status: str | None) -> bool:
     """Review pass 5 (F36) — the row states a status the reader maps to NO
-    stage and to no not-pipeline outcome ("Opening", "Coming soon", "TBD"):
+    stage and to no not-pipeline outcome ("Opening", "Opening 2026", "Coming
+    soon", "TBD"):
     neither counted in a stage nor dismissed as delivered / abandoned. Such a
     row is reported in ``SupplyReading.stage_unread_rows`` and the detail
     sentence, never dropped silently. False for a blank status (nothing was
@@ -909,7 +908,12 @@ _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
 #: a printed stage cell by themselves (never open / existing / operating, and —
 #: F25 — never the everyday pipeline words "opening", "delivered", "deferred",
 #: "abandoned" that ride along in PIPELINE_TOKENS).
-_SUPPLY_STAGE_LEADS = frozenset({"uc", "planned", "proposed", "prospective", "unentitled", "early"})
+#: Review pass 6 (F41): "entitled" and a bare "planning" are planned-stage
+#: statuses (F35 / F36), so they lead a printed cell like "planned" does —
+#: "Entitled — conversion / renovation of former office tower" is a cell.
+_SUPPLY_STAGE_LEADS = frozenset(
+    {"uc", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
+)
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
     ("under", "construction"),
@@ -1547,6 +1551,13 @@ def read_supply_growth(
                 inferred=sum(1 for h in renovations if h.basis == "inferred"),
             )
         )
+    # Review pass 6 (F38): the stage-unread sentence sits here for the same
+    # reason — the web glues an unknown fragment after a keyed sentence onto
+    # that sentence (an older worker's split document name), so emitted last,
+    # after "Planned: the report states 0 rooms; …", it rode into the Planned
+    # tooltip and printed twice.
+    if unread_statuses:
+        details.append(stage_unread_sentence(unread_statuses))
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.
@@ -1610,8 +1621,6 @@ def read_supply_growth(
                 details.append("Supply pipeline not in the uploaded reports.")
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
-    if unread_statuses:
-        details.append(stage_unread_sentence(unread_statuses))
 
     # Review 5 (important C): a reason per dashed row. ``listed_without_counts``
     # is a statement about ONE stage (its projects are listed without key

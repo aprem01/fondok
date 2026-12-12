@@ -957,3 +957,55 @@ describe('SupplyPipeline — the stated-0 → summed sentence reaches the valued
     expect(screen.queryByTestId('pipeline-row-note-planned')).toBeNull();
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────
+// Review pass 6 (F38) — the live b67 shape is stated-0 → summed Planned. The
+// worker's stage-unread sentence (F36) is neither keyed nor was it a known
+// opener, so `mergeKeyedFragments` glued it onto the keyed "Planned: …"
+// sentence before it: the Planned tooltip printed it and the footer printed it
+// again. Pinned with the exact live-shaped detail in BOTH worker orders.
+// ─────────────────────────────────────────────────────────────────────────
+describe('SupplyPipeline — the stage-unread sentence never rides into a keyed tooltip (review pass 6, F38)', () => {
+  const RENOV =
+    '5 listed renovation projects (1,137 rooms) are existing inventory and are not counted as new supply (4 read from the same sentence as a named renovation project).';
+  const PLANNED_ZERO = 'Planned: the report states 0 rooms; the listed projects were summed instead.';
+  const STAGE = 'Stage not read for 1 listed project ("Opening 2026"): it is shown with the status as printed and counted in no stage.';
+  const OLD_ORDER = `${RENOV} ${PLANNED_ZERO} ${STAGE}`; // the pass-5 worker: stage sentence last
+  const NEW_ORDER = `${RENOV} ${STAGE} ${PLANNED_ZERO}`; // the pass-6 worker: before the keyed sentences
+  const keys = [193, 140, 103, 308, 393];
+  const supplyWith = (detail: string): MarketSupplyGrowthBlock => ({
+    ...LIVE,
+    planned_rooms: 1137,
+    planned_rooms_basis: 'summed',
+    pipeline_hotels: [hotel(1, 147, 'under_construction'), ...keys.map((k, i) => hotel(5 + i, k, 'planned'))],
+    detail,
+  });
+  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+
+  it('the stage sentence is a worker opener: the splitter keeps it apart from the keyed sentence in either order', () => {
+    expect(isWorkerSentenceOpener(STAGE)).toBe(true);
+    expect(mergeKeyedFragments(splitDetailSentences(OLD_ORDER))).toEqual([RENOV, PLANNED_ZERO, STAGE]);
+    expect(mergeKeyedFragments(splitDetailSentences(NEW_ORDER))).toEqual([RENOV, STAGE, PLANNED_ZERO]);
+    for (const detail of [OLD_ORDER, NEW_ORDER]) {
+      // The failure scenario: the Planned tooltip carried "… summed instead. Stage not read for …".
+      expect(pickKeyedSupplyDetail(detail, null, 'planned')).toBe(PLANNED_ZERO);
+      expect(pickKeyedSupplyDetail(detail, null, 'under_construction')).toBeUndefined();
+    }
+  });
+
+  it.each([['old order', OLD_ORDER], ['new order', NEW_ORDER]])(
+    'live shape (%s): the Planned tooltip holds only its own sentence; the footer holds the stage sentence once and the renovation sentence not at all',
+    (_label, detail) => {
+      vi.useFakeTimers();
+      render(<SupplyPipeline compKeyCount={344} supply={supplyWith(detail)} />);
+      const trigger = screen.getByTestId('pipeline-row-note-planned');
+      expect(trigger).toHaveAttribute('aria-label', PLANNED_ZERO);
+      hover(trigger);
+      expect(screen.getByRole('tooltip').textContent).toBe(PLANNED_ZERO);
+      const footer = screen.getByTestId('pipeline-footer').textContent ?? '';
+      expect(count(footer, STAGE)).toBe(1);
+      expect(count(footer, PLANNED_ZERO)).toBe(1);
+      expect(footer).not.toContain('listed renovation projects'); // the card's own footnote carries it
+    },
+  );
+});
