@@ -868,8 +868,10 @@ def test_review_f35_only_final_planning_is_final_planning() -> None:
     """Review pass 5 (F35): ``"planning" in s`` was tested before PLANNED_TOKENS,
     so "Early Planning", "Pre-Planning", "In Planning", "Late Planning" all read
     as final_planning. A planning cell is final planning only with "final"."""
-    for cell in ("Early Planning", "Pre-Planning", "In Planning", "Late Planning", "Planning", "EARLY PLANNING"):
+    for cell in ("Early Planning", "Pre-Planning", "In Planning", "Planning", "EARLY PLANNING"):
         assert _bucket_for(cell, default=None) == "planned", cell
+    # Review pass 13: "Late Planning" is not a stage name in the vocabulary — disclosed, never summed.
+    assert _bucket_for("Late Planning", default=None) is None
     for cell in ("Final Planning", "FINAL PLANNING", "final_planning", "Final", "Planning — Final"):
         assert _bucket_for(cell, default=None) == "final_planning", cell
     rows = [
@@ -882,12 +884,12 @@ def test_review_f35_only_final_planning_is_final_planning() -> None:
     ]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
-        "Early Hotel": "planned", "Pre Hotel": "planned", "In Hotel": "planned", "Late Hotel": "planned",
+        "Early Hotel": "planned", "Pre Hotel": "planned", "In Hotel": "planned", "Late Hotel": None,
         "Final Hotel": "final_planning",
     }
     # The stated totals still stand (FP 1,300 reported; Planned 0 overridden by the four summed).
     assert s.final_planning_rooms == 1300 and s.final_planning_rooms_basis == "reported"
-    assert s.planned_rooms == 460 and s.planned_rooms_basis == "summed"
+    assert s.planned_rooms == 330 and s.planned_rooms_basis == "summed"
     # The live b67 FP 1,300 is the report's STATED total (market_study.supply.
     # final_planning_rooms), not a sum of listed "Final Planning" rows — F35
     # cannot move it.
@@ -1102,10 +1104,13 @@ def test_review_f47_f48_f49_a_bare_construction_cell_is_a_stage_only_when_it_is_
     # … while the cell that IS the stage reads as under construction.
     for cell in (
         "Construction", "CONSTRUCTION", "Const.", "Construction 2026", "Construction - 2027",
-        "Construction — adaptive reuse of the former bank tower", "Construction: tower crane up",
     ):
         assert _bucket_for(cell, default=None) == "under_construction", cell
         assert not stage_unread(cell), cell
+    # Review pass 13: a stage cell carrying a free-text note is not a stage name — disclosed, never summed.
+    for cell in ("Construction — adaptive reuse of the former bank tower", "Construction: tower crane up"):
+        assert _bucket_for(cell, default=None) is None, cell
+        assert stage_unread(cell), cell
     # F49 — prose opening with the word is NOT a printed cell; the regex reads it.
     raleigh = "Construction, renovation and reopening of the Raleigh slated for 2027"
     assert not _is_printed_stage_cell(raleigh)
@@ -1185,8 +1190,11 @@ def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_de
         assert _bucket_for(cell, default=None) is None, cell
         assert not stage_unread(cell), cell
     # … and a note that says nothing of the kind keeps the stage.
-    for cell in ("Construction — tower crane up", "Construction (podium topped out)", "Construction 2026"):
-        assert _bucket_for(cell, default=None) == "under_construction", cell
+    assert _bucket_for("Construction 2026", default=None) == "under_construction"
+    # Review pass 13: a stage cell carrying a free-text note is not a stage name — disclosed, never summed.
+    for cell in ("Construction — tower crane up", "Construction (podium topped out)"):
+        assert _bucket_for(cell, default=None) is None, cell
+        assert stage_unread(cell), cell
 
     # F53 — the extracted status names a stage; a dash / colon / bracket-led cell
     # is the printed stage with a note: the status decides.
@@ -1205,10 +1213,13 @@ def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_de
     assert _bucket_for("Construction — renovation", default=None, evidence="Construction — renovation") == "renovation"
 
     # F54 — STR's phase names.
-    for cell in ("In Construction", "IN CONSTRUCTION", "In Construction — Moxy 160 keys", "in_construction"):
+    for cell in ("In Construction", "IN CONSTRUCTION", "in_construction"):
         assert _bucket_for(cell, default=None) == "under_construction", cell
         assert _is_printed_stage_cell(cell), cell
         assert not stage_unread(cell), cell
+    # Review pass 13: the note makes it no stage name — still a printed cell, disclosed.
+    assert _is_printed_stage_cell("In Construction — Moxy 160 keys")
+    assert _bucket_for("In Construction — Moxy 160 keys", default=None) is None
     assert _bucket_for("under_construction", default=None, evidence="In Construction — renovation of the Moxy") == "under_construction"
     assert _bucket_for("Pre-Planning", default=None) == "planned"
     assert _bucket_for("Planning", default=None) == "planned"
@@ -1236,13 +1247,13 @@ def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_de
         has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
     )
     assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
-        "Moxy": "under_construction", "Hold Hotel": None, "Done Hotel": None, "Crane Hotel": "under_construction",
+        "Moxy": "under_construction", "Hold Hotel": None, "Done Hotel": None, "Crane Hotel": None,
     }
-    assert s.under_construction_rooms == 280 and s.under_construction_rooms_basis == "summed"
-    assert s.stage_unread_rows == 1
+    assert s.under_construction_rooms == 160 and s.under_construction_rooms_basis == "summed"
+    assert s.stage_unread_rows == 2
     assert s.detail is not None and (
-        'Stage not read for 1 listed project ("Construction (on hold)"): '
-        "it is shown with the status as printed and counted in no stage."
+        'Stage not read for 2 listed projects ("Construction (on hold)", "Construction — tower crane up"): '
+        "they are shown with the status as printed and counted in no stage."
     ) in s.detail
     _live_shape_holds()
 
@@ -1276,25 +1287,31 @@ def test_review_f58_f59_f60_f61_held_stage_cells_in_construction_lead_shared_tok
         assert not stage_unread(cell), cell
     # … and the plain cells keep their stage.
     for cell in ("Under Construction", "UNDER CONSTRUCTION", "U/C", "Under Const.", "Under Development",
-                 "Under Construction — opening 2026", "Under Construction — tower crane up"):
+                 "Under Construction — opening 2026"):
         assert _bucket_for(cell, default=None) == "under_construction", cell
         assert not stage_unread(cell), cell
+    # Review pass 13: a stage cell carrying a free-text note is not a stage name — disclosed, never summed.
+    assert _bucket_for("Under Construction — tower crane up", default=None) is None
 
     # F59 — "in construction" only as the cell's lead.
-    assert _bucket_for("Final Planning — in construction documents", default=None) == "final_planning"
-    assert not stage_unread("Final Planning — in construction documents")
+    # Review pass 13: a stage name with a free-text note is disclosed, never read as either stage.
+    assert _bucket_for("Final Planning — in construction documents", default=None) is None
+    assert stage_unread("Final Planning — in construction documents")
     assert _bucket_for("Not in construction", default=None) is None
     assert stage_unread("Not in construction")
     # Review pass 12: a negated stage is ambiguous — never summed, whatever list it sits in.
     assert _bucket_for("Not in construction", default="under_construction") is None
-    for cell in ("In Construction", "IN CONSTRUCTION", "In Construction — Moxy 160 keys", "in_construction"):
+    for cell in ("In Construction", "IN CONSTRUCTION", "in_construction"):
         assert _bucket_for(cell, default=None) == "under_construction", cell
 
     # F60 — one tokeniser: bucket None AND not unread.
     for cell in ("Construction (completed)", "Construction (complete)", "Construction (delivered)",
-                 "Construction (abandoned)", "Construction: canceled", "Construction — opened 2025"):
+                 "Construction (abandoned)", "Construction: canceled"):
         assert _bucket_for(cell, default=None) is None, cell
         assert not stage_unread(cell), cell
+    # Review pass 13: a DATED outcome may lie in the future — disclosed, never dismissed.
+    assert _bucket_for("Construction — opened 2025", default=None) is None
+    assert stage_unread("Construction — opened 2025")
 
     # F61 — "complete" is read in the status only, never as a shared stage word.
     assert "complete" not in NOT_PIPELINE_STATUS_TOKENS
@@ -1328,28 +1345,29 @@ def test_review_f58_f59_f60_f61_held_stage_cells_in_construction_lead_shared_tok
     )
     assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
         "Moxy": "under_construction", "Hold Hotel": None, "Start Hotel": None, "Done Hotel": None,
-        "Docs Hotel": "final_planning", "Crane Hotel": "under_construction",
+        "Docs Hotel": None, "Crane Hotel": None,
     }
-    assert s.under_construction_rooms == 280 and s.under_construction_rooms_basis == "summed"
-    assert s.stage_unread_rows == 2
+    assert s.under_construction_rooms == 160 and s.under_construction_rooms_basis == "summed"
+    assert s.stage_unread_rows == 4
     assert s.detail is not None and (
-        'Stage not read for 2 listed projects ("Under Construction (on hold)", "U/C — start 2027"): '
+        'Stage not read for 4 listed projects ("Under Construction (on hold)", "U/C — start 2027", '
+        '"Final Planning — in construction documents", "Under Construction — tower crane up"): '
         "they are shown with the status as printed and counted in no stage."
     ) in s.detail
     _live_shape_holds()
 
 
-def test_review_pass12_conservative_status_reader_one_signal_counts_conflicts_disclosed() -> None:
-    """Review passes 11 and 12 — every word-position rule mis-read some real
-    status cell in one direction or the other. The reader is conservative: a
-    stage only when the cell carries ONE stage signal and no outcome / hold /
-    negation word; an outcome only when it carries nothing else (or states the
-    completion right after the stage); any conflict is ``ambiguous`` — never
-    summed, whatever list the row sits in, and disclosed by ``stage_unread``;
-    a cell with no signal at all keeps its list's stage."""
+def test_review_pass13_closed_status_vocabulary_counts_everything_else_disclosed() -> None:
+    """Review passes 11 to 13 — every word-position rule over free-text status
+    cells mis-read some plausible cell, either summing an unsourced stage or
+    dismissing a live project without saying so. A status now counts ONLY when
+    it IS a known stage name (``_STAGE_CELLS``, optionally with a date and an
+    opening word) or an undated outcome word; every other non-blank status is
+    disclosed by ``stage_unread`` and never summed — whatever list the row sits
+    in. The list's stage fills in only a BLANK status."""
     from app.services.market_study_reader import _is_sentence_fragment, stage_unread
 
-    def unread_everywhere(cell: str) -> None:
+    def disclosed(cell: str) -> None:
         assert _bucket_for(cell, default=None) is None, cell
         assert _bucket_for(cell, default="under_construction") is None, cell
         assert stage_unread(cell), cell
@@ -1359,49 +1377,57 @@ def test_review_pass12_conservative_status_reader_one_signal_counts_conflicts_di
         assert _bucket_for(cell, default="under_construction") is None, cell
         assert not stage_unread(cell), cell
 
-    # One stage signal, wherever it stands, with descriptive notes.
-    for cell in (
-        "Under Construction", "U/C", "Under Const.", "In Construction", "Under Development",
-        "Currently under construction", "Now under construction", "Project under construction",
-        "Status: Under Construction", "Tower B — Under Construction",
-        "Under Construction — conversion of existing office building",
-        "Under Construction; expected to open Q3 2026", "U/C — operating hotel next door unaffected",
-        "Under Construction — existing structure retained", "In Construction — open-air courtyard",
-        "Under Construction - financing secured", "U/C — started Q1 2026",
-        "Construction — conversion of existing office building", "Construction; expected to open 2027",
-        "Construction 2026",
+    # The stage names, with a label word, a date or an expected opening.
+    for cell, stage in (
+        ("Under Construction", "under_construction"), ("U/C", "under_construction"),
+        ("Under Const.", "under_construction"), ("In Construction", "under_construction"),
+        ("Under Development", "under_construction"), ("Construction", "under_construction"),
+        ("Construction 2026", "under_construction"), ("(Construction)", "under_construction"),
+        ("Currently under construction", "under_construction"), ("Planning — Final", "final_planning"),
+        ("Status: Under Construction", "under_construction"), ("Under Construction (est. Q2 2026)", "under_construction"),
+        ("U/C (opens 2027)", "under_construction"), ("Under Construction — delivery Q2 2026", "under_construction"),
+        ("Final Planning", "final_planning"), ("Final Planning — opening 2028", "final_planning"),
+        ("Planned", "planned"), ("Proposed (2027)", "planned"), ("Planned — opening 2027", "planned"),
+        ("Early Planning", "planned"), ("Entitled", "planned"),
     ):
-        assert _bucket_for(cell, default=None) == "under_construction", cell
+        assert _bucket_for(cell, default=None) == stage, cell
+        assert _bucket_for(cell, default="under_construction") == stage, cell
         assert not stage_unread(cell), cell
-    assert _bucket_for("Final Planning — in construction documents", default=None) == "final_planning"
-    assert _bucket_for("Final Planning — under construction documents", default=None) == "final_planning"
-    assert _bucket_for("Planned — under review, construction 2028", default=None) == "planned"
-    # Outcomes: stated alone, after filler, or right after the stage.
-    for cell in ("Delivered", "Existing", "Opened 2025", "Open", "Complete", "(Complete)", "Complete, 2025",
-                 "Now open", "Project cancelled", "Since delivered", "Status: Delivered",
-                 "Construction Completed", "Construction (completed)", "Construction — opened 2025",
-                 "Under Construction (complete)", "U/C: delivered"):
+    # Undated outcomes, alone or right after the construction stage.
+    for cell in ("Delivered", "Existing", "Open", "Opened", "Complete", "(Complete)", "Now open",
+                 "Project cancelled", "Since delivered", "Status: Delivered", "Construction Completed",
+                 "Construction (completed)", "Construction: canceled", "Under Construction (complete)",
+                 "U/C: delivered"):
         outcome(cell)
-    # Conflicts — disclosed, never summed, the list's stage never overrides them.
+    # Everything else is disclosed — a dated outcome may lie in the future, and a
+    # note can say anything.
     for cell in (
-        "Under Construction (on hold)", "Under Construction on hold", "Under Construction — currently on hold",
-        "Under Construction (project on hold)", "Under Construction, 2026 (on hold)", "U/C - work stalled",
-        "U/C — start 2027", "Under Construction, pending financing", "In Construction — paused",
-        "Under Construction — construction start Q1 2025", "Under Construction - pending completion",
-        "Under construction - project completed 2025", "Under Construction (to be completed 2027)",
-        "Construction (on hold)", "Construction, start 2027", "Construction pending", "Construction start 2027",
-        "Planned (under development review)", "Proposed — U/C expected 2027", "Not in construction",
-        "Opened early 2025", "Delivered (originally planned for 2023)", "Construction (final inspection)",
-        "Construction — early works", "Awaiting construction financing",
+        "Opened 2025", "Open Q3 2026", "Delivered 2027", "To be delivered Q2 2027", "Will be completed 2026",
+        "Expected to be completed in 2026", "Existing office — hotel conversion 2027",
+        "Under Construction - completed in 2026 (expected)", "Construction complete 2027 (est.)",
+        "Under construction; delivered phase 1", "Under Construction — conversion of existing office building",
+        "Tower B — Under Construction", "Under Construction (on hold)", "U/C — start 2027",
+        "Under Construction — construction start Q1 2025", "Under Construction - financing secured",
+        "Under construction (Early 2026)", "Under construction - final stages", "Planned (no date)",
+        "Final Planning — no change", "Planned (under development review)", "Not in construction",
+        "In construction documents", "Demolished", "Converted", "Closed", "Sold", "Pre-construction",
+        "Construction financing secured", "Expected to open 2026", "Opening 2026", "TBD",
     ):
-        unread_everywhere(cell)
-    # No signal at all: unread on its own, the list's stage inside a stage list.
-    for cell in ("Expected to open 2026", "Opening 2026", "In construction documents", "TBD"):
-        assert _bucket_for(cell, default=None) is None, cell
-        assert stage_unread(cell), cell
-        assert _bucket_for(cell, default="under_construction") == "under_construction", cell
+        disclosed(cell)
+    # The renovation reading never overrides a STATED status on a printed or
+    # construction-led cell: a label word does not hide the phrase lead, and a
+    # held new-build is disclosed, not called an existing hotel.
+    from app.services.market_study_reader import _is_printed_stage_cell
+
+    labelled = "Status: Under Construction — adaptive reuse / renovation of the former bank tower"
+    assert _is_printed_stage_cell(labelled)
+    assert _bucket_for("Under Construction", default=None, evidence=labelled) == "under_construction"
+    bank_tower = "Construction — adaptive reuse / renovation of the former bank tower"
+    assert _bucket_for("Under Construction (on hold)", default=None, evidence=bank_tower) is None
+    assert stage_unread("Under Construction (on hold)")
+    assert _bucket_for(None, default=None, evidence=bank_tower) == "renovation"
     # An outcome cell is a printed status, never a prose fragment.
-    for raw in ("Complete", "COMPLETE", "(Complete)", "Complete, 2025", "Delivered 2024"):
+    for raw in ("Complete", "COMPLETE", "(Complete)", "Delivered"):
         assert not _is_sentence_fragment(raw), raw
     assert _is_sentence_fragment("the complete 140-room SLS South Beach")
 
@@ -1417,22 +1443,22 @@ def test_review_pass12_conservative_status_reader_one_signal_counts_conflicts_di
     s = read_supply_growth(
         [
             *no_uc_total,
-            *report_listed(1, "Office Conversion", 210, "Under Construction — conversion of existing office building"),
-            *report_listed(2, "Q3 Hotel", 150, "Currently under construction"),
-            *report_listed(3, "Review Hotel", 130, "Planned (under development review)"),
-            *report_listed(4, "Held Hotel", 110, "Under Construction — currently on hold"),
+            *report_listed(1, "Moxy", 210, "Under Construction"),
+            *report_listed(2, "Q3 Hotel", 150, "U/C (opens 2027)"),
+            *report_listed(3, "Note Hotel", 130, "Under Construction — conversion of existing office building"),
+            *report_listed(4, "Future Hotel", 110, "To be delivered Q2 2027"),
             *report_listed(5, "Gone Hotel", 90, "Project cancelled"),
         ],
         has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"],
     )
     assert {h.name: h.bucket for h in s.pipeline_hotels or []} == {
-        "Office Conversion": "under_construction", "Q3 Hotel": "under_construction",
-        "Review Hotel": None, "Held Hotel": None, "Gone Hotel": None,
+        "Moxy": "under_construction", "Q3 Hotel": "under_construction",
+        "Note Hotel": None, "Future Hotel": None, "Gone Hotel": None,
     }
     assert s.under_construction_rooms == 360 and s.under_construction_rooms_basis == "summed"
     assert s.stage_unread_rows == 2
     assert s.detail is not None and (
-        'Stage not read for 2 listed projects ("Planned (under development review)", '
-        '"Under Construction — currently on hold")'
+        'Stage not read for 2 listed projects ("Under Construction — conversion of existing office building", '
+        '"To be delivered Q2 2027")'
     ) in s.detail
     _live_shape_holds()

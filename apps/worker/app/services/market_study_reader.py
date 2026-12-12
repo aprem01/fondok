@@ -289,87 +289,87 @@ def _status_tokens(status: str) -> list[str]:
     return _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
 
 
-#: The explicit under-construction phrases, read wherever they stand in the
-#: cell ("Under Construction", "Currently under construction", "Status: U/C",
-#: "Tower B — In Construction") — except as the design phase "construction
-#: documents / drawings" ("In construction documents", "Final Planning —
-#: under construction documents"), which is planning.
-_UC_PHRASES: tuple[tuple[str, ...], ...] = (
-    ("under", "construction"),
-    ("under", "const"),
-    ("in", "construction"),
-    ("under", "development"),
-    ("uc",),
-)
-_DESIGN_PHASE_NEXT = frozenset({"documents", "document", "drawings", "drawing", "docs"})
-#: Words a status cell can carry before its real first word ("Now open",
-#: "Project cancelled", "Status: Delivered", "Since delivered").
-_STATUS_FILLER = frozenset({"status", "currently", "now", "project", "phase", "since", "hotel"})
-#: A negated stage ("Not in construction", "No construction yet") states none.
-_NEGATION_TOKENS = frozenset({"not", "no"})
+#: Review pass 13 — a status cell is counted ONLY when it IS a known stage
+#: name or a known outcome. Passes 9-13 tried word-position rules over free
+#: text; every one of them mis-read some plausible cell, either summing an
+#: unsourced stage or dismissing a live project without saying so. The counted
+#: set is now this closed vocabulary (after the separators, a leading label
+#: word and date / estimate words are set aside); ANY other non-blank status is
+#: disclosed in the "Stage not read" sentence and counted in no stage.
+_STAGE_CELLS: dict[tuple[str, ...], Bucket] = {
+    ("under", "construction"): "under_construction",
+    ("under", "const"): "under_construction",
+    ("uc",): "under_construction",
+    ("in", "construction"): "under_construction",
+    ("under", "development"): "under_construction",
+    ("construction",): "under_construction",
+    ("const",): "under_construction",
+    ("final", "planning"): "final_planning",
+    ("planning", "final"): "final_planning",
+    ("final",): "final_planning",
+    ("planning",): "planned",
+    ("early", "planning"): "planned",
+    ("pre", "planning"): "planned",
+    ("preplanning",): "planned",
+    ("in", "planning"): "planned",
+    **{(t,): "planned" for t in PLANNED_TOKENS},
+}
+#: The construction stages a completion word can follow ("Under Construction
+#: (complete)", "U/C: delivered", "Construction Completed") — a delivered project.
+_CONSTRUCTION_CELLS = tuple(k for k, v in _STAGE_CELLS.items() if v == "under_construction")
+#: A label word that can precede the status ("Status: Delivered", "Now open",
+#: "Project cancelled", "Currently under construction").
+_STATUS_FILLER = frozenset({"status", "currently", "now", "project", "since"})
+#: Date / estimate words set aside before the vocabulary lookup ("Under
+#: Construction (est. Q2 2026)", "Construction 2026"). An OUTCOME with one is
+#: not an outcome: "Open Q3 2026" / "Delivered 2027" may be in the future.
+_STATUS_DATE_RE = re.compile(r"^(?:(?:19|20)\d{2}|q[1-4]|h[12]|est|estimated|expected)$")
 
-StatusReading = Literal["under_construction", "final_planning", "planned", "outcome", "ambiguous"]
+#: The expected-opening word a dated stage cell can carry.
+_OPENING_WORDS = frozenset({"opening", "opens", "open", "delivery", "delivers", "delivering"})
+
+StatusReading = Literal["under_construction", "final_planning", "planned", "outcome"]
 
 
-def _uc_phrase_at(toks: Sequence[str]) -> tuple[int, int] | None:
-    """(start, length) of the first under-construction phrase, or None."""
-    for i in range(len(toks)):
-        for phrase in _UC_PHRASES:
-            n = len(phrase)
-            if tuple(toks[i : i + n]) == phrase and not (i + n < len(toks) and toks[i + n] in _DESIGN_PHASE_NEXT):
-                return i, n
-    return None
+def _status_tokens(status: str) -> list[str]:
+    """The tokens of a status cell with the cell separators (dashes, colons,
+    brackets, slashes, pipes, commas) read as spaces (F52 / F60)."""
+    return _tokens(_CELL_SEPARATOR_RE.sub(" ", _stage_text(status)))
+
+
+def _status_words(status: str) -> tuple[list[str], bool]:
+    """The cell's words with a leading label word removed and the date /
+    estimate words set aside; and whether any date word was set aside."""
+    toks = _status_tokens(status)
+    while toks and toks[0] in _STATUS_FILLER:
+        toks = toks[1:]
+    words = [t for t in toks if not _STATUS_DATE_RE.match(t)]
+    return words, len(words) != len(toks)
 
 
 def _read_status(status: str) -> StatusReading | None:
     """The ONE reading of a status cell, shared by ``_bucket_for`` and
-    ``stage_unread`` (F60). Review pass 12 — a status is free text, and every
-    word-position rule tried in review passes 9 to 11 mis-read some real cell in one
-    direction or the other. The reader is therefore CONSERVATIVE:
-
-    - a supply stage only when the cell carries exactly ONE stage signal
-      (under construction / final planning / planned) and no outcome, hold or
-      negation word;
-    - ``outcome`` (delivered / abandoned / open … — dismissed, not pipeline)
-      only when the cell carries an outcome and nothing else, or states it right
-      after the construction stage ("Under Construction (complete)", "U/C:
-      delivered", "Construction Completed");
-    - ``ambiguous`` when the signals conflict ("Under Construction (on hold)",
-      "Under construction — project completed 2025", "Planned (under
-      development review)", "Opened early 2025"): never summed, never dropped
-      silently — ``stage_unread`` names the row in the stage sentence;
-    - None when the cell carries no signal at all ("Opening 2026", "TBD").
-    """
-    toks = _status_tokens(status)
-    if not toks:
+    ``stage_unread`` (F60): a supply stage when the cell IS a stage name
+    (``_STAGE_CELLS``); ``outcome`` when it IS an undated outcome word
+    ("Delivered", "Existing", "Complete") or a construction stage followed by a
+    completion word ("Under Construction (complete)"); otherwise None — a
+    status the reader does not count, which ``stage_unread`` discloses."""
+    words, dated = _status_words(status)
+    key = tuple(words)
+    if key in _STAGE_CELLS:
+        return _STAGE_CELLS[key]  # type: ignore[return-value]
+    if dated:
+        # A stage with its expected opening date ("U/C (opens 2027)",
+        # "Planned — opening 2027", "Under Construction — delivery Q2 2026").
+        if len(key) > 1 and key[-1] in _OPENING_WORDS and key[:-1] in _STAGE_CELLS:
+            return _STAGE_CELLS[key[:-1]]  # type: ignore[return-value]
         return None
-    s = set(toks)
-    first = next((t for t in toks if t not in _STATUS_FILLER), None)
-
-    # Under construction: an explicit phrase anywhere, or the bare
-    # "Construction" cell (F47 / F48: the word alone, the word then a cell
-    # separator, or the word and a bare year — never a cell that merely
-    # contains it, "Construction financing secured").
-    uc_at = _uc_phrase_at(toks)
-    bare = toks[0] in CONSTRUCTION_TOKENS
-    uc = uc_at is not None or (bare and bool(_CONSTRUCTION_CELL_RE.match(status) or _CONSTRUCTION_LEAD_RE.match(status)))
-    # The completion stated right after the stage is the project's outcome.
-    after = (uc_at[0] + uc_at[1]) if uc_at is not None else (1 if bare else None)
-    if after is not None and after < len(toks) and toks[after] in NOTE_OUTCOME_TOKENS:
+    if len(key) == 1 and key[0] in STATUS_OUTCOME_TOKENS:
         return "outcome"
-
-    # Planning (F35): FINAL planning only when the cell says so.
-    final = bool(s & FINAL_PLANNING_TOKENS)
-    planned = ("planning" in s and not final) or bool(s & PLANNED_TOKENS)
-    outcome = bool(s & NOTE_OUTCOME_TOKENS) or (first in STATUS_OUTCOME_TOKENS)
-    held = bool(s & NOT_UNDER_WAY_NOTE_LEADS) or bool(s & _NEGATION_TOKENS)
-
-    stages = [b for b, on in (("under_construction", uc), ("final_planning", final), ("planned", planned)) if on]
-    if not stages and not held:
-        return "outcome" if outcome else None
-    if len(stages) == 1 and not outcome and not held:
-        return stages[0]  # type: ignore[return-value]
-    return "ambiguous"
+    for stage in _CONSTRUCTION_CELLS:
+        if len(key) == len(stage) + 1 and key[: len(stage)] == stage and key[-1] in NOTE_OUTCOME_TOKENS:
+            return "outcome"
+    return None
 
 
 def _path_tokens(field_name: str) -> list[str]:
@@ -930,9 +930,10 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     """
     if _is_renovation(status):
         return "renovation"
-    # Review pass 9 (F53): a "Construction — adaptive reuse / renovation of the
-    # former bank tower" cell is prose for the regex (F49), but when the
-    # extractor's STATUS already names a stage and the cell leads with the
+    # Review pass 9 (F53) / 13: a "Construction — adaptive reuse / renovation of
+    # the former bank tower" cell is prose for the regex (F49), but when the
+    # extractor STATED a status (a stage, or one the reader discloses as
+    # unread — "Under Construction (on hold)") and the cell leads with the
     # construction word then a dash / colon / bracket (not the comma-led Raleigh
     # sentence), the status decides — as "Under Construction — …" does by its
     # phrase lead.
@@ -940,30 +941,19 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         evidence
         and not _is_printed_stage_cell(evidence)
         and _is_renovation(evidence)
-        and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and _status_names_a_stage(status))
+        and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and status and status.strip())
     ):
         return "renovation"
     if not status or not status.strip():
         return default
+    # Review pass 13: a stated status is read against the closed vocabulary
+    # only — the list the row sits in never fills in a stage the status does
+    # not name (``default`` applies to a BLANK status, above). An outcome is
+    # not pipeline; any other status is disclosed by ``stage_unread``.
     reading = _read_status(status)
-    if reading in ("outcome", "ambiguous"):
-        # An outcome is not pipeline; conflicting signals are never summed —
-        # whatever list the row sits in (review pass 12): ``stage_unread``
-        # discloses the ambiguous row.
+    if reading is None or reading == "outcome":
         return None
-    if reading is not None:
-        return reading  # type: ignore[return-value]
-    # No signal at all ("Opening 2026"): the row keeps its LIST's stage when
-    # the list itself is the stage (a canonical / UC-prefixed list: ``default``
-    # is "under_construction" there) — otherwise None, and ``stage_unread``
-    # names it in the stage sentence.
-    return default
-
-
-def _status_names_a_stage(status: str | None) -> bool:
-    """Review pass 9 (F53): the extracted status value alone reads as one of the
-    three supply stages (the evidence is not consulted)."""
-    return _bucket_for(status, default=None) in ("under_construction", "final_planning", "planned")
+    return reading  # type: ignore[return-value]
 
 
 def stage_unread(status: str | None) -> bool:
@@ -1099,7 +1089,12 @@ def _is_printed_stage_cell(text: str) -> bool:
     # repositioning …", "UC") is a printed stage whatever its case, its length
     # or the note after it. A single stage word standing as the cell ("Planned",
     # "PLANNED — full renovation and re-opening", "Proposed (2027)") is one too.
-    if any(tuple(toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
+    # Review pass 13: a leading label word ("Status: Under Construction — …")
+    # does not hide the phrase lead — the status reader skips it too.
+    lead_toks = toks
+    while lead_toks and lead_toks[0] in _STATUS_FILLER:
+        lead_toks = lead_toks[1:]
+    if any(tuple(lead_toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
         return True
     if toks[0] in _SUPPLY_STAGE_LEADS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
         return True
@@ -1136,8 +1131,7 @@ def _is_sentence_fragment(raw: str) -> bool:
     # kept out of the shared stage-word set) — is a printed status, not a prose
     # fragment: it never inherits a renovation sibling. "the complete 140-room
     # SLS South Beach" is still a fragment.
-    first = next((t for t in _status_tokens(raw) if t not in _STATUS_FILLER), None)
-    if first in STATUS_OUTCOME_TOKENS:
+    if _read_status(raw) == "outcome":
         return False
     return DEVELOPMENT_LANGUAGE_RE.search(raw) is None
 
