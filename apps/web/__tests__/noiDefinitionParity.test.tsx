@@ -38,6 +38,7 @@ import {
   CASH_NOI_LABEL,
   STABILIZED_NOI_LABEL,
 } from '@/lib/engines/noi';
+import { ENTRY_CAP_PROJECTED_LABEL } from '@/lib/purchasePrice';
 
 // ── The one fixture ────────────────────────────────────────────────────
 const NOI_BEFORE = 2_001_056; // expense.years[0].noi_institutional
@@ -346,7 +347,8 @@ describe('Investment — Entry / Run-Rate NOI is the before-reserve basis', () =
 
   it('derives the entry cap rate off the SAME basis (2,001,056 ÷ 34,000,000)', () => {
     render(<InvestmentTab />);
-    const label = screen.getByText('Entry Cap Rate');
+    // QA round 6 (F42): the row's label follows the entry basis; this fixture publishes no entry NOI, so it is the projected label.
+    const label = screen.getByText(ENTRY_CAP_PROJECTED_LABEL);
     const row = label.closest('tr') ?? label.parentElement!.parentElement!;
     // 2,001,056 / 34,000,000 = 5.89% (the old after-reserve read gave 4.26%).
     expect(within(row as HTMLElement).getByText('5.89%')).toBeInTheDocument();

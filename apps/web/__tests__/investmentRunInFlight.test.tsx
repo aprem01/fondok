@@ -4,7 +4,7 @@
  * kickoff, then a poll of GET …/engines/run/{id}) against a mocked worker
  * whose run stays `running` until the test lets it finish.
  *
- * Also: the Deal Summary's Entry Cap Rate and Price / Key rows say
+ * Also: the Deal Summary's entry cap and Price / Key rows say
  * "re-running…" while a run is in flight, and "pending run" when the saved
  * price differs from the price the last run used.
  */
@@ -148,32 +148,35 @@ describe('CAPEX Run buttons — disabled until the run reaches a terminal state'
 });
 
 describe('CAPEX Deal Summary — Entry Cap and Price / Key never pass for current mid-run', () => {
-  const ROW_ID: Record<string, string> = { 'Entry Cap Rate': 'entryCap', 'Purchase Price / Key': 'ppk' };
-  function rowText(label: string): string {
-    return screen.queryByTestId(`row-note-${ROW_ID[label]}`)?.textContent ?? '';
+  // QA round 6 (F42): the rows are found by id — the entry cap row's label now
+  // follows the entry basis (`entryCapLabel`), so no literal label lives here.
+  const ENTRY_CAP_ROW = 'entryCap';
+  const PRICE_PER_KEY_ROW = 'ppk';
+  function rowText(rowId: string): string {
+    return screen.queryByTestId(`row-note-${rowId}`)?.textContent ?? '';
   }
 
   it('saving the price marks both rows "re-running…" until the run completes', async () => {
     mockOutputs = COMPLETE;
     render(<InvestmentTab />);
-    expect(rowText('Entry Cap Rate')).not.toMatch(/re-running/);
+    expect(rowText(ENTRY_CAP_ROW)).not.toMatch(/re-running/);
     fireEvent.click(screen.getByTestId('purchase-price'));
     fireEvent.change(screen.getByLabelText('Purchase price'), { target: { value: '36400000' } });
     fireEvent.change(screen.getByLabelText('Override justification'), { target: { value: 'Our bid' } });
     fireEvent.click(screen.getByLabelText('Save'));
     await waitFor(() => expect(runAllSpy).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(rowText('Entry Cap Rate')).toMatch(/re-running…/));
-    expect(rowText('Purchase Price / Key')).toMatch(/re-running…/);
+    await waitFor(() => expect(rowText(ENTRY_CAP_ROW)).toMatch(/re-running…/));
+    expect(rowText(PRICE_PER_KEY_ROW)).toMatch(/re-running…/);
 
     finishRun();
-    await waitFor(() => expect(rowText('Entry Cap Rate')).not.toMatch(/re-running/), { timeout: 3000 });
+    await waitFor(() => expect(rowText(ENTRY_CAP_ROW)).not.toMatch(/re-running/), { timeout: 3000 });
   });
 
   it('a saved price the last run did not use reads "pending run" (e.g. the kickoff failed)', () => {
     mockOutputs = COMPLETE; // last run: 250,000 × 132 = $33.0M
     mockDeal = { ...mockDeal, field_overrides: { purchase_price: { value: 36_400_000, note: 'Our bid' } } };
     render(<InvestmentTab />);
-    expect(rowText('Entry Cap Rate')).toMatch(/pending run/);
-    expect(rowText('Purchase Price / Key')).toMatch(/pending run/);
+    expect(rowText(ENTRY_CAP_ROW)).toMatch(/pending run/);
+    expect(rowText(PRICE_PER_KEY_ROW)).toMatch(/pending run/);
   });
 });

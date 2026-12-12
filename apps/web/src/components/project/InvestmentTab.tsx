@@ -47,7 +47,7 @@ import RenovationBudgetSources from './RenovationBudgetSources';
 import PurchasePriceField, { type PurchasePriceRunner } from './PurchasePriceField';
 import CloseDateField, { closeDatePatch } from './CloseDateField';
 import { useDocuments } from '@/lib/hooks/useDocuments';
-import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryCapRefusalDefinition, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
+import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryCapLabel, entryCapRefusalDefinition, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
 import RenovationDisplacementSchedule, {
   RENOVATION_SCHEDULE_KEY,
   parseRenovationSchedule,
@@ -892,7 +892,10 @@ export default function InvestmentTab() {
                 note: [wEntryNoi.basisConfirmed ? NOI_BEFORE_RESERVE_DEFINITION : null, entryNoiNote(atEntry)].filter(Boolean).join(' · ') || undefined,
               },
               {
-                id: 'entryCap', label: 'Entry Cap Rate', kind: 'calc',
+                // QA round 6 (Sam, 2026-12-11; review F42) — ONE name for the entry cap: the row is
+                // called what the IC Memo tile, the PDF and the workbook call it, via the same chooser
+                // (`entryCapLabel`, mirroring the worker's `entry_cap_label`). It used to say "Entry Cap Rate".
+                id: 'entryCap', label: entryCapLabel(atEntry), kind: 'calc',
                 state: tracedState('capital', 'entry_cap_rate') ?? 'calculated',
                 value: capNa ?? pctv(entryCap, 2),
                 // FON-122 — the basis sentence sits on the Entry NOI row above; this row carries the brief

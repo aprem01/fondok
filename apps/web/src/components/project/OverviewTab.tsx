@@ -1147,7 +1147,9 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       // lives on the Entry NOI row above). A cap on the projected Year 1 (no
       // entry NOI on the run) says so instead of claiming the basis — on the
       // label-sub and the input's name too (nit 4), not only in the popover.
-      cal('entryCap', 'Entry Cap Rate', capNa ?? pctv(entryCap), {
+      // QA round 6 (Sam, 2026-12-11; review F42) — ONE name: the row is called what the KPI tile,
+      // the IC Memo tile, the PDF and the workbook call it (`entryCapLabel`). It used to say "Entry Cap Rate".
+      cal('entryCap', entryCapLabel(atEntry), capNa ?? pctv(entryCap), {
         trace: { engine: 'capital', path: 'entry_cap_rate' }, formula: ENTRY_CAP_FORMULA,
         // Rule (b): the cap's sub — the refusal first, then the earlier-run / projected sentence, then the brief formula.
         labelSub: entryCapSub(atEntry) ?? ENTRY_CAP_SUB,
@@ -1179,7 +1181,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
         value: money(priceInput.value),
         overridden: priceInput.source === 'analyst_override',
         where: priceInput.source ? sourceLabel(priceInput.source) : 'Not entered yet — an analyst input',
-        sub: 'An input, not a calculation: your entry (with its note) wins over the deal record, which wins over the OM\'s stated asking price. Entry Cap Rate and Price / Key are calculated from it. Never inferred from a broker cap rate.',
+        sub: 'An input, not a calculation: your entry (with its note) wins over the deal record, which wins over the OM\'s stated asking price. The entry cap and Price / Key are calculated from it. Never inferred from a broker cap rate.',
         valueNode: (
           <PurchasePriceField dealId={dealId} overrides={overrides} enginePrice={purchase}
             editable={liveMode} onSaved={() => { void refreshDeal?.(); }} runner={fullRun}
