@@ -820,15 +820,15 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     s = set(_tokens(status))
     if ("under" in s and s & CONSTRUCTION_TOKENS) or "uc" in s:
         return "under_construction"
-    # Review pass 7 (F45): "Under Development" and a bare "Construction" are
-    # printed supply-stage cells (``_STAGE_LEAD_PHRASES`` / the stage tokens)
-    # that mapped to no stage, so the row was reported as "Stage not read …"
-    # — and, the printed cell winning over the renovation regex, "Under
-    # Development — conversion / renovation …" was neither renovation nor a
-    # stage. Both read as under construction (CoStar's usage for a project
-    # being developed; the repo's stage vocabulary says nothing else).
-    # "Pre-Construction" is not under construction and stays unread.
-    if ("under" in s and "development" in s) or (s & CONSTRUCTION_TOKENS and "pre" not in s):
+    # Review pass 7 (F45): "Under Development" is a printed supply-stage cell
+    # (``_STAGE_LEAD_PHRASES``) that mapped to no stage, so the row was
+    # reported as "Stage not read …" — and, the printed cell winning over the
+    # renovation regex, "Under Development — conversion / renovation …" was
+    # neither renovation nor a stage. It reads as under construction (CoStar's
+    # usage for a project being developed; the repo's stage vocabulary says
+    # nothing else). The bare "Construction" cell is read below, AFTER the
+    # not-pipeline outcomes (review pass 8, F47 / F48).
+    if "under" in s and "development" in s:
         return "under_construction"
     # Review pass 5 (F35): a planning cell is FINAL planning only when it says
     # so. "Early Planning", "Pre-Planning", "In Planning" (and a bare
@@ -842,6 +842,17 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         return "planned"
     if s & NOT_PIPELINE_STATUS_TOKENS:
         return None
+    # Review pass 8 (F47 / F48) — a bare "Construction" is under construction
+    # only when the cell IS the stage: the word alone ("Construction",
+    # "Const."), the word then a cell separator ("Construction — adaptive
+    # reuse of the former bank tower") or a bare year ("Construction 2026").
+    # It sits after the not-pipeline test, so "Construction Completed /
+    # Abandoned / Canceled" stay None, and a cell that merely contains the
+    # word ("Construction start 2027", "Construction pending", "Construction
+    # financing secured", "Awaiting construction financing") states no stage
+    # and is left to ``stage_unread`` — disclosed, never summed.
+    if _CONSTRUCTION_CELL_RE.match(status) or _CONSTRUCTION_LEAD_RE.match(status):
+        return "under_construction"
     # Review pass 6 (F43): "Opening 2026" is NOT read as under construction on
     # the strength of the date — CoStar prints an expected-opening year on
     # proposed / planning rows too. Without a stage token the row is unread
@@ -921,10 +932,22 @@ _PRINTED_STAGE_TOKENS = PIPELINE_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS
 #: Review pass 6 (F41): "entitled" and a bare "planning" are planned-stage
 #: statuses (F35 / F36), so they lead a printed cell like "planned" does —
 #: "Entitled — conversion / renovation of former office tower" is a cell.
-#: Review pass 7 (F45): a bare "construction" is a stage too, so it leads a
-#: printed cell ("Construction — adaptive reuse / renovation …").
+#: Review pass 8 (F49): NOT the bare "construction" — as a lead it made prose
+#: opening with the word ("Construction, renovation and reopening of the
+#: Raleigh slated for 2027") a printed cell and silenced the renovation regex.
+#: The ("under", "construction") phrase lead covers real cells; a single-word
+#: "Construction" cell is printed only when the WHOLE cell is that word
+#: (``_CONSTRUCTION_CELL_RE``, optionally with a year).
 _SUPPLY_STAGE_LEADS = frozenset(
-    {"uc", "construction", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
+    {"uc", "planned", "proposed", "prospective", "unentitled", "entitled", "planning", "early"}
+)
+#: Review pass 8 (F48 / F49) — the bare construction cell: the whole cell is
+#: the word ("Construction", "CONSTRUCTION", "Const.", "Construction 2026") …
+_CONSTRUCTION_CELL_RE = re.compile(r"^\s*const(?:ruction)?\.?(?:\s+(?:19|20)\d{2})?\s*$", re.IGNORECASE)
+#: … or (status VALUES only, F48) the word then a cell separator or a bare year
+#: ("Construction — adaptive reuse of the former bank tower", "Construction - 2027").
+_CONSTRUCTION_LEAD_RE = re.compile(
+    "^\\s*const(?:ruction)?\\.?\\s*(?:[—–:;()/|,]|-\\s|\\s-|(?:19|20)\\d{2}\\s*$)", re.IGNORECASE  # noqa: RUF001
 )
 #: Multi-token supply-stage phrases a printed cell leads with.
 _STAGE_LEAD_PHRASES: tuple[tuple[str, ...], ...] = (
@@ -964,6 +987,11 @@ def _is_printed_stage_cell(text: str) -> bool:
     if any(tuple(toks[: len(p)]) == p for p in _STAGE_LEAD_PHRASES):
         return True
     if toks[0] in _SUPPLY_STAGE_LEADS and (len(words) == 1 or _LEAD_THEN_SEPARATOR_RE.match(text)):
+        return True
+    # Review pass 8 (F49): a single-word "Construction" cell (optionally with a
+    # year) is printed; "Construction, renovation and reopening of the Raleigh
+    # …" is prose for the renovation regex.
+    if _CONSTRUCTION_CELL_RE.match(text):
         return True
     # Everything else must be short to be a cell at all.
     if len(words) > SIBLING_FRAGMENT_MAX_WORDS:
