@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { gotoDeal, stubWorker } from '../fixtures/workerStub';
+import { STABILIZED_NOI_LABEL, STABILIZED_NOI_MARGIN_LABEL } from '../../src/lib/engines/noi';
 
 /**
  * Overview — NOI basis labelling, and what the Stabilization block says when
@@ -99,8 +100,10 @@ test.describe('Overview — a Stabilization block with no published year', () =>
       'Stabilized Occupancy',
       'Stabilized ADR',
       'Stabilized Revenue',
-      'Stabilized NOI',
-      'Stabilized NOI Margin',
+      // Review pass 18: the shared labels (now "… (after FF&E reserve)"),
+      // never re-typed — the stale literals failed this spec on main too.
+      STABILIZED_NOI_LABEL,
+      STABILIZED_NOI_MARGIN_LABEL,
     ]) {
       await expect(stabilization.getByText(label, { exact: true })).toBeVisible();
     }

@@ -247,7 +247,7 @@ export const ENTRY_CAP_BARE_LABEL = 'Entry Cap';
 export const ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION = 'The T-12 is out of date for an entry cap';
 export const ENTRY_CAP_NOT_YET_OPEN_DEFINITION = 'Closed at purchase: no entry NOI to quote a cap on';
 export const ENTRY_CAP_NO_PRICE_DEFINITION = 'No purchase price to strike a cap on';
-/** The cap cell for a closed hotel's no-price refusal (the worker's `ENTRY_CAP_NO_PRICE_NA`). */
+/** The cap cell for the no-price refusal, open or closed (the worker's `ENTRY_CAP_NO_PRICE_NA`; review pass 18: was closed-only on the web). */
 export const NO_PRICE_NA = 'n/a, no purchase price';
 /** Said beside a cap whose entry NOI is NOT the projected Year 1 (a closure, a displacement or the ramp was taken out). */
 export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 at T-12 occupancy and ADR, without the closure, displacement or ramp';
@@ -340,7 +340,7 @@ export function closedAtEntry(
   // Rule (c): "not yet open" only without a figure; a figure with no price is its own refusal.
   const notYetOpen = closed && outOfDate === undefined && entryNoi === undefined;
   const noPrice = outOfDate === undefined && entryNoi !== undefined && !hasPrice;
-  const na = outOfDate !== undefined ? `n/a, ${outOfDate}` : notYetOpen ? NOT_YET_OPEN : closed && noPrice ? NO_PRICE_NA : undefined;
+  const na = outOfDate !== undefined ? `n/a, ${outOfDate}` : notYetOpen ? NOT_YET_OPEN : noPrice ? NO_PRICE_NA : undefined;
   const entryBasis: EntryBasis = entryNoi !== undefined
     ? (runRateBasis === ENTRY_NOI_BASIS_STAMP ? 'held_index' : 'earlier_run')
     : closed ? 'closed' : 'projected';

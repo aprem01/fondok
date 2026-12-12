@@ -2044,7 +2044,7 @@ describe('OverviewTab — FON-98 stabilization anchor (reopening / opening date)
     }
     // Rule (c): "not yet open" is never said of a figure; a figure with no price is its own refusal.
     expect(closedAtEntry(9, 4e6, null, null, null, null, S).notYetOpen).toBe(false);
-    expect(closedAtEntry(0, 4e6, null, null, null, null, S)).toMatchObject({ noPrice: true, na: undefined }); // open: the reasoned dash says it
+    expect(closedAtEntry(0, 4e6, null, null, null, null, S)).toMatchObject({ noPrice: true, na: NO_PRICE_NA }); // open too, as the exports print it (review pass 18)
     // The in-place cap: the T-12's own NOI before reserve ÷ price, nothing without both.
     expect(inPlaceCap(3_000_000, 50_000_000)).toBe(0.06);
     expect(inPlaceCap(null, 50_000_000)).toBeUndefined();

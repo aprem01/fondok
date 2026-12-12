@@ -271,7 +271,7 @@ export const MAPPED: { name: string; input: VarianceFlagResult; index: number; d
     dealId: 'deal-2',
   },
   {
-    name: 'vs_market_path_without_label_is_humanised_not_percent',
+    name: 'vs_market_path_without_label_is_humanised_and_percent',
     input: { field: 'broker_adr_growth_vs_market', rule_id: 'BROKER_VS_CBRE_ADR_GROWTH', severity: 'Warn', actual: 0.03, broker: 0.06, delta: 0.03, delta_pct: 1.0, source_page: null, note: 'Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%' },
     index: 4,
     dealId: 'deal-1',

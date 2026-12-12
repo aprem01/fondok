@@ -1009,3 +1009,43 @@ describe('SupplyPipeline — the stage-unread sentence never rides into a keyed 
     },
   );
 });
+
+// ─────────────────────────────────────────────────────────────────────────
+// Review pass 18 — the worker names a refused stated figure ("Not read as a
+// stage total: …") and a status-less listed project ("… (no status): …").
+// Both are worker openers: never glued onto a keyed tooltip, printed once in
+// the footer, in either order around the keyed sentence.
+// ─────────────────────────────────────────────────────────────────────────
+describe('SupplyPipeline — refused-figure and no-status sentences stay out of keyed tooltips (review pass 18)', () => {
+  const PLANNED_ZERO = 'Planned: the report states 0 rooms; the listed projects were summed instead.';
+  const STAGE =
+    'Stage not read for 2 listed projects ("under_construction", no status): they are shown with the status as printed (or none) and counted in no stage.';
+  const REFUSED =
+    'Not read as a stage total: "planned on hold rooms" (300); the figure names renovation, closed, on-hold, shelved or delivered rooms, which are not new supply.';
+  const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+  const supplyWith = (detail: string): MarketSupplyGrowthBlock => ({
+    ...LIVE,
+    planned_rooms: 1137,
+    planned_rooms_basis: 'summed',
+    pipeline_hotels: [hotel(1, 147, 'under_construction'), hotel(5, 193, 'planned')],
+    detail,
+  });
+
+  it.each([
+    ['refused after keyed', `${PLANNED_ZERO} ${REFUSED}`, [PLANNED_ZERO, REFUSED]],
+    ['stage + refused before keyed', `${STAGE} ${REFUSED} ${PLANNED_ZERO}`, [STAGE, REFUSED, PLANNED_ZERO]],
+    ['keyed then stage then refused', `${PLANNED_ZERO} ${STAGE} ${REFUSED}`, [PLANNED_ZERO, STAGE, REFUSED]],
+  ])('%s: split apart and the Planned tooltip holds only its own sentence', (_label, detail, parts) => {
+    expect(isWorkerSentenceOpener(REFUSED)).toBe(true);
+    expect(mergeKeyedFragments(splitDetailSentences(detail))).toEqual(parts);
+    expect(pickKeyedSupplyDetail(detail, null, 'planned')).toBe(PLANNED_ZERO);
+  });
+
+  it('the footer prints each sentence once', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={supplyWith(`${STAGE} ${REFUSED} ${PLANNED_ZERO}`)} />);
+    const footer = screen.getByTestId('pipeline-footer').textContent ?? '';
+    expect(count(footer, STAGE)).toBe(1);
+    expect(count(footer, REFUSED)).toBe(1);
+    expect(screen.getByTestId('pipeline-row-note-planned')).toHaveAttribute('aria-label', PLANNED_ZERO);
+  });
+});

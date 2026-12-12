@@ -187,7 +187,13 @@ def test_supply_growth_doc_a_reported_share_wins_rooms_are_the_numerator() -> No
     assert s.under_construction_pct_basis == "reported"
     assert s.final_planning_rooms == 1300
     assert s.final_planning_pct is None and s.final_planning_pct_basis is None
-    assert s.reason is None and s.detail is None
+    # Review pass 18: the p.15 list's two projects print no status — shown,
+    # counted in no stage, and said (they were dropped silently before).
+    assert s.reason is None
+    assert s.detail == (
+        "Stage not read for 2 listed projects (no status): they are shown without a status and counted in no stage."
+    )
+    assert s.stage_unread_rows == 2
     names = [r.field_name for r in s.inputs]
     assert "property_overview.rooms_under_construction_count" in names  # p.3 headline first
     assert "property_overview.under_construction_pct_of_inventory" in names

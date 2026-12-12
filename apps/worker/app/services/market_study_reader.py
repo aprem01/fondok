@@ -924,6 +924,15 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
         and not (_CONSTRUCTION_DASH_LEAD_RE.match(evidence) and stated and _read_status(status) != "outcome")  # type: ignore[arg-type]
     ):
         return "renovation"
+    # Review pass 18 (F1b decided, Prem 2026-12-12): a project whose OWN text
+    # carries renovation language ("UNDER CONSTRUCTION — adaptive reuse /
+    # renovation of the former bank tower", "Construction — renovation of …")
+    # but is not read as a renovation sentence above is ambiguous — new supply
+    # or works on an existing hotel. It is never counted in a stage from its
+    # status: bucket None, shown as printed and disclosed (``stage_unread`` /
+    # the blank-status sentence).
+    if evidence and _is_renovation(evidence):
+        return None
     if not stated:
         return default
     # Review pass 13: a stated status is read against the closed vocabulary
@@ -936,7 +945,7 @@ def _bucket_for(status: str | None, *, default: Bucket | None, evidence: str | N
     return reading  # type: ignore[return-value]
 
 
-def stage_unread(status: str | None) -> bool:
+def stage_unread(status: str | None, evidence: str | None = None) -> bool:
     """Review pass 5 (F36) — the row states a status the reader maps to NO
     stage and to no not-pipeline outcome ("Opening", "Opening 2026", "Coming
     soon", "TBD"):
@@ -947,7 +956,7 @@ def stage_unread(status: str | None) -> bool:
     not-pipeline statuses."""
     if not status or not status.strip():
         return False
-    if _bucket_for(status, default=None) is not None:
+    if _bucket_for(status, default=None, evidence=evidence) is not None:
         return False
     # Review pass 10 (F60) / 11: the very reading ``_bucket_for`` used —
     # "Construction (completed)" is a delivered outcome, not unread.
@@ -1436,10 +1445,21 @@ def stage_unread_sentence(statuses: Sequence[str]) -> str:
     printed (deduplicated, in list order), quoted like a document name so the
     web's sentence splitter never breaks inside them."""
     n = len(statuses)
-    shown = ", ".join(f'"{quoted_doc_name(st)}"' for st in dict.fromkeys(statuses))
+    # Review pass 18: a blank status is shown as "no status", unquoted (it is
+    # not text from the document).
+    shown = ", ".join(
+        f'"{quoted_doc_name(st)}"' if st.strip() else "no status"
+        for st in dict.fromkeys(st if st.strip() else "" for st in statuses)
+    )
+    blanks = sum(1 for st in statuses if not st.strip())
+    as_shown = (
+        "without a status" if blanks == n
+        else "with the status as printed" if blanks == 0
+        else "with the status as printed (or none)"
+    )
     return (
         f"Stage not read for {n} listed project{'s' if n != 1 else ''} ({shown}): "
-        f"{'they are' if n != 1 else 'it is'} shown with the status as printed and counted in no stage."
+        f"{'they are' if n != 1 else 'it is'} shown {as_shown} and counted in no stage."
     )
 
 
@@ -1461,6 +1481,21 @@ def renovation_excluded_sentence(count: int, rooms: int | None, inferred: int = 
     return (
         f"{count} listed renovation project{'s' if many else ''}{rooms_part} {verb} existing inventory "
         f"and {verb} not counted as new supply{inferred_part}."
+    )
+
+
+def refused_total_sentence(figures: Sequence[tuple[str, int]]) -> str:
+    """Review pass 18 — the detail sentence for stated stage figures the
+    stage pickers refused ("planned on hold rooms", "under construction
+    suspended rooms"): named with their value so a refusal is never silent.
+    It opens with "Not read as a stage total" — a worker sentence opener on
+    the web, so it is never glued onto a keyed sentence before it."""
+    shown = ", ".join(f'"{quoted_doc_name(label)}" ({value:,})' for label, value in figures)
+    many = len(figures) != 1
+    return (
+        f"Not read as a stage total: {shown}; "
+        f"{'these figures name' if many else 'the figure names'} renovation, closed, on-hold, shelved "
+        "or delivered rooms, which are not new supply."
     )
 
 
@@ -1693,6 +1728,41 @@ def read_supply_growth(
     if renovation_stated is not None:
         inputs.append(renovation_stated[2])
 
+    # Review pass 18: a stated figure that names a stage AND rooms but was
+    # refused for a not-supply word (on hold, shelved, delivered, renovation …)
+    # is named in the detail — never dropped silently. A renovation figure is
+    # left to the renovation sentence when renovation projects are listed.
+    refused_totals: list[tuple[str, int]] = []
+    for r in rows:
+        lname = r.lname
+        if not lname.startswith(("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX)):
+            continue
+        if lname.startswith(PIPELINE_EXPORT_PREFIX) or PIPELINE_HOTEL_RE.match(lname):
+            continue
+        if lname.startswith(UNDER_CONSTRUCTION_PREFIX) and any(
+            part.isdigit() for part in lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")
+        ):
+            continue  # a listed project's own field, not a stated total
+        ptoks = _path_tokens(r.field_name)
+        t = set(ptoks)
+        if not t & room_unit or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS) or _year_of(ptoks) is not None:
+            continue
+        names_stage = (
+            {"under", "construction"} <= t or "planning" in t or bool(t & (PLANNED_TOKENS - {"early", "deferred"}))
+        )
+        if not names_stage or not t & not_supply:
+            continue
+        if renovations and t & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS):
+            continue
+        if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
+            continue
+        f = coerce_float(r.value)
+        if f is None or f <= 0 or abs(f - round(f)) > 1e-9:
+            continue
+        label = " ".join(w for w in r.field_name.rsplit(".", 1)[-1].split("_") if w)
+        if all(label != seen for seen, _ in refused_totals):
+            refused_totals.append((label, round(f)))
+
     def share(n: int | None) -> float | None:
         if n is None or not existing_rooms or existing_rooms <= 0:
             return None
@@ -1733,7 +1803,14 @@ def read_supply_growth(
 
     # Review pass 5 (F36) — rows in the market whose stated status maps to no
     # stage: counted and said, never dropped silently.
-    unread_statuses = [h.status or "" for h in hotels if h.bucket is None and stage_unread(h.status)]
+    # Review pass 18: a listed project with NO status that no list default
+    # placed (a report list / export row, or a renovation-noted cell) is in
+    # no stage too — said the same way, shown as "no status".
+    unread_statuses = [
+        h.status or ""
+        for h in hotels
+        if h.bucket is None and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
+    ]
 
     reason: str | None = None
     details: list[str] = []
@@ -1753,6 +1830,8 @@ def read_supply_growth(
     # tooltip and printed twice.
     if unread_statuses:
         details.append(stage_unread_sentence(unread_statuses))
+    if refused_totals:
+        details.append(refused_total_sentence(refused_totals))
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.

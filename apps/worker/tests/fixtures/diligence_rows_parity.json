@@ -1417,7 +1417,7 @@
         "t12_value": 0.38,
         "variance_abs": 0.04,
         "variance_pct": 0.10526315789473684,
-        "format": "currency",
+        "format": "percent",
         "broker_overstates": true,
         "noi_impact_usd": 0,
         "explanation": "GOP margin: broker 42.0% vs actual 38.0%.",
@@ -1548,7 +1548,7 @@
       }
     },
     {
-      "name": "vs_market_path_without_label_is_humanised_not_percent",
+      "name": "vs_market_path_without_label_is_humanised_and_percent",
       "input": {
         "field": "broker_adr_growth_vs_market",
         "rule_id": "BROKER_VS_CBRE_ADR_GROWTH",
@@ -1572,7 +1572,7 @@
         "t12_value": 0.03,
         "variance_abs": 0.03,
         "variance_pct": 1,
-        "format": "currency",
+        "format": "percent",
         "broker_overstates": true,
         "noi_impact_usd": 0,
         "explanation": "Broker projects 6.0% Y1 ADR growth vs CBRE 3.0%",

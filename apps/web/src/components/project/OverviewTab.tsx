@@ -1162,7 +1162,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           ? { sub: `${ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION} (${atEntry.outOfDate}). See Yield on Cost on Returns.` }
           : atEntry.notYetOpen
           ? { sub: `${ENTRY_CAP_NOT_YET_OPEN_DEFINITION}. See Yield on Cost on Returns.` }
-          : atEntry.closed && atEntry.noPrice
+          : atEntry.noPrice
           ? { sub: `${ENTRY_CAP_NO_PRICE_DEFINITION}. Enter it on the Overview or CAPEX tab.` }
           : atEntry.normalized ? { sub: `Struck ${ON_UNDISPLACED_YEAR_ONE}.` }
           : has(entryCap) ? { sub: entryCapSub(atEntry) ?? `${ENTRY_NOI_BASIS}.` }

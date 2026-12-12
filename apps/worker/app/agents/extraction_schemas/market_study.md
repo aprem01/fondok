@@ -47,8 +47,10 @@ decimals; room counts carry `unit` `rooms`.
 - `under_construction.<n>.developer`
 - `under_construction.total_rooms` — the report's under-construction total
 
-When the report gives only the project list, the Market tab sums the
-`rooms` of the rows whose `status` is not a planning stage.
+When the report gives only the project list, the Market tab sums each
+stage from the rows whose `status` names that stage. Copy the status as
+printed; never fill one in. A row with any other status, or none, is listed
+and counted in no stage.
 
 ### Supply & demand trend (`<YYYY>` calendar year; the trailing twelve months as `ttm`)
 - `market_study.trend.<YYYY>.supply_rooms`

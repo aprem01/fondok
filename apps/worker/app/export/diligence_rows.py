@@ -69,6 +69,9 @@ FIELD_LABELS: dict[str, str] = {
 }
 #: ``useVariance.PERCENT_FIELDS`` — the only concepts the web formats as percent.
 PERCENT_FIELDS = frozenset({"occupancy", "occupancy_pct"})
+#: ``useVariance.PERCENT_TAIL_RE`` (review pass 18) — a margin / rate / ratio /
+#: share / growth field, or a ``_pct`` / ``_percent`` path, is a percent.
+PERCENT_TAIL_RE = re.compile(r"(^|_)(pct|percent|ratio|margin|rate|growth)(_|$)")
 #: ``useVariance.NOI_CONCEPTS`` — concepts whose dollar delta IS an NOI delta.
 NOI_CONCEPTS = frozenset({"noi", "gop"})
 DEFAULT_RULE_ID = "BROKER_VS_T12_NOI_VARIANCE"
@@ -103,7 +106,10 @@ def field_label(field: str) -> str:
 def detect_format(field: str) -> str:
     """``detectFormat`` — ``percent`` for an occupancy path, else ``currency``
     (the web has no per-key fields from the worker yet)."""
-    return "percent" if concept_key(field) in PERCENT_FIELDS else "currency"
+    tail = (field[field.rfind(".") + 1 :] if "." in field else field).lower()
+    if tail.endswith("_usd"):
+        return "currency"
+    return "percent" if concept_key(field) in PERCENT_FIELDS or PERCENT_TAIL_RE.search(tail) else "currency"
 
 
 def normalize_severity(s: str) -> str:

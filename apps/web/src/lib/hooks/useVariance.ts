@@ -160,9 +160,19 @@ function humanize(field: string): string {
     .join(' ');
 }
 
+/**
+ * Review pass 18 — a fraction field (a margin, rate, ratio, share or growth,
+ * or a `_pct` / `_percent` path) is a percent, not dollars: a `gop_margin`
+ * flag printed "$0 against $0". A `_usd` path is always currency. Mirrored in
+ * the worker's `diligence_rows.PERCENT_TAIL_RE` (parity-tested).
+ */
+const PERCENT_TAIL_RE = /(^|_)(pct|percent|ratio|margin|rate|growth)(_|$)/;
+
 function detectFormat(field: string): VarianceFlag['format'] {
   const key = conceptKey(field);
-  if (PERCENT_FIELDS.has(key)) return 'percent';
+  const tail = (field.includes('.') ? field.slice(field.lastIndexOf('.') + 1) : field).toLowerCase();
+  if (tail.endsWith('_usd')) return PER_KEY_FIELDS.has(key) ? 'currency_per_key' : 'currency';
+  if (PERCENT_FIELDS.has(key) || PERCENT_TAIL_RE.test(tail)) return 'percent';
   if (PER_KEY_FIELDS.has(key)) return 'currency_per_key';
   return 'currency';
 }

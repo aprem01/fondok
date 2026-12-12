@@ -34,6 +34,7 @@ from app.services.market_study_reader import (
     _bucket_for,
     read_supply_growth,
     renovation_excluded_sentence,
+    stage_unread,
     stated_zero_summed_sentence,
 )
 
@@ -630,9 +631,12 @@ def test_review_f1b_a_printed_stage_cell_wins_over_renovation_words_in_the_same_
     the renovation regex override it and an under-construction hotel left the
     supply count. The printed stage wins; the regex reads the status VALUE only."""
     bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
-    assert _bucket_for("under_construction", default=None, evidence=bank) == "under_construction"
-    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") == "planned"
-    assert _bucket_for("Final Planning", default=None, evidence="FINAL PLANNING (refurbishment)") == "final_planning"
+    assert _bucket_for("under_construction", default=None, evidence=bank) is None
+    assert stage_unread("under_construction", bank)  # review pass 18: disclosed, not counted
+    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") is None
+    assert stage_unread("Planned", "PLANNED — full renovation and re-opening")  # review pass 18: disclosed, not counted
+    assert _bucket_for("Final Planning", default=None, evidence="FINAL PLANNING (refurbishment)") is None
+    assert stage_unread("Final Planning", "FINAL PLANNING (refurbishment)")  # review pass 18: disclosed, not counted
     # The status VALUE still decides when it is the one saying renovation.
     assert _bucket_for("Closed for renovation", default=None, evidence="UNDER CONSTRUCTION") == "renovation"
     # Prose evidence without a stage word still does (round-6 rule intact).
@@ -645,12 +649,16 @@ def test_review_f1b_a_printed_stage_cell_wins_over_renovation_words_in_the_same_
     ]
     s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
     assert s.renovation_hotels == [] and s.renovation_rooms_listed is None
+    # Review pass 18 (F1b decided): the renovation-noted stage cell is listed
+    # in no stage and disclosed — neither counted nor set apart as renovation.
     uc = [h for h in (s.pipeline_hotels or []) if h.bucket == "under_construction"]
-    assert [h.name for h in uc][-1] == "Bank Tower Hotel"
-    assert len(uc) == 5 and uc[-1].basis is None
-    # The stated UC total stays the report's; the bank tower is listed under it, not apart.
+    assert "Bank Tower Hotel" not in [h.name for h in uc] and len(uc) == 4
+    bank_row = [h for h in (s.pipeline_hotels or []) if h.name == "Bank Tower Hotel"]
+    assert len(bank_row) == 1 and bank_row[0].bucket is None
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and 'Stage not read for 1 listed project ("under_construction")' in s.detail
+    # The stated UC total stays the report's.
     assert s.under_construction_rooms == 1326 and s.under_construction_rooms_basis == "reported"
-    assert s.detail is None or "renovation" not in s.detail
 
 
 def test_review_f2_renovated_rooms_is_not_the_temporarily_closed_figure() -> None:
@@ -694,9 +702,11 @@ def test_review_f8_prose_with_everyday_stage_words_is_still_read_by_the_renovati
     # The printed cells still win (F1b intact): led by a stage token, or upper-case cell style.
     bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
     assert _is_printed_stage_cell(bank)
-    assert _bucket_for("under_construction", default=None, evidence=bank) == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence=bank) is None
+    assert stage_unread("under_construction", bank)  # review pass 18: disclosed, not counted
     assert _is_printed_stage_cell("Planned") and _is_printed_stage_cell("FINAL PLANNING")
-    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") == "planned"
+    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") is None
+    assert stage_unread("Planned", "PLANNED — full renovation and re-opening")  # review pass 18: disclosed, not counted
     # An upper-case cell that itself says renovation is not a stage cell.
     assert not _is_printed_stage_cell("CLOSED FOR RENOVATION")
     assert _bucket_for("planned", default=None, evidence="CLOSED FOR RENOVATION") == "renovation"
@@ -736,13 +746,17 @@ def test_review_f16_a_supply_stage_phrase_lead_is_printed_whatever_its_case_or_l
     assert len(long_caps.split()) > 12
     for cell in (title_bank, final, long_caps, "under development — renovation of the old wing", "UC"):
         assert _is_printed_stage_cell(cell), cell
-    assert _bucket_for("under_construction", default=None, evidence=title_bank) == "under_construction"
-    assert _bucket_for("final_planning", default=None, evidence=final) == "final_planning"
-    assert _bucket_for("under_construction", default=None, evidence=long_caps) == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence=title_bank) is None
+    assert stage_unread("under_construction", title_bank)  # review pass 18: disclosed, not counted
+    assert _bucket_for("final_planning", default=None, evidence=final) is None
+    assert stage_unread("final_planning", final)  # review pass 18: disclosed, not counted
+    assert _bucket_for("under_construction", default=None, evidence=long_caps) is None
+    assert stage_unread("under_construction", long_caps)  # review pass 18: disclosed, not counted
     # A single supply-stage word standing as the cell, any case.
     for cell in ("Planned", "proposed", "PLANNED — full renovation and re-opening", "Proposed (2027)", "Planned: renovation"):
         assert _is_printed_stage_cell(cell), cell
-    assert _bucket_for("planned", default=None, evidence="Planned: renovation of the 100-room X") == "planned"
+    assert _bucket_for("planned", default=None, evidence="Planned: renovation of the 100-room X") is None
+    assert stage_unread("planned", "Planned: renovation of the 100-room X")  # review pass 18: disclosed, not counted
     # The Delano prose and the everyday-word leads stay renovation.
     delano = "The 193-room Delano South Beach closed for renovation in 2024 and is planned to re-open in 2026"
     assert _bucket_for("planned", default=None, evidence=delano) == "renovation"
@@ -919,7 +933,8 @@ def test_review_f36_abbreviated_and_dated_statuses_are_read_and_an_unread_one_is
     for cell in ("Under Const.", "Under Const", "UNDER CONST."):
         assert _bucket_for(cell, default=None) == "under_construction", cell
     # As EVIDENCE the abbreviated cell wins over renovation words after it (F1b, like "Under Construction — …").
-    assert _bucket_for("under_construction", default=None, evidence="Under Const. — adaptive reuse / renovation") == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence="Under Const. — adaptive reuse / renovation") is None
+    assert stage_unread("under_construction", "Under Const. — adaptive reuse / renovation")  # review pass 18: disclosed, not counted
     assert _bucket_for("Entitled", default=None) == "planned"
     assert _bucket_for("Unentitled", default=None) == "planned"
     # Review pass 6 (F43): a dated opening states no stage either — CoStar
@@ -1037,7 +1052,10 @@ def test_review_f41_entitled_and_planning_lead_a_printed_cell_like_planned() -> 
     ):
         cell = lead + tail
         assert _is_printed_stage_cell(cell), cell
-        assert _bucket_for(status, default=None, evidence=cell) == bucket, cell
+        assert _bucket_for(status, default=None, evidence=cell) is None, cell
+        assert stage_unread(status, cell)  # review pass 18: disclosed, not counted
+        # Without the renovation note the printed lead still reads as its stage.
+        assert _bucket_for(status, default=None, evidence=lead + " — 2027") == bucket, lead
     # Prose that merely carries the word is still read by the renovation regex.
     assert not _is_printed_stage_cell("the entitled 200-room tower closed for renovation")
     assert _bucket_for("planned", default=None, evidence="the entitled 200-room tower closed for renovation") == "renovation"
@@ -1058,13 +1076,15 @@ def test_review_f45_under_development_and_bare_construction_are_under_constructi
     # The renovation-note variant: the printed stage wins, as for the bank tower (F1b).
     note = "Under Development — conversion / renovation of former office tower"
     assert _is_printed_stage_cell(note)
-    assert _bucket_for("Under Development", default=None, evidence=note) == "under_construction"
+    assert _bucket_for("Under Development", default=None, evidence=note) is None
+    assert stage_unread("Under Development", note)  # review pass 18: disclosed, not counted
     # Review pass 8 (F49): a bare "Construction" is a printed cell only when the
     # WHOLE cell is the word — with a note after it the renovation regex reads it.
     assert _bucket_for("Construction", default=None, evidence="Construction") == "under_construction"
     # Review pass 9 (F53): the extracted status names a stage and the cell leads
     # with the construction word then a dash — the status decides.
-    assert _bucket_for("Construction", default=None, evidence="Construction — adaptive reuse / renovation") == "under_construction"
+    assert _bucket_for("Construction", default=None, evidence="Construction — adaptive reuse / renovation") is None
+    assert stage_unread("Construction", "Construction — adaptive reuse / renovation")  # review pass 18: disclosed, not counted
     assert _bucket_for(None, default=None, evidence="Construction — adaptive reuse / renovation") == "renovation"
     # Not under construction: a project before construction stays unread (disclosed, not inflated).
     assert _bucket_for("Pre-Construction", default=None) is None and stage_unread("Pre-Construction")
@@ -1127,12 +1147,15 @@ def test_review_f47_f48_f49_a_bare_construction_cell_is_a_stage_only_when_it_is_
     assert not _is_printed_stage_cell("Construction — adaptive reuse / renovation of the former bank tower")
     # Without a stage in the status the regex decides; with one (F53) the status does.
     assert _bucket_for(None, default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") == "renovation"
-    assert _bucket_for("construction", default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") == "under_construction"
+    assert _bucket_for("construction", default=None, evidence="Construction — adaptive reuse / renovation of the former bank tower") is None
+    assert stage_unread("construction", "Construction — adaptive reuse / renovation of the former bank tower")  # review pass 18: disclosed, not counted
     # The whole-word cell (optionally with a year) is printed; the phrase leads still win over a renovation note.
     for cell in ("Construction", "CONSTRUCTION", "Const.", "Construction 2026"):
         assert _is_printed_stage_cell(cell), cell
-    assert _bucket_for("under_construction", default=None, evidence="Under Construction — adaptive reuse / renovation of the former bank tower") == "under_construction"
-    assert _bucket_for("Under Development", default=None, evidence="Under Development — conversion / renovation of former office tower") == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence="Under Construction — adaptive reuse / renovation of the former bank tower") is None
+    assert stage_unread("under_construction", "Under Construction — adaptive reuse / renovation of the former bank tower")  # review pass 18: disclosed, not counted
+    assert _bucket_for("Under Development", default=None, evidence="Under Development — conversion / renovation of former office tower") is None
+    assert stage_unread("Under Development", "Under Development — conversion / renovation of former office tower")  # review pass 18: disclosed, not counted
 
     def report_listed(n: int, name: str, rooms: int, status: str) -> list[FieldRow]:
         p = f"property_overview.pipeline_hotel_{n}"
@@ -1208,10 +1231,14 @@ def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_de
     # F53 — the extracted status names a stage; a dash / colon / bracket-led cell
     # is the printed stage with a note: the status decides.
     bank_tower = "Construction — adaptive reuse / renovation of the former bank tower"
-    assert _bucket_for("under_construction", default=None, evidence=bank_tower) == "under_construction"
-    assert _bucket_for("under_construction", default=None, evidence="Construction: adaptive reuse / renovation") == "under_construction"
-    assert _bucket_for("under_construction", default=None, evidence="Construction (renovation of the tower)") == "under_construction"
-    assert _bucket_for("planned", default=None, evidence=bank_tower) == "planned"
+    assert _bucket_for("under_construction", default=None, evidence=bank_tower) is None
+    assert stage_unread("under_construction", bank_tower)  # review pass 18: disclosed, not counted
+    assert _bucket_for("under_construction", default=None, evidence="Construction: adaptive reuse / renovation") is None
+    assert stage_unread("under_construction", "Construction: adaptive reuse / renovation")  # review pass 18: disclosed, not counted
+    assert _bucket_for("under_construction", default=None, evidence="Construction (renovation of the tower)") is None
+    assert stage_unread("under_construction", "Construction (renovation of the tower)")  # review pass 18: disclosed, not counted
+    assert _bucket_for("planned", default=None, evidence=bank_tower) is None
+    assert stage_unread("planned", bank_tower)  # review pass 18: disclosed, not counted
     # … no stage in the status, or a comma-led sentence: the regex still reads it.
     assert _bucket_for(None, default=None, evidence=bank_tower) == "renovation"
     assert _bucket_for("", default=None, evidence=bank_tower) == "renovation"
@@ -1229,7 +1256,8 @@ def test_review_f52_f53_f54_construction_notes_str_phase_names_and_the_status_de
     # Review pass 13: the note makes it no stage name — still a printed cell, disclosed.
     assert _is_printed_stage_cell("In Construction — Moxy 160 keys")
     assert _bucket_for("In Construction — Moxy 160 keys", default=None) is None
-    assert _bucket_for("under_construction", default=None, evidence="In Construction — renovation of the Moxy") == "under_construction"
+    assert _bucket_for("under_construction", default=None, evidence="In Construction — renovation of the Moxy") is None
+    assert stage_unread("under_construction", "In Construction — renovation of the Moxy")  # review pass 18: disclosed, not counted
     assert _bucket_for("Pre-Planning", default=None) == "planned"
     assert _bucket_for("Planning", default=None) == "planned"
     assert _bucket_for("Final Planning", default=None) == "final_planning"
@@ -1433,7 +1461,8 @@ def test_review_pass13_closed_status_vocabulary_counts_everything_else_disclosed
 
     labelled = "Status: Under Construction — adaptive reuse / renovation of the former bank tower"
     assert _is_printed_stage_cell(labelled)
-    assert _bucket_for("Under Construction", default=None, evidence=labelled) == "under_construction"
+    assert _bucket_for("Under Construction", default=None, evidence=labelled) is None
+    assert stage_unread("Under Construction", labelled)  # review pass 18: disclosed, not counted
     bank_tower = "Construction — adaptive reuse / renovation of the former bank tower"
     assert _bucket_for("Under Construction (on hold)", default=None, evidence=bank_tower) is None
     assert stage_unread("Under Construction (on hold)")
@@ -1500,13 +1529,16 @@ def test_review_pass14_label_words_short_cells_only_outcome_status_keeps_renovat
     assert _bucket_for("Under Construction", default=None, evidence=delano) == "renovation"
     labelled_planned = "Status: Planned — full renovation and re-opening"
     assert _is_printed_stage_cell(labelled_planned) and _is_printed_stage_cell("PLANNED — full renovation and re-opening")
-    assert _bucket_for("Planned", default=None, evidence=labelled_planned) == "planned"
-    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") == "planned"
+    assert _bucket_for("Planned", default=None, evidence=labelled_planned) is None
+    assert stage_unread("Planned", labelled_planned)  # review pass 18: disclosed, not counted
+    assert _bucket_for("Planned", default=None, evidence="PLANNED — full renovation and re-opening") is None
+    assert stage_unread("Planned", "PLANNED — full renovation and re-opening")  # review pass 18: disclosed, not counted
 
     raleigh = "Construction — renovation of the 375-room Raleigh, temporarily closed"
     for status in ("Existing", "Open", "Delivered"):
         assert _bucket_for(status, default=None, evidence=raleigh) == "renovation", status
-    assert _bucket_for("Under Construction", default=None, evidence=raleigh) == "under_construction"
+    assert _bucket_for("Under Construction", default=None, evidence=raleigh) is None
+    assert stage_unread("Under Construction", raleigh)  # review pass 18: disclosed, not counted
     assert _bucket_for("Under Construction (on hold)", default=None, evidence=raleigh) is None
     assert stage_unread("Under Construction (on hold)")
 
@@ -1577,7 +1609,8 @@ def test_review_pass15_outcome_fragment_early_lead_deferred_total_and_stage_led_
         "In Construction — renovation of the Moxy", "Under Construction (2026): renovation of the podium",
     ):
         assert _is_printed_stage_cell(evidence), evidence
-        assert _bucket_for("Under Construction", default=None, evidence=evidence) == "under_construction", evidence
+        assert _bucket_for("Under Construction", default=None, evidence=evidence) is None, evidence
+        assert stage_unread("Under Construction", evidence)  # review pass 18: disclosed, not counted
     _live_shape_holds()
 
 
@@ -1613,7 +1646,8 @@ def test_review_pass16_stage_totals_never_from_renovation_or_shelved_paths_and_c
 
     cell = "Under Construction, est. 2026 — renovation and conversion of the former office tower into a 200-room hotel"
     assert _is_printed_stage_cell(cell)
-    assert _bucket_for("Under Construction", default=None, evidence=cell) == "under_construction"
+    assert _bucket_for("Under Construction", default=None, evidence=cell) is None
+    assert stage_unread("Under Construction", cell)  # review pass 18: disclosed, not counted
     assert _bucket_for(
         "Under Construction", default=None,
         evidence="Under construction, the renovation of the 193-room Delano South Beach",
@@ -1650,4 +1684,45 @@ def test_review_pass17_stage_totals_refuse_counts_holds_works_and_other_stages()
     assert s.under_construction_rooms == 1326 and s.final_planning_rooms == 1300
     assert read(_row("market_study.supply.planning_or_under_construction_rooms", 800)).under_construction_rooms is None
     assert read(_row("market_study.supply.early_planning_rooms", 500)).planned_rooms == 500
+    _live_shape_holds()
+
+
+def test_review_pass18_renovation_noted_cells_blank_statuses_and_refused_totals_are_disclosed() -> None:
+    """Review pass 18 (Prem 2026-12-12, "fix all") — three silent paths now
+    say what they did: (1) a stage cell whose own text names a renovation is
+    listed in no stage and disclosed (F1b decided); (2) a report-list project
+    with NO status is listed in no stage and disclosed ("no status"); (3) a
+    stated stage figure refused for a not-supply word is named with its value.
+    Sam's live shape is unchanged."""
+    from app.services.market_study_reader import refused_total_sentence, stage_unread_sentence
+
+    bank = "UNDER CONSTRUCTION — adaptive reuse / renovation of the former bank tower"
+    rows = [
+        *STATED_ROWS,
+        *UC_ROWS,
+        *_listed(5, name="Bank Tower Hotel", rooms=200, status="under_construction", page=19, status_raw=bank),
+        _row("property_overview.pipeline_hotel_9_name", "Statusless Hotel", page=15),
+        _row("property_overview.pipeline_hotel_9_keys", 120, page=15),
+        _row("market_study.supply.planned_on_hold_rooms", 300, page=15),
+    ]
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    by_name = {h.name: h for h in s.pipeline_hotels or []}
+    assert by_name["Bank Tower Hotel"].bucket is None and by_name["Statusless Hotel"].bucket is None
+    assert s.stage_unread_rows == 2
+    # Stated totals are unchanged: the refused on-hold figure never replaces the stated Planned 0.
+    assert (s.under_construction_rooms, s.final_planning_rooms, s.planned_rooms) == (1326, 1300, 0)
+    assert s.detail is not None
+    assert stage_unread_sentence(["under_construction", ""]) in s.detail
+    assert 'Stage not read for 2 listed projects ("under_construction", no status): they are shown with the status as printed (or none)' in s.detail
+    assert refused_total_sentence([("planned on hold rooms", 300)]) in s.detail
+    assert 'Not read as a stage total: "planned on hold rooms" (300); the figure names' in s.detail
+    # Blank-only wording.
+    assert stage_unread_sentence([""]) == (
+        "Stage not read for 1 listed project (no status): it is shown without a status and counted in no stage."
+    )
+    # A renovation figure is left to the renovation sentence when renovation
+    # projects are listed (Sam's live "planned renovation rooms"): no
+    # refused-total sentence on the live shape.
+    live = read_supply_growth(LIVE_ROWS, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert live.detail is not None and "Not read as a stage total" not in live.detail
     _live_shape_holds()
