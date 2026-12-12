@@ -776,6 +776,19 @@ row by its key — never by the words of the document's name — and quoting the
 which the Market tab never splits a sentence), and the stated 0 stays among the figure's inputs so
 the reading is traceable.
 
+A listed project's status is read conservatively before its keys are summed. It counts in a stage
+only when the status names exactly one stage (under construction, final planning or planned) and
+carries no outcome, hold or negation word ("Under Construction — conversion of existing office
+building" is under construction). A status that names only an outcome (delivered, open, existing,
+cancelled), or states the completion right after the stage ("Under Construction (complete)"), is not
+pipeline. Hotels named in a renovation sentence are existing inventory closed for renovation and are
+never counted as new supply. Any other status is never summed: conflicting words ("Under
+Construction (on hold)", "Planned (under development review)", "Opened early 2025") or no stage word
+at all ("Opening 2026"). The detail names those projects ("Stage not read for N listed projects
+(…): they are shown with the status as printed and counted in no stage."), and the Supply Pipeline
+table shows each with its status as printed. The one exception is a project with no stage word at
+all inside a list the report itself titles as under construction, which keeps that list's stage.
+
 :::
 
 ::: card
