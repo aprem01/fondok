@@ -2222,3 +2222,34 @@ def test_dec13_final_review_own_workbook_group_words_and_documents_without_an_id
     assert s.existing_rooms == 23162
     assert s.detail is not None and foreign_figures_sentence([("O.xlsx", ["Orlando"])]) in s.detail
     _live_shape_holds()
+
+
+def test_dec13_release_review_a_spreadsheet_report_without_projects_stays_the_deals() -> None:
+    """Release review — the deal's only market report is a spreadsheet whose
+    header names a wider submarket and which lists no projects: its figures
+    are the deal's. A workbook that does list projects under another
+    market's header is set aside, and a stage it stated is never also called
+    "not in the uploaded reports"; a group slug with "open" in it is not a
+    hold."""
+    def xrow(name: str, value: Any, doc: str = "Coachella Valley.xlsx") -> FieldRow:
+        return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name=doc,
+                        doc_id=f"doc-{doc}", extraction_id="ext-x", doc_type="MARKET_STUDY")
+
+    report = [xrow("market_study.market", "Inland Empire"), xrow("market_study.submarket", "Palm Springs"),
+              xrow("market_study.supply.existing_rooms", 12450),
+              xrow("market_study.supply.under_construction_rooms", 640),
+              xrow("market_study.supply.final_planning_rooms", 300)]
+    s = read_supply_growth(report, has_documents=True, as_of_year=AS_OF, market_terms=["La Quinta"])
+    assert (s.existing_rooms, s.under_construction_rooms, s.final_planning_rooms) == (12450, 640, 300)
+
+    export = [*report, xrow("under_construction.1.name", "Hotel Z"), xrow("under_construction.1.rooms", 90)]
+    s = read_supply_growth([*_BARE, *export], has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert s.under_construction_rooms is None and s.detail is not None
+    assert "Under construction: stated as 640" in s.detail
+    assert "not in the uploaded reports" not in s.detail
+
+    s = _read([*_BARE, _row("under_construction.open_2026.1.name", "Hotel Q", page=19),
+               _row("under_construction.open_2026.1.rooms", 120, page=19),
+               _row("under_construction.open_2026.1.status", "Under Construction", page=19)])
+    assert s.under_construction_rooms == 120
+    _live_shape_holds()

@@ -537,7 +537,7 @@ def _group_reading(segs: Sequence[str] | None, *, named: bool) -> _GroupReading 
     kind: Literal["renovation", "held", "final_planning", "planned"]
     if toks & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | _RENOVATION_GROUP_TOKENS):
         kind = "renovation"
-    elif toks & (NOT_SUPPLY_TOKENS | STATUS_OUTCOME_TOKENS):
+    elif toks & (NOT_SUPPLY_TOKENS | (STATUS_OUTCOME_TOKENS - {"open"})):
         kind = "held"  # incl. opened / completed / operating groups (final review)
     elif {"final", "planning"} <= toks:
         kind = "final_planning"
@@ -1461,6 +1461,9 @@ def _collect_pipeline_hotels(
     geo_by_doc: dict[str, set[str]] = {}
     other_geo_docs: set[str] = set()
     matched_docs: set[str | None] = set()
+    project_docs: set[str | None] = {
+        _doc_key(g.get("doc_id"), g.get("doc_name")) for g in grouped.values()  # type: ignore[arg-type]
+    }
     export_total = 0
     export_matched = 0
     export_unknown = 0
@@ -1650,6 +1653,10 @@ def _collect_pipeline_hotels(
         d for d, names in header_geo.items()
         if terms and not any(_matches_market(n, None, terms) for n in names)
         and d not in matched_docs
+        # Release review: only a workbook that LISTS pipeline projects is an
+        # export; a spreadsheet market report with no project rows (the deal's
+        # only report, its header a wider submarket) stays the deal's.
+        and d in project_docs
     }
     foreign_docs = foreign_header | {
         d for d, geos in geo_by_doc.items()
@@ -2297,6 +2304,7 @@ def read_supply_growth(
     # Live-render review: a stage left blank while a foreign workbook stated a
     # figure for it says so on that row (keyed), so its dash does not read as
     # "nothing found".
+    foreign_stated: set[str] = set()
     if foreign_rows:
         f_uc, f_fp, f_planned = stage_picks(foreign_rows)
         for key, stage, picked in (
@@ -2304,6 +2312,7 @@ def read_supply_growth(
             ("planned", planned_stage, f_planned),
         ):
             if stage.rooms is None and picked is not None:
+                foreign_stated.add(key)
                 details.append(
                     foreign_stage_sentence(key, picked[0], picked[2].doc_name or "",
                                            foreign_headers.get(picked[2].doc_name, []))
@@ -2352,7 +2361,9 @@ def read_supply_growth(
         )
     if uc_pct is None:
         missing = []
-        if uc_rooms is None and not uc_stage.listed_unsummable:
+        # Release review: a stage a set-aside workbook stated already says so on
+        # its row — never also "not in the uploaded reports".
+        if uc_rooms is None and not uc_stage.listed_unsummable and "under_construction" not in foreign_stated:
             missing.append("under-construction rooms")
         if not existing_rooms and not inventory_stated_zero:
             missing.append("existing submarket inventory")
@@ -2367,7 +2378,7 @@ def read_supply_growth(
         else:
             reason = REASON_NO_SOURCE
             # Review 9 (pre-existing C): a stated-0 inventory already has its sentence.
-            if not inventory_stated_zero:
+            if not inventory_stated_zero and "under_construction" not in foreign_stated:
                 details.append("Supply pipeline not in the uploaded reports.")
     if pfilter is not None and pfilter.note:
         details.append(pfilter.note)
