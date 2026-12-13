@@ -2114,3 +2114,18 @@ def test_dec13_review_b_an_unstaged_copy_never_takes_rooms_and_word_windows_coun
     assert s.detail is not None
     assert refused_total_sentence([("under construction renovations", 80)]) not in s.detail
     _live_shape_holds()
+
+
+def test_dec13_parity_the_lead_copy_keeps_its_own_status() -> None:
+    """Parity review — a deciding copy with no printed status never borrows
+    another copy's ("Open"); the conflict sentence never names a stage."""
+    from app.services.market_study_reader import merge_listed_projects, stage_conflict_sentence
+
+    rows = [*_BARE, _row("property_overview.pipeline_hotel_1_name", "Ocean Tower", page=15),
+            _row("property_overview.pipeline_hotel_1_status", "Open", page=15),
+            *_listed(1, name="Ocean Tower", rooms=200, status=None, page=19, status_raw=None)]
+    s = _read(rows)
+    [row] = merge_listed_projects(s.pipeline_hotels or [])[0]
+    assert (row.status, row.bucket, row.keys) == (None, "under_construction", 200)
+    assert s.under_construction_rooms == 200
+    assert "stage of" not in stage_conflict_sentence(["Ocean Tower"])

@@ -1059,7 +1059,7 @@ describe('2026-12-13 — the deferred market-reader items (web side)', () => {
   // stage_conflict_sentence, foreign_figures_sentence).
   const FILED = 'Filed under "on hold" in the report: 1 listed project ("Bay Tower") is shown and counted in no stage.';
   const CONFLICT =
-    'Listed more than once with different stages: "Ocean Terrace" — it is counted once, in the stage of the status shown.';
+    'Listed more than once with different stages: "Ocean Terrace" — it is shown once and counted at most once, as its row in the table reads.';
   const FOREIGN =
     'Figures stated in "CoStar US Pipeline.xlsx" were not read as this submarket\'s: it lists projects in other markets.';
 
@@ -1137,5 +1137,15 @@ describe('2026-12-13 second review — a copy that decides leads the merge', () 
       { name: 'Ocean Tower', keys: 200, status: 'Under Construction', bucket: 'under_construction' },
     ]);
     expect(row).toMatchObject({ status: 'Under Construction', bucket: 'under_construction', keys: 200 });
+  });
+});
+
+describe('2026-12-13 parity review — the row shows the lead copy\'s own status', () => {
+  it('a deciding copy without a status never borrows "Open" from another copy', () => {
+    const [row] = mergePipelineHotels([
+      { name: 'Ocean Tower', keys: null, status: 'Open', bucket: null },
+      { name: 'Ocean Tower', keys: 200, status: null, bucket: 'under_construction' },
+    ]);
+    expect(row).toMatchObject({ status: null, bucket: 'under_construction', keys: 200 });
   });
 });

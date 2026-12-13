@@ -605,9 +605,8 @@ def merge_listed_projects(
                 first,
                 keys=keyed.keys if keyed else None,
                 keys_ref=keyed.keys_ref if keyed else first.keys_ref,
-                status=lead.status if lead.status is not None else next(
-                    (c.status for c in copies if c.status is not None), None
-                ),
+                # Parity review: the lead copy's own status, never another copy's.
+                status=lead.status,
                 bucket=lead.bucket,
                 renovation_noted=lead.renovation_noted,
                 filed_under=lead.filed_under,
@@ -1770,7 +1769,7 @@ def stage_conflict_sentence(names: Sequence[str]) -> str:
     shown = ", ".join(f'"{quoted_doc_name(nm)}"' if nm.strip() else "unnamed project" for nm in names)
     return (
         f"Listed more than once with different stages: {shown} — "
-        f"{'each is' if n != 1 else 'it is'} counted once, in the stage of the status shown."
+        f"{'each is' if n != 1 else 'it is'} shown once and counted at most once, as its row in the table reads."
     )
 
 
@@ -2197,7 +2196,7 @@ def read_supply_growth(
     if filed:
         details.append(filed_under_sentence([(h.filed_under or "", h.name or "") for h in filed]))
     if stage_conflicts:
-        details.append(stage_conflict_sentence(stage_conflicts))
+        details.append(stage_conflict_sentence(list(dict.fromkeys(stage_conflicts))))
     if refused_totals:
         details.append(refused_total_sentence(refused_totals))
     if foreign_figure_docs:

@@ -494,7 +494,7 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
     return {
       ...first,
       keys,
-      status: lead.status ?? firstOf((c) => c.status),
+      status: lead.status ?? null,
       bucket: lead.bucket ?? null,
       renovation_noted: lead.renovation_noted || null,
       filed_under: lead.filed_under ?? null,
