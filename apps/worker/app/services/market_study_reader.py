@@ -245,11 +245,23 @@ DURATION_TOKENS = frozenset(
 )
 
 
+#: A window over which rooms are counted ("next twelve months", "past 2
+#: years"): a number (digits or words) before the duration word, or a window
+#: word anywhere in the path.
+_WINDOW_WORDS = frozenset({"next", "last", "past", "coming", "following", "within", "trailing"})
+_NUMBER_WORDS = frozenset(
+    {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+     "eighteen", "twenty", "thirty", "thirtysix", "twentyfour", "half"}
+)
+
+
 def _is_duration_path(toks: Sequence[str]) -> bool:
-    if set(toks) & ROOM_UNIT_TOKENS:
+    tokset = set(toks)
+    if tokset & ROOM_UNIT_TOKENS or tokset & _WINDOW_WORDS:
         return False
     return any(
-        tok in DURATION_TOKENS and not (i > 0 and toks[i - 1].isdigit())
+        tok in DURATION_TOKENS
+        and not (i > 0 and (toks[i - 1].isdigit() or toks[i - 1] in _NUMBER_WORDS))
         for i, tok in enumerate(toks)
     )
 
@@ -540,8 +552,9 @@ def merge_listed_projects(
     (``MarketTab.mergePipelineHotels``): copies with the same normalised name
     and compatible keys (greedy, in list order, keys carried forward) are ONE
     project. 2026-12-13 — its status, stage and renovation note come from ONE
-    copy (the first with a printed status, else the first with a stage or a
-    filed-under group), so a
+    copy (the first whose printed status decides — a stage, a hold group, a
+    renovation note — else the first that decides at all, else the first with
+    a printed status), so a
     merged row never shows one copy's stage beside another copy's status; its
     keys are the first stated. Every stage sum is made from these rows, so a
     project listed twice is counted once. Returns the merged rows and the
@@ -572,9 +585,17 @@ def merge_listed_projects(
         if len(copies) == 1:
             merged.append(copies[0])
             continue
+        def decided(c: PipelineHotel) -> bool:
+            return c.bucket is not None or bool(c.filed_under) or c.renovation_noted
+
+        # Review d13b: a copy whose printed status DECIDES (a stage, a hold
+        # group, a renovation note) leads; then any deciding copy (a list's
+        # default stage); then a printed status; then the first copy. A copy
+        # printing "Open" or "TBD" never takes a staged copy's rooms away.
         lead = (
-            next((c for c in copies if (c.status or "").strip()), None)
-            or next((c for c in copies if c.bucket is not None or c.filed_under), None)
+            next((c for c in copies if (c.status or "").strip() and decided(c)), None)
+            or next((c for c in copies if decided(c)), None)
+            or next((c for c in copies if (c.status or "").strip()), None)
             or copies[0]
         )
         keyed = next((c for c in copies if c.keys is not None), None)
@@ -600,7 +621,15 @@ def merge_listed_projects(
         )
         # A copy filed under a hold is a different stage reading from a staged
         # copy: either way the disagreement is said.
-        readings = {c.bucket or f"filed:{c.filed_under}" for c in copies if c.bucket is not None or c.filed_under}
+        # Every copy that says something — a stage, a hold group, a renovation
+        # note, or a printed status that gives no stage ("Open", "TBD").
+        readings = {
+            c.bucket or (f"filed:{c.filed_under}" if c.filed_under else None)
+            or ("renovation_noted" if c.renovation_noted else None)
+            or f"status:{(c.status or '').strip().lower()}"
+            for c in copies
+            if decided(c) or (c.status or "").strip()
+        }
         if len(readings) > 1:
             conflicts.append(first.name or "")
     return merged, conflicts
@@ -2081,7 +2110,7 @@ def read_supply_growth(
             refused_totals.append((label, round(f)))
 
     for label, value in group_figures:
-        if "renovation" in label.split() and renovation_rooms_listed == value:
+        if set(label.split()) & RENOVATION_PATH_TOKENS and renovation_rooms_listed == value:
             continue
         if (label, value) not in refused_totals:
             refused_totals.append((label, value))

@@ -2084,3 +2084,33 @@ def test_dec13_review_a_window_figure_a_keyless_group_held_copies_and_workbook_s
     s = _read([*_BARE, *foreign])
     assert s.detail is not None and foreign_figures_sentence(["Pipe.xlsx"]) in s.detail
     _live_shape_holds()
+
+
+def test_dec13_review_b_an_unstaged_copy_never_takes_rooms_and_word_windows_count() -> None:
+    """Second review of the merge — a copy printing "Open" or "TBD" never takes
+    a staged copy's rooms away; the disagreement is named. A window written in
+    words is still a room figure."""
+    from app.services.market_study_reader import refused_total_sentence, stage_conflict_sentence
+
+    def report(status: str) -> list[FieldRow]:
+        return [_row("property_overview.pipeline_hotel_1_name", "Ocean Tower", page=15),
+                _row("property_overview.pipeline_hotel_1_status", status, page=15)]
+
+    staged = _listed(1, name="Ocean Tower", rooms=200, status="Under Construction", page=19, status_raw=None)
+    for status in ("Open", "TBD"):
+        s = _read([*_BARE, *report(status), *staged])
+        assert s.under_construction_rooms == 200, status
+        assert s.detail is not None and stage_conflict_sentence(["Ocean Tower"]) in s.detail, status
+
+    s = _read([*_BARE, _row("market_study.supply.under_construction_supply_next_twelve_months", 650, page=15)])
+    assert s.under_construction_rooms == 650
+    s = _read([*_BARE, _row("market_study.supply.planned_supply_next_two_years", 900, page=15)])
+    assert s.planned_rooms == 900
+
+    # A renovation group figure equal to the listed renovation rooms is stated once.
+    reno = _listed(9, name="Royal Palm", rooms=80, status="planned", page=15,
+                   status_raw="Other high-profile renovation projects include the 80-room Royal Palm")
+    s = _read([*_BARE, *reno, _row("under_construction.renovations.rooms", 80, page=19)])
+    assert s.detail is not None
+    assert refused_total_sentence([("under construction renovations", 80)]) not in s.detail
+    _live_shape_holds()

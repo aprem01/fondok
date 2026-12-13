@@ -1129,3 +1129,13 @@ describe('2026-12-13 review — filed-under rows and footer-only sentences', () 
     expect(row).toMatchObject({ bucket: null, filed_under: 'on hold' });
   });
 });
+
+describe('2026-12-13 second review — a copy that decides leads the merge', () => {
+  it('a copy printing "Open" never takes a staged copy\'s stage, as on the worker', () => {
+    const [row] = mergePipelineHotels([
+      { name: 'Ocean Tower', keys: null, status: 'Open', bucket: null },
+      { name: 'Ocean Tower', keys: 200, status: 'Under Construction', bucket: 'under_construction' },
+    ]);
+    expect(row).toMatchObject({ status: 'Under Construction', bucket: 'under_construction', keys: 200 });
+  });
+});

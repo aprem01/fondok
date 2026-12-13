@@ -458,7 +458,8 @@ function sharePct1(pct: number): string {
  * name (+ keys when both state one), keeping every stated attribute, so a
  * hotel is listed once with its status AND its opening date.
  * 2026-12-13 — the status, stage and renovation note come from ONE copy (the
- * first with a printed status, else the first with a stage), so a row never
+ * first whose printed status decides, else the first that decides, else the
+ * first with a printed status), so a row never
  * shows one copy's stage beside another copy's status. The worker sums its
  * stages from the same merge (`merge_listed_projects`).
  */
@@ -480,8 +481,14 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
   return groups.map(({ keys, copies }) => {
     const first = copies[0];
     if (copies.length === 1) return { ...first };
+    // Same order as the worker: a printed status that decides, then any copy
+    // that decides (a list's default stage), then a printed status.
+    const decided = (c: MarketPipelineHotel) => c.bucket != null || !!c.filed_under || !!c.renovation_noted;
     const lead =
-      copies.find((c) => c.status?.trim()) ?? copies.find((c) => c.bucket != null || c.filed_under) ?? first;
+      copies.find((c) => c.status?.trim() && decided(c)) ??
+      copies.find(decided) ??
+      copies.find((c) => c.status?.trim()) ??
+      first;
     const firstOf = <T,>(pick: (c: MarketPipelineHotel) => T | null | undefined): T | null =>
       copies.map(pick).find((v) => v != null) ?? null;
     return {
