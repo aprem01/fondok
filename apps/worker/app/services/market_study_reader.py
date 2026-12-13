@@ -235,11 +235,11 @@ NOT_SUPPLY_TOKENS = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozense
 ROOM_UNIT_TOKENS = frozenset({"rooms", "keys", "units"})
 #: 2026-12-13 (pass-21 finding) — a duration ("under_construction_delivered_
 #: months = 18", "supply_under_construction_avg_months") is never a room
-#: count. A path naming a duration and no explicit room word is skipped by
-#: every room picker and by the refused-figure scan; a path that names rooms
-#: as well ("rooms_on_hold_12_months") is still a room figure, and so is a
-#: figure over a counted WINDOW named by a window word
-#: ("supply_under_construction_next_12_months = 800" is 800 rooms).
+#: count, so the refused-figure DISCLOSURE never names one as rooms. Final
+#: review: the stage pickers are unchanged (a duration rule there dropped
+#: real totals — "supply_under_construction_24_months = 800"); only a path
+#: with a duration word and no room word, no number and no window word is
+#: left out of the disclosure.
 DURATION_TOKENS = frozenset(
     {"months", "month", "mos", "weeks", "week", "days", "day", "years", "duration", "timeline"}
 )
@@ -247,15 +247,16 @@ DURATION_TOKENS = frozenset(
 
 #: A window over which rooms are counted ("next twelve months", "past 2
 #: years"): a window word anywhere in the path.
-_WINDOW_WORDS = frozenset({"next", "last", "past", "coming", "following", "within", "trailing"})
+_WINDOW_WORDS = frozenset(
+    {"next", "last", "past", "coming", "following", "within", "trailing", "forward", "upcoming", "ahead",
+     "one", "two", "three", "four", "five", "six", "twelve", "eighteen", "twenty", "thirty"}
+)
 
 
 def _is_duration_path(toks: Sequence[str]) -> bool:
     tokset = set(toks)
-    if tokset & ROOM_UNIT_TOKENS or tokset & _WINDOW_WORDS:
+    if tokset & ROOM_UNIT_TOKENS or tokset & _WINDOW_WORDS or any(tok.isdigit() for tok in toks):
         return False
-    # Methodology review: a bare number before the duration is not a window
-    # ("avg_delay_6_months" is a delay) — only a window word makes one.
     return bool(tokset & DURATION_TOKENS)
 
 
@@ -531,11 +532,13 @@ def _group_reading(segs: Sequence[str] | None, *, named: bool) -> _GroupReading 
     if not words:
         return None
     toks = set(words)
+    if toks & {"excluding", "excl", "excluded", "except", "non", "ex"}:
+        return None  # "excluding_renovations" says what the list is NOT
     kind: Literal["renovation", "held", "final_planning", "planned"]
     if toks & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | _RENOVATION_GROUP_TOKENS):
         kind = "renovation"
-    elif toks & NOT_SUPPLY_TOKENS:
-        kind = "held"
+    elif toks & (NOT_SUPPLY_TOKENS | STATUS_OUTCOME_TOKENS):
+        kind = "held"  # incl. opened / completed / operating groups (final review)
     elif {"final", "planning"} <= toks:
         kind = "final_planning"
     elif toks & (PLANNED_TOKENS - {"early", "deferred"}) or "planning" in toks:
@@ -955,8 +958,6 @@ def _pick_rooms(
         if require_any and not (tokset & require_any):
             continue
         if tokset & (forbid | GROWTH_TOKENS):
-            continue
-        if _is_duration_path(toks):
             continue
         if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
             continue
@@ -1459,6 +1460,7 @@ def _collect_pipeline_hotels(
     #: report. A PDF report is the submarket's whatever its list names.
     geo_by_doc: dict[str, set[str]] = {}
     other_geo_docs: set[str] = set()
+    matched_docs: set[str | None] = set()
     export_total = 0
     export_matched = 0
     export_unknown = 0
@@ -1571,10 +1573,12 @@ def _collect_pipeline_hotels(
         if terms and _matches_market(hotel.market, hotel.submarket, terms):
             export_matched += 1
             target.append(hotel)
-        if hotel.doc_id is not None and is_spreadsheet_doc(hotel.doc_name):
-            geo_by_doc.setdefault(hotel.doc_id, set()).add(_norm_term(hotel.market or hotel.submarket or ""))
+            matched_docs.add(_doc_key(hotel.doc_id, hotel.doc_name))
+        if _doc_key(hotel.doc_id, hotel.doc_name) is not None and is_spreadsheet_doc(hotel.doc_name):
+            dk = _doc_key(hotel.doc_id, hotel.doc_name)
+            geo_by_doc.setdefault(dk, set()).add(_norm_term(hotel.market or hotel.submarket or ""))  # type: ignore[arg-type]
             if not (terms and _matches_market(hotel.market, hotel.submarket, terms)):
-                other_geo_docs.add(hotel.doc_id)
+                other_geo_docs.add(dk)  # type: ignore[arg-type]
         # An export row naming another market is simply unmatched — the
         # "N of M rows … are in <market>" line already says so.
 
@@ -1635,14 +1639,17 @@ def _collect_pipeline_hotels(
     header_geo: dict[str, list[str]] = {}
     for r in rows:
         if (
-            r.doc_id is not None and is_spreadsheet_doc(r.doc_name)
+            _doc_key(r.doc_id, r.doc_name) is not None and is_spreadsheet_doc(r.doc_name)
             and r.lname in {"market_study.market", "market_study.submarket"}
             and isinstance(r.value, str) and r.value.strip()
         ):
-            header_geo.setdefault(r.doc_id, []).append(r.value.strip())
+            header_geo.setdefault(_doc_key(r.doc_id, r.doc_name), []).append(r.value.strip())  # type: ignore[arg-type]
+    # Final review: never when the workbook's own rows name the deal's market
+    # (a "South Beach" or "Miami" header over Miami Beach rows is the deal's).
     foreign_header = {
         d for d, names in header_geo.items()
         if terms and not any(_matches_market(n, None, terms) for n in names)
+        and d not in matched_docs
     }
     foreign_docs = foreign_header | {
         d for d, geos in geo_by_doc.items()
@@ -1651,6 +1658,12 @@ def _collect_pipeline_hotels(
         )))
     }
     return hotels, renovations, pfilter, group_figures, foreign_docs
+
+
+def _doc_key(doc_id: str | None, doc_name: str | None) -> str | None:
+    """A document's identity for the foreign-workbook rule: its id, else its
+    name (final review: a row without a ``doc_id`` is still its workbook's)."""
+    return doc_id if doc_id is not None else (f"name:{doc_name}" if doc_name else None)
 
 
 def _end_sentence(s: str) -> str:
@@ -1979,7 +1992,7 @@ def read_supply_growth(
     foreign_figure_docs = [
         name for name in dict.fromkeys(
             r.doc_name for r in rows
-            if r.doc_id in foreign_docs
+            if _doc_key(r.doc_id, r.doc_name) in foreign_docs
             and not r.lname.startswith(PIPELINE_EXPORT_PREFIX)
             and not PIPELINE_HOTEL_RE.match(r.lname)
             and not (
@@ -1999,15 +2012,16 @@ def read_supply_growth(
     foreign_headers: dict[str | None, list[str]] = {}
     for r in rows:
         if (
-            r.doc_id in foreign_docs and r.lname in {"market_study.market", "market_study.submarket"}
+            _doc_key(r.doc_id, r.doc_name) in foreign_docs
+            and r.lname in {"market_study.market", "market_study.submarket"}
             and isinstance(r.value, str) and r.value.strip()
         ):
             names = foreign_headers.setdefault(r.doc_name, [])
             if r.value.strip() not in names:
                 names.append(r.value.strip())
-    foreign_rows = [r for r in rows if r.doc_id in foreign_docs]
+    foreign_rows = [r for r in rows if _doc_key(r.doc_id, r.doc_name) in foreign_docs]
     if foreign_docs:
-        rows = [r for r in rows if r.doc_id not in foreign_docs]
+        rows = [r for r in rows if _doc_key(r.doc_id, r.doc_name) not in foreign_docs]
     # 2026-12-13 — every stage sum and listed count is made from the rows the
     # Market tab shows (``merge_listed_projects``): a project listed twice, in
     # one stage or in two, is counted once.
@@ -2183,7 +2197,10 @@ def read_supply_growth(
             refused_totals.append((label, round(f)))
 
     for label, value in group_figures:
-        if set(label.split()) & RENOVATION_PATH_TOKENS and renovation_rooms_listed == value:
+        if (
+            set(label.split()) & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | _RENOVATION_GROUP_TOKENS)
+            and renovation_rooms_listed == value
+        ):
             continue
         if (label, value) not in refused_totals:
             refused_totals.append((label, value))

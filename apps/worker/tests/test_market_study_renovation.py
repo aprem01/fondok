@@ -1890,9 +1890,6 @@ def test_dec13_a_duration_is_never_a_room_figure() -> None:
     assert s.under_construction_rooms == 1326
     assert s.detail is None or "delivered months" not in s.detail
 
-    s = _read([*_BARE, _row("market_study.supply.under_construction_avg_months", 22, page=15)])
-    assert s.under_construction_rooms is None
-
     rows = [*STATED_ROWS, *UC_ROWS,
             _row("market_study.supply.under_construction_rooms_on_hold_12_months", 300, page=15)]
     s = _read(rows)
@@ -2128,7 +2125,8 @@ def test_dec13_parity_the_lead_copy_keeps_its_own_status() -> None:
     [row] = merge_listed_projects(s.pipeline_hotels or [])[0]
     assert (row.status, row.bucket, row.keys) == (None, "under_construction", 200)
     assert s.under_construction_rooms == 200
-    assert "stage of" not in stage_conflict_sentence(["Ocean Tower"])
+    assert s.detail is not None and stage_conflict_sentence(["Ocean Tower"]) in s.detail
+    assert "in the stage of" not in s.detail
 
 
 def test_dec13_methodology_review_workbook_header_terms_windows_and_group_status() -> None:
@@ -2166,11 +2164,61 @@ def test_dec13_methodology_review_workbook_header_terms_windows_and_group_status
         "planned", 0, "Miami Beach Supply 12.10.25.xlsx", ["Inland Empire", "Palm Springs"]
     ) in s.detail
 
-    s = _read([*_BARE, _row("market_study.supply.under_construction_avg_delay_6_months", 4, page=15)])
-    assert s.under_construction_rooms is None
+    # The stage pickers keep production's reading of a number + duration and of
+    # a window word (final review: a duration rule there dropped real totals).
+    s = _read([*_BARE, _row("market_study.supply_under_construction_24_months", 800, page=15)])
+    assert s.under_construction_rooms == 800
+    s = _read([*_BARE, _row("market_study.supply_planned_12_month_forward", 500, page=15)])
+    assert s.planned_rooms == 500
 
     s = _read([*_BARE, _row("under_construction.planned.1.name", "Collins Park Hotel", page=19),
                _row("under_construction.planned.1.rooms", 60, page=19),
                _row("under_construction.planned.1.status", "Opening 2027", page=19)])
     assert s.planned_rooms is None and s.stage_unread_rows == 1
+    _live_shape_holds()
+
+
+def test_dec13_final_review_own_workbook_group_words_and_documents_without_an_id() -> None:
+    """Final review — (1) a workbook whose rows name the deal's market is the
+    deal's, whatever its header says; (2) "excluding renovations" says what a
+    list is not; an opened / completed group counts in no stage; (3) a
+    reopening-group figure equal to the listed renovation rooms is stated
+    once; (4) a workbook row without a document id is still its workbook's."""
+    from app.services.market_study_reader import foreign_figures_sentence, refused_total_sentence
+
+    def xrow(name: str, value: Any, *, doc: str = "P.xlsx", doc_id: str | None = "doc-p") -> FieldRow:
+        return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name=doc,
+                        doc_id=doc_id, extraction_id="ext-p", doc_type="MARKET_STUDY")
+
+    own = [xrow("market_study.submarket", "South Beach"), xrow("market_study.supply.existing_rooms", 10000),
+           xrow("market_study.supply.under_construction_rooms", 900),
+           xrow("under_construction.1.name", "A"), xrow("under_construction.1.rooms", 100),
+           xrow("under_construction.1.market", "Miami Beach")]
+    s = read_supply_growth(own, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+    assert (s.existing_rooms, s.under_construction_rooms) == (10000, 900)
+    assert s.detail is None or "Figures stated in" not in s.detail
+
+    def grp(prefix: str, name: str, rooms: int) -> list[FieldRow]:
+        return [_row(f"{prefix}.name", name, page=19), _row(f"{prefix}.rooms", rooms, page=19),
+                _row(f"{prefix}.status", "Under Construction", page=19)]
+
+    s = _read([*_BARE, *grp("under_construction.excluding_renovations.1", "Hotel A", 200)])
+    assert s.under_construction_rooms == 200 and not s.renovation_hotels
+    s = _read([*_BARE, *UC_ROWS, *grp("under_construction.recently_opened.1", "Hotel B", 250)])
+    assert s.under_construction_rooms == 673
+
+    reno = _listed(9, name="Royal Palm", rooms=80, status="planned", page=15,
+                   status_raw="Other high-profile renovation projects include the 80-room Royal Palm")
+    s = _read([*_BARE, *reno, _row("under_construction.reopening.rooms", 80, page=19)])
+    assert s.detail is not None
+    assert refused_total_sentence([("under construction reopening", 80)]) not in s.detail
+
+    orlando = [xrow("market_study.market", "Orlando", doc="O.xlsx", doc_id=None),
+               xrow("market_study.supply.existing_rooms", 5000, doc="O.xlsx", doc_id=None),
+               xrow("under_construction.1.name", "Fairmont Orlando", doc="O.xlsx", doc_id=None),
+               xrow("under_construction.1.rooms", 300, doc="O.xlsx", doc_id=None),
+               xrow("under_construction.1.market", "Orlando", doc="O.xlsx", doc_id=None)]
+    s = _read([*_BARE, *orlando])
+    assert s.existing_rooms == 23162
+    assert s.detail is not None and foreign_figures_sentence([("O.xlsx", ["Orlando"])]) in s.detail
     _live_shape_holds()
