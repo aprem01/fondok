@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS, mergePipelineHotels } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -1051,5 +1051,54 @@ describe('SupplyPipeline — refused-figure and no-status sentences stay out of 
     expect(count(footer, STAGE)).toBe(1);
     expect(count(footer, REFUSED)).toBe(1);
     expect(screen.getByTestId('pipeline-row-note-planned')).toHaveAttribute('aria-label', PLANNED_ZERO);
+  });
+});
+
+describe('2026-12-13 — the deferred market-reader items (web side)', () => {
+  // The worker's exact sentences (market_study_reader.filed_under_sentence,
+  // stage_conflict_sentence, foreign_figures_sentence).
+  const FILED = 'Filed under "on hold" in the report: 1 listed project ("Bay Tower") is shown and counted in no stage.';
+  const CONFLICT =
+    'Listed more than once with different stages: "Ocean Terrace" — it is counted once, in the stage of the status shown.';
+  const FOREIGN =
+    'Figures stated in "CoStar US Pipeline.xlsx" were not read as this submarket\'s: it lists projects in other markets.';
+
+  it('each new worker sentence opens a sentence and is never glued onto a keyed one', () => {
+    for (const s of [FILED, CONFLICT, FOREIGN]) expect(isWorkerSentenceOpener(s)).toBe(true);
+    const keyed = 'Planned: the report states 0 rooms; the listed projects were summed instead.';
+    expect(mergeKeyedFragments([keyed, FILED, CONFLICT, FOREIGN])).toEqual([keyed, FILED, CONFLICT, FOREIGN]);
+  });
+
+  it('the conflict and foreign-export sentences route onto no stage row by their words', () => {
+    for (const s of [CONFLICT, FOREIGN]) {
+      expect(pickSupplyDetail(s, null, ['under_construction', 'final_planning', 'planned', 'existing'], null)).toBeUndefined();
+    }
+  });
+
+  it('a merged row takes its status, stage and renovation note from one copy', () => {
+    const [row] = mergePipelineHotels([
+      { name: 'Ocean Terrace', keys: 120, status: null, bucket: 'under_construction', expected_open: '2027' },
+      { name: 'Ocean Terrace', keys: null, status: 'Planned', bucket: 'planned', market: 'Miami Beach' },
+    ]);
+    expect(row).toMatchObject({ status: 'Planned', bucket: 'planned', keys: 120, expected_open: '2027', market: 'Miami Beach' });
+
+    const [noted] = mergePipelineHotels([
+      { name: 'Bank Tower', keys: 200, status: 'Under Construction', bucket: 'under_construction' },
+      { name: 'Bank Tower', keys: 200, status: 'UNDER CONSTRUCTION — renovation', bucket: null, renovation_noted: true },
+    ]);
+    expect(noted).toMatchObject({ status: 'Under Construction', bucket: 'under_construction' });
+    expect(noted.renovation_noted).toBeFalsy();
+  });
+
+  it('keeps distinct keys apart and carries keys forward like the worker', () => {
+    const rows = mergePipelineHotels([
+      { name: 'Bay Hotel', keys: null, status: 'Under Construction', bucket: 'under_construction' },
+      { name: 'Bay Hotel', keys: 100, status: 'Opening 2027', bucket: null },
+      { name: 'Bay Hotel', keys: 200, status: 'Opening 2028', bucket: null },
+    ]);
+    expect(rows.map((r) => [r.keys, r.status, r.bucket])).toEqual([
+      [100, 'Under Construction', 'under_construction'],
+      [200, 'Opening 2028', null],
+    ]);
   });
 });

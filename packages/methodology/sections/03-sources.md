@@ -798,7 +798,13 @@ projects ("Stage not read for N listed projects (…): they are shown with the s
 counted in no stage."), and the Supply Pipeline table shows each with its status as printed (a
 renovation-noted project, or one whose status is only the extractor's stage value such as
 "under_construction", reads "Not counted", with the status in its tooltip). A project listed more
-than once is one row, and is disclosed once. A
+than once (same name, and the same keys where both copies state them) is one row, counted once and
+disclosed once; its status and stage come from the same copy (the first with a printed status), and
+copies that disagree on the stage are named in the detail ("Listed more than once with different
+stages: …"). A project the report files under a hold, shelved, delivered or existing group (for
+example a list headed "on hold") is shown, counted in no stage and named ("Filed under "on hold" in
+the report: …"); one filed under a renovation group is a renovation listing; one filed under a final
+planning or planned group takes that stage unless its own status says otherwise. A
 project with no status at all takes a stage only from an under-construction project list; with no
 status in any other list it is shown and disclosed the same way ("… (no status): they are shown
 without a status and counted in no stage."). A report's own stated stage total is never read from a
@@ -807,7 +813,11 @@ figure ("planned renovation rooms" are existing rooms closed for works, not new 
 project count, or from another stage's figure, nor from a qualified figure (existing, delivered,
 excluding). A refused room figure that names a stage is named in the detail with its value ("Not read
 as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
-the rooms the listed renovation projects' sentence already states.
+the rooms the listed renovation projects' sentence already states; a figure stated for an unnamed
+on-hold or renovation group is named the same way. A duration (months, weeks, days, years) is never a
+room figure unless its name also says rooms, keys or units. A pipeline export that lists projects in
+other markets is not the submarket's report: no inventory, stage total, share or growth figure it
+states is read, and the detail names it ("Figures stated in "…" were not read as this submarket's").
 
 :::
 

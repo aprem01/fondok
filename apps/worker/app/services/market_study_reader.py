@@ -219,6 +219,32 @@ DEVELOPMENT_LANGUAGE_RE = re.compile(
 #: The most words a status ``raw_text`` may carry and still be read as a
 #: fragment of the sentence a renovation sibling opened.
 SIBLING_FRAGMENT_MAX_WORDS = 12
+#: Words that make a stated figure, or a listed group the report files a
+#: project under, something other than the stage's own new rooms: works on an
+#: existing hotel, a hold, a shelved project, delivered or existing rooms
+#: (review passes 16-17; shared by the stage pickers, the refused-figure scan
+#: and the listed-group rule since 2026-12-13).
+NOT_SUPPLY_TOKENS = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
+    {
+        "deferred", "abandoned", "canceled", "cancelled", "hold", "suspended", "shelved", "stalled",
+        "paused", "halted", "reopen", "reopening", "reopened", "repositioning", "reposition",
+        "refurbish", "refurbished", "reno", "delivered", "existing", "excluding", "excl",
+    }
+)
+#: The words that make a path a ROOM figure outright.
+ROOM_UNIT_TOKENS = frozenset({"rooms", "keys", "units"})
+#: 2026-12-13 (pass-21 finding) — a duration ("under_construction_delivered_
+#: months = 18", "supply_under_construction_avg_months") is never a room
+#: count. A path naming a duration and no explicit room word is skipped by
+#: every room picker and by the refused-figure scan; a path that names rooms
+#: as well ("rooms_on_hold_12_months") is still a room figure.
+DURATION_TOKENS = frozenset(
+    {"months", "month", "mos", "weeks", "week", "days", "day", "years", "duration", "timeline"}
+)
+
+
+def _is_duration_path(tokset: set[str] | frozenset[str]) -> bool:
+    return bool(tokset & DURATION_TOKENS) and not tokset & ROOM_UNIT_TOKENS
 
 
 def _is_renovation(text: str | None) -> bool:
@@ -450,6 +476,123 @@ class PipelineHotel:
     #: its own cell notes a renovation beside a readable stage (or beside no
     #: status); the web labels it "Not counted" whatever its status wording.
     renovation_noted: bool = False
+    #: 2026-12-13 — the qualifier the report files this project under
+    #: ("on hold" for ``under_construction.on_hold.1.*``): the project is
+    #: counted in no stage and named in the detail. Internal; not on the API.
+    filed_under: str | None = None
+
+
+@dataclass(frozen=True)
+class _GroupReading:
+    """What a listed group's own path says about it (``_group_reading``)."""
+
+    label: str
+    kind: Literal["renovation", "held", "final_planning", "planned"]
+    #: A nameless group with no project index is a stated FIGURE the report
+    #: filed under the namespace, not a project.
+    figure: bool
+
+
+def _group_reading(segs: Sequence[str] | None, *, named: bool) -> _GroupReading | None:
+    """2026-12-13 (pass-21 finding + the "named qualifier groups" item) — the
+    group path between ``under_construction.`` and the attribute
+    ("on_hold.1" in ``under_construction.on_hold.1.name``) is a GROUPING only
+    when it carries a project index or the group has no name; a named group
+    with no index ("bank_tower_renovation") is the project's own slug and says
+    nothing. A grouping that names works on an existing hotel is a renovation
+    listing; one that names a hold, a shelved project or delivered / existing
+    rooms counts in no stage; one that names final planning or a planned
+    stage is that stage's default (a printed status still decides)."""
+    if not segs:
+        return None
+    indexed = any(s.isdigit() for s in segs)
+    if named and not indexed:
+        return None
+    words = [w for s in segs if not s.isdigit() for w in re.split(r"[_\-\s]+", s.lower()) if w]
+    if not words:
+        return None
+    toks = set(words)
+    kind: Literal["renovation", "held", "final_planning", "planned"]
+    if toks & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS):
+        kind = "renovation"
+    elif toks & NOT_SUPPLY_TOKENS:
+        kind = "held"
+    elif {"final", "planning"} <= toks:
+        kind = "final_planning"
+    elif toks & (PLANNED_TOKENS - {"early", "deferred"}) or "planning" in toks:
+        kind = "planned"
+    else:
+        return None
+    return _GroupReading(" ".join(words), kind, figure=not named and not indexed)
+
+
+def merge_listed_projects(
+    hotels: Sequence[PipelineHotel],
+) -> tuple[list[PipelineHotel], list[str]]:
+    """The listed projects as the Market tab shows them
+    (``MarketTab.mergePipelineHotels``): copies with the same normalised name
+    and compatible keys (greedy, in list order, keys carried forward) are ONE
+    project. 2026-12-13 — its status, stage and renovation note come from ONE
+    copy (the first with a printed status, else the first with a stage), so a
+    merged row never shows one copy's stage beside another copy's status; its
+    keys are the first stated. Every stage sum is made from these rows, so a
+    project listed twice is counted once. Returns the merged rows and the
+    names of projects whose copies carried different stages."""
+
+    def norm(name: str | None) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+
+    groups: list[tuple[str, list[PipelineHotel], list[int | None]]] = []
+    for h in hotels:
+        nm = norm(h.name)
+        found = None
+        if nm:
+            for g in groups:
+                keys = g[2][0]
+                if g[0] == nm and (keys is None or h.keys is None or keys == h.keys):
+                    found = g
+                    break
+        if found is None:
+            groups.append((nm, [h], [h.keys]))
+            continue
+        found[1].append(h)
+        if found[2][0] is None:
+            found[2][0] = h.keys
+    merged: list[PipelineHotel] = []
+    conflicts: list[str] = []
+    for _nm, copies, _keys in groups:
+        if len(copies) == 1:
+            merged.append(copies[0])
+            continue
+        lead = (
+            next((c for c in copies if (c.status or "").strip()), None)
+            or next((c for c in copies if c.bucket is not None), None)
+            or copies[0]
+        )
+        keyed = next((c for c in copies if c.keys is not None), None)
+        first = copies[0]
+        merged.append(
+            replace(
+                first,
+                keys=keyed.keys if keyed else None,
+                keys_ref=keyed.keys_ref if keyed else first.keys_ref,
+                status=lead.status if lead.status is not None else next(
+                    (c.status for c in copies if c.status is not None), None
+                ),
+                bucket=lead.bucket,
+                renovation_noted=lead.renovation_noted,
+                filed_under=lead.filed_under,
+                evidence=lead.evidence,
+                expected_open=next(
+                    (c.expected_open for c in copies if (c.expected_open or "").strip()), first.expected_open
+                ),
+                market=next((c.market for c in copies if c.market is not None), None),
+                submarket=next((c.submarket for c in copies if c.submarket is not None), None),
+            )
+        )
+        if len({c.bucket for c in copies if c.bucket is not None}) > 1:
+            conflicts.append(first.name or "")
+    return merged, conflicts
 
 
 @dataclass(frozen=True)
@@ -773,6 +916,8 @@ def _pick_rooms(
         if require_any and not (tokset & require_any):
             continue
         if tokset & (forbid | GROWTH_TOKENS):
+            continue
+        if _is_duration_path(tokset):
             continue
         if r.unit in {"pct", "percent", "%", "ratio", "usd"}:
             continue
@@ -1189,7 +1334,9 @@ def _extractor_index(prefix: str) -> int | None:
 
 def _collect_pipeline_hotels(
     rows: Sequence[FieldRow], market_terms: Sequence[str]
-) -> tuple[list[PipelineHotel], list[PipelineHotel], PipelineFilter | None]:
+) -> tuple[
+    list[PipelineHotel], list[PipelineHotel], PipelineFilter | None, list[tuple[str, int]], set[str | None]
+]:
     """Every pipeline project row, with the export narrowed to the market.
 
     Returns the hotels that count for this deal, the listed RENOVATION
@@ -1226,6 +1373,7 @@ def _collect_pipeline_hotels(
             if len(parts) < 2 or parts[0] in {"total", "totals", "summary"}:
                 continue
             key, attr, kind = (f"{UNDER_CONSTRUCTION_PREFIX}{'.'.join(parts[:-1])}", r.doc_id), parts[-1], "canonical"
+            segs: list[str] | None = parts[:-1]
         elif lname.startswith(PIPELINE_EXPORT_PREFIX):
             rest = lname[len(PIPELINE_EXPORT_PREFIX):]
             parts = rest.split(".")
@@ -1241,6 +1389,8 @@ def _collect_pipeline_hotels(
         if kind != "export" and is_spreadsheet_doc(r.doc_name):
             kind = "export"
         g = grouped.setdefault(key, {"kind": kind, "doc_name": r.doc_name, "doc_id": r.doc_id, "page": r.page})
+        if lname.startswith(UNDER_CONSTRUCTION_PREFIX):
+            g.setdefault("group_segs", segs)
         if attr == "name" and isinstance(r.value, str):
             if "name" not in g:
                 g["name"] = r.value.strip()
@@ -1264,6 +1414,9 @@ def _collect_pipeline_hotels(
 
     hotels: list[PipelineHotel] = []
     renovations: list[PipelineHotel] = []
+    group_figures: list[tuple[str, int]] = []
+    #: 2026-12-13 — export documents with a project row naming another market.
+    foreign_docs: set[str | None] = set()
     export_total = 0
     export_matched = 0
     export_unknown = 0
@@ -1277,13 +1430,29 @@ def _collect_pipeline_hotels(
         kind = str(g["kind"])
         default: Bucket | None = "under_construction" if kind == "canonical" or prefix.startswith(UNDER_CONSTRUCTION_PREFIX) else None
         evidence = _renovation_evidence(g)
+        group = _group_reading(g.get("group_segs"), named=bool(g.get("name")))  # type: ignore[arg-type]
+        filed_under: str | None = None
+        if group is not None and group.figure and group.kind in {"renovation", "held"} and kind != "export":
+            # A nameless "under_construction.on_hold.rooms = 300": a figure the
+            # report states for the qualifier, never a project — named with the
+            # refused figures, never summed into a stage.
+            if g.get("keys"):
+                group_figures.append((f"under construction {group.label}", int(g["keys"])))  # type: ignore[call-overload]
+            continue
+        if group is not None and group.kind in {"final_planning", "planned"}:
+            default = group.kind  # type: ignore[assignment]
         bucket = _bucket_for(g.get("status"), default=default, evidence=evidence)  # type: ignore[arg-type]
+        renovation_basis: Literal["stated", "inferred"] | None = "stated" if bucket == "renovation" else None
+        if group is not None and group.kind == "renovation":
+            bucket, renovation_basis = "renovation", "stated"
+        elif group is not None and group.kind == "held":
+            bucket, filed_under = None, group.label
         hotel = PipelineHotel(
             name=g.get("name"),  # type: ignore[arg-type]
             keys=g.get("keys"),  # type: ignore[arg-type]
             status=g.get("status"),  # type: ignore[arg-type]
             bucket=bucket,
-            basis="stated" if bucket == "renovation" else None,
+            basis=renovation_basis,
             market=g.get("market"),  # type: ignore[arg-type]
             submarket=g.get("submarket"),  # type: ignore[arg-type]
             expected_open=g.get("expected_open"),  # type: ignore[arg-type]
@@ -1293,7 +1462,10 @@ def _collect_pipeline_hotels(
             source_prefix=prefix,
             keys_ref=g.get("keys_ref"),  # type: ignore[arg-type]
             evidence=evidence,
-            renovation_noted=_is_renovation_noted(bucket, g.get("status"), evidence),  # type: ignore[arg-type]
+            renovation_noted=(
+                filed_under is None and _is_renovation_noted(bucket, g.get("status"), evidence)  # type: ignore[arg-type]
+            ),
+            filed_under=filed_under,
         )
         built.append((kind, hotel, _status_is_inferred(g)))
     # QA round 6 — sentence siblings. The live extraction split ONE sentence
@@ -1353,6 +1525,8 @@ def _collect_pipeline_hotels(
         if terms and _matches_market(hotel.market, hotel.submarket, terms):
             export_matched += 1
             target.append(hotel)
+        elif terms:
+            foreign_docs.add(hotel.doc_id)
         # An export row naming another market is simply unmatched — the
         # "N of M rows … are in <market>" line already says so.
 
@@ -1406,7 +1580,7 @@ def _collect_pipeline_hotels(
             market_unknown_rows=export_unknown, other_market_rows=other_market,
             listed_count=len(hotels), listed_docs=listed_docs,
         )
-    return hotels, renovations, pfilter
+    return hotels, renovations, pfilter, group_figures, foreign_docs
 
 
 def _end_sentence(s: str) -> str:
@@ -1514,6 +1688,46 @@ def renovation_noted_sentence(names: Sequence[str]) -> str:
         f"Renovation noted beside the stage for {n} listed project{'s' if n != 1 else ''} ({shown}): "
         f"{'they are' if n != 1 else 'it is'} shown and counted in no stage, as the note may describe "
         "works on an existing hotel rather than new rooms."
+    )
+
+
+def filed_under_sentence(projects: Sequence[tuple[str, str]]) -> str:
+    """2026-12-13 — listed projects the report files under a hold, a shelved
+    or delivered group ("under_construction.on_hold.1.*"): named with the
+    group as the report words it, shown and counted in no stage. Opens with
+    "Filed under" — a worker sentence opener on the web."""
+    n = len(projects)
+    groups = ", ".join(f'"{quoted_doc_name(g)}"' for g in dict.fromkeys(g for g, _ in projects))
+    names = ", ".join(f'"{quoted_doc_name(nm)}"' if nm.strip() else "unnamed project" for _, nm in projects)
+    return (
+        f"Filed under {groups} in the report: {n} listed project{'s' if n != 1 else ''} ({names}) "
+        f"{'are' if n != 1 else 'is'} shown and counted in no stage."
+    )
+
+
+def stage_conflict_sentence(names: Sequence[str]) -> str:
+    """2026-12-13 — a project listed more than once with different stages is
+    one project (``merge_listed_projects``), counted once, in the stage of the
+    copy whose status the table shows. Names no stage, so the web's word
+    routing never drags it onto a stage row; opens with "Listed more than
+    once" — a worker sentence opener on the web."""
+    n = len(names)
+    shown = ", ".join(f'"{quoted_doc_name(nm)}"' if nm.strip() else "unnamed project" for nm in names)
+    return (
+        f"Listed more than once with different stages: {shown} — "
+        f"{'each is' if n != 1 else 'it is'} counted once, in the stage of the status shown."
+    )
+
+
+def foreign_figures_sentence(doc_names: Sequence[str]) -> str:
+    """2026-12-13 — the figures a multi-market pipeline export states are not
+    read as the deal's submarket figures. Opens with "Figures stated in" — a
+    worker sentence opener on the web."""
+    shown = ", ".join(f'"{quoted_doc_name(n)}"' if n.strip() else "an unnamed document" for n in doc_names)
+    many = len(doc_names) != 1
+    return (
+        f"Figures stated in {shown} were not read as this submarket's: "
+        f"{'they list' if many else 'it lists'} projects in other markets."
     )
 
 
@@ -1654,8 +1868,32 @@ def read_supply_growth(
         )
     inputs: list[FieldRef] = []
 
-    hotels, renovations, pfilter = _collect_pipeline_hotels(rows, market_terms)
-    sums = _sum_by_bucket(hotels)
+    hotels, renovations, pfilter, group_figures, foreign_docs = _collect_pipeline_hotels(rows, market_terms)
+    # 2026-12-13 — a pipeline export that lists projects in other markets is
+    # not this submarket's report: no figure it states (inventory, a stage
+    # total, a share, a growth rate) is read as the deal's. Said in the detail.
+    foreign_figure_docs = [
+        name for name in dict.fromkeys(
+            r.doc_name for r in rows
+            if r.doc_id in foreign_docs
+            and r.lname.startswith(("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX))
+            and not r.lname.startswith(PIPELINE_EXPORT_PREFIX)
+            and not PIPELINE_HOTEL_RE.match(r.lname)
+            and not (
+                r.lname.startswith(UNDER_CONSTRUCTION_PREFIX)
+                and r.lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")[0] not in {"total", "totals", "summary"}
+                and len(r.lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")) >= 2
+            )
+            and coerce_float(r.value) is not None
+        )
+    ]
+    if foreign_docs:
+        rows = [r for r in rows if r.doc_id not in foreign_docs]
+    # 2026-12-13 — every stage sum and listed count is made from the rows the
+    # Market tab shows (``merge_listed_projects``): a project listed twice, in
+    # one stage or in two, is counted once.
+    merged, stage_conflicts = merge_listed_projects(hotels)
+    sums = _sum_by_bucket(merged)
 
     existing = _pick_existing_rooms(rows, as_of_year=as_of)
     existing_rooms = existing[0] if existing else None
@@ -1679,17 +1917,11 @@ def read_supply_growth(
     # Review pass 17: the same words the renovation regex and the status reader
     # treat as works or as a hold, and never a project COUNT or a figure that
     # is not the stage's own rooms (existing / delivered / excluding).
-    not_supply = RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | frozenset(
-        {
-            "deferred", "abandoned", "canceled", "cancelled", "hold", "suspended", "shelved", "stalled",
-            "paused", "halted", "reopen", "reopening", "reopened", "repositioning", "reposition",
-            "refurbish", "refurbished", "reno", "delivered", "existing", "excluding", "excl",
-        }
-    )
+    not_supply = NOT_SUPPLY_TOKENS
     # A project COUNT ("final_planning_count", "pipeline_hotel_count_planning")
     # is never a room total; a path that names rooms / keys / units
     # ("rooms_under_construction_count") is.
-    room_unit = frozenset({"rooms", "keys", "units"})
+    room_unit = ROOM_UNIT_TOKENS
     room_rows = [
         r for r in rows
         if not ((t := set(_path_tokens(r.field_name))) & {"count", "counts", "number", "num"} and not t & room_unit)
@@ -1711,7 +1943,7 @@ def read_supply_growth(
             forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
         )
     )
-    listed = {b: sum(1 for h in hotels if h.bucket == b) for b in ("under_construction", "final_planning", "planned")}
+    listed = {b: sum(1 for h in merged if h.bucket == b) for b in ("under_construction", "final_planning", "planned")}
     uc_stage = _stage_rooms(uc, sums.get("under_construction"), listed["under_construction"], inputs)
     uc_rooms, uc_rooms_basis = uc_stage.rooms, uc_stage.basis
 
@@ -1784,6 +2016,8 @@ def read_supply_growth(
             continue
         if t & {"count", "counts", "number", "num"} and not t & room_unit:
             continue
+        if _is_duration_path(t):
+            continue  # 2026-12-13: a duration is never named as a room figure
         if _year_of(ptoks) is not None:
             continue
         # Review pass 19: the stage may be in the namespace itself
@@ -1820,6 +2054,12 @@ def read_supply_growth(
         label = " ".join(w for w in re.split(r"[._]+", rest) if w)
         if (label, round(f)) not in refused_totals:
             refused_totals.append((label, round(f)))
+
+    for label, value in group_figures:
+        if "renovation" in label.split() and renovation_rooms_listed == value:
+            continue
+        if (label, value) not in refused_totals:
+            refused_totals.append((label, value))
 
     def share(n: int | None) -> float | None:
         if n is None or not existing_rooms or existing_rooms <= 0:
@@ -1869,37 +2109,14 @@ def read_supply_growth(
     # carried forward, the first non-blank status, the first bucket). The
     # disclosure is made of the rows the web will show, merged the same way,
     # so a no-stage row the user sees is always said — and said once.
-    def _norm_name(name: str | None) -> str:
-        return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
-
-    merged: list[PipelineHotel] = []
-    for h in hotels:
-        nm = _norm_name(h.name)
-        idx = next(
-            (
-                i for i, o in enumerate(merged)
-                if nm and _norm_name(o.name) == nm and (o.keys is None or h.keys is None or o.keys == h.keys)
-            ),
-            None,
-        )
-        if idx is None:
-            merged.append(h)
-            continue
-        o = merged[idx]
-        merged[idx] = replace(
-            o,
-            keys=o.keys if o.keys is not None else h.keys,
-            status=o.status if (o.status or "").strip() else (h.status if h.status is not None else o.status),
-            bucket=o.bucket if o.bucket is not None else h.bucket,
-            renovation_noted=o.renovation_noted or h.renovation_noted,
-            evidence=o.evidence if o.evidence is not None else h.evidence,
-        )
     unbucketed = [h for h in merged if h.bucket is None]
     renovation_noted = [h for h in unbucketed if h.renovation_noted]
+    filed = [h for h in unbucketed if h.filed_under and not h.renovation_noted]
     unread_statuses = [
         h.status or ""
         for h in unbucketed
         if not h.renovation_noted
+        and not h.filed_under
         and (not (h.status or "").strip() or stage_unread(h.status, h.evidence))
     ]
 
@@ -1923,8 +2140,14 @@ def read_supply_growth(
         details.append(stage_unread_sentence(unread_statuses))
     if renovation_noted:
         details.append(renovation_noted_sentence([h.name or "" for h in renovation_noted]))
+    if filed:
+        details.append(filed_under_sentence([(h.filed_under or "", h.name or "") for h in filed]))
+    if stage_conflicts:
+        details.append(stage_conflict_sentence(stage_conflicts))
     if refused_totals:
         details.append(refused_total_sentence(refused_totals))
+    if foreign_figure_docs:
+        details.append(foreign_figures_sentence([n or "" for n in foreign_figure_docs]))
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.
@@ -2031,7 +2254,7 @@ def read_supply_growth(
         planned_rooms_basis=planned_rooms_basis,
         renovation_hotels=renovations,
         renovation_rooms_listed=renovation_rooms_listed,
-        stage_unread_rows=len(unread_statuses) + len(renovation_noted),
+        stage_unread_rows=len(unread_statuses) + len(renovation_noted) + len(filed),
         renovation_rooms_temporarily_closed=renovation_stated[0] if renovation_stated else None,
     )
 

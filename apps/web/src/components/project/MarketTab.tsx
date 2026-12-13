@@ -457,31 +457,47 @@ function sharePct1(pct: number): string {
  * carrying its status, the other its opening date. Merge rows by normalised
  * name (+ keys when both state one), keeping every stated attribute, so a
  * hotel is listed once with its status AND its opening date.
+ * 2026-12-13 — the status, stage and renovation note come from ONE copy (the
+ * first with a printed status, else the first with a stage), so a row never
+ * shows one copy's stage beside another copy's status. The worker sums its
+ * stages from the same merge (`merge_listed_projects`).
  */
 export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipelineHotel[] {
   const norm = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const out: MarketPipelineHotel[] = [];
+  const groups: { name: string; keys: number | null; copies: MarketPipelineHotel[] }[] = [];
   for (const h of hotels) {
     const name = norm(h.name);
-    const existing = name
-      ? out.find((o) => norm(o.name) === name && (o.keys == null || h.keys == null || o.keys === h.keys))
+    const g = name
+      ? groups.find((o) => o.name === name && (o.keys == null || h.keys == null || o.keys === h.keys))
       : undefined;
-    if (!existing) {
-      out.push({ ...h });
+    if (!g) {
+      groups.push({ name, keys: h.keys ?? null, copies: [h] });
       continue;
     }
-    existing.keys = existing.keys ?? h.keys ?? null;
-    existing.status = existing.status?.trim() ? existing.status : h.status ?? existing.status ?? null;
-    existing.bucket = existing.bucket ?? h.bucket ?? null;
-    existing.renovation_noted = existing.renovation_noted || h.renovation_noted || null;
-    existing.expected_open = existing.expected_open?.trim() ? existing.expected_open : h.expected_open ?? existing.expected_open ?? null;
-    existing.market = existing.market ?? h.market ?? null;
-    existing.submarket = existing.submarket ?? h.submarket ?? null;
-    existing.doc_name = existing.doc_name ?? h.doc_name ?? null;
-    existing.doc_id = existing.doc_id ?? h.doc_id ?? null;
-    existing.page = existing.page ?? h.page ?? null;
+    g.copies.push(h);
+    g.keys = g.keys ?? h.keys ?? null;
   }
-  return out;
+  return groups.map(({ keys, copies }) => {
+    const first = copies[0];
+    if (copies.length === 1) return { ...first };
+    const lead =
+      copies.find((c) => c.status?.trim()) ?? copies.find((c) => c.bucket != null) ?? first;
+    const firstOf = <T,>(pick: (c: MarketPipelineHotel) => T | null | undefined): T | null =>
+      copies.map(pick).find((v) => v != null) ?? null;
+    return {
+      ...first,
+      keys,
+      status: lead.status ?? firstOf((c) => c.status),
+      bucket: lead.bucket ?? null,
+      renovation_noted: lead.renovation_noted || null,
+      expected_open: copies.find((c) => c.expected_open?.trim())?.expected_open ?? first.expected_open ?? null,
+      market: firstOf((c) => c.market),
+      submarket: firstOf((c) => c.submarket),
+      doc_name: firstOf((c) => c.doc_name),
+      doc_id: firstOf((c) => c.doc_id),
+      page: firstOf((c) => c.page),
+    };
+  });
 }
 
 /**
@@ -636,8 +652,11 @@ export function supplySentenceKey(sentence: string): SupplyRowKey | null {
 // Review pass 18: so are the refused-figure sentence ("Not read as a stage
 // total: "planned on hold rooms" (300); …") and the renovation-noted one
 // ("Renovation noted beside the stage for N listed project(s) (…): …").
+// 2026-12-13: and the filed-under, listed-more-than-once and foreign-export
+// sentences ("Filed under "on hold" …", "Listed more than once …", "Figures
+// stated in "X.xlsx" …").
 const WORKER_SENTENCE_OPENER =
-  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b|not read as a stage total\b|renovation noted beside the stage\b)/i;
+  /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b|not read as a stage total\b|renovation noted beside the stage\b|filed under\b|listed more than once\b|figures stated in\b)/i;
 export function isWorkerSentenceOpener(fragment: string): boolean {
   return WORKER_SENTENCE_OPENER.test(fragment.trimStart());
 }

@@ -1862,3 +1862,159 @@ def test_review_pass20_disclosure_follows_the_web_merge_and_the_refused_scan_mat
     assert PipelineHotelOut.of(bank_row).renovation_noted is True
     assert all(not h.renovation_noted for h in s.pipeline_hotels or [] if h.bucket is not None)
     _live_shape_holds()
+
+
+# ───────────── 2026-12-13: the deferred market-reader items ─────────────
+
+#: A submarket with stated inventory and NO stated stage totals, so each
+#: stage is summed from its listed projects.
+_BARE: list[FieldRow] = [
+    _row("market_study.submarket", "Miami Beach", page=1),
+    _row("market_study.supply.existing_rooms", 23162),
+]
+
+
+def _read(rows: list[FieldRow]):
+    return read_supply_growth(rows, has_documents=True, as_of_year=AS_OF, market_terms=["Miami Beach"])
+
+
+def test_dec13_a_duration_is_never_a_room_figure() -> None:
+    """Pass-21 finding — a duration whose name carries a stage and a qualifier
+    ("supply under construction delivered months") is not named as a refused
+    room figure, and a stage-worded duration is never read as the stage's
+    rooms. A figure that names rooms AND a duration is still a room figure."""
+    from app.services.market_study_reader import refused_total_sentence
+
+    rows = [*STATED_ROWS, *UC_ROWS, _row("market_study.supply.under_construction_delivered_months", 18, page=15)]
+    s = _read(rows)
+    assert s.under_construction_rooms == 1326
+    assert s.detail is None or "delivered months" not in s.detail
+
+    s = _read([*_BARE, _row("market_study.supply.under_construction_avg_months", 22, page=15)])
+    assert s.under_construction_rooms is None
+
+    rows = [*STATED_ROWS, *UC_ROWS,
+            _row("market_study.supply.under_construction_rooms_on_hold_12_months", 300, page=15)]
+    s = _read(rows)
+    assert s.detail is not None
+    assert refused_total_sentence([("supply under construction rooms on hold 12 months", 300)]) in s.detail
+    _live_shape_holds()
+
+
+def test_dec13_a_nameless_on_hold_group_is_a_refused_figure_not_a_project() -> None:
+    """Pass-21 finding — ``under_construction.on_hold.rooms = 300`` with no
+    name is a figure the report states for projects on hold: named with the
+    refused figures, never listed, never summed into under construction."""
+    from app.services.market_study_reader import refused_total_sentence
+
+    rows = [*_BARE, *UC_ROWS, _row("under_construction.on_hold.rooms", 300, page=19)]
+    s = _read(rows)
+    assert s.under_construction_rooms == 147 + 289 + 147 + 90
+    assert all(h.keys != 300 for h in s.pipeline_hotels or [])
+    assert s.detail is not None
+    assert refused_total_sentence([("under construction on hold", 300)]) in s.detail
+
+
+def test_dec13_indexed_groups_say_what_the_report_files_the_project_under() -> None:
+    """The "named qualifier groups" item — a project listed under a hold group
+    (``under_construction.on_hold.1.*``) is shown, named and counted in no
+    stage; under a renovation group it is a renovation listing; under a final
+    planning / planned group that stage is its default. A named project's own
+    slug ("bank_tower_renovation") still says nothing."""
+    from app.services.market_study_reader import filed_under_sentence
+
+    def grp(prefix: str, name: str, rooms: int, status: str | None = None) -> list[FieldRow]:
+        rows = [_row(f"{prefix}.name", name, page=19), _row(f"{prefix}.rooms", rooms, page=19)]
+        if status is not None:
+            rows.append(_row(f"{prefix}.status", status, page=19))
+        return rows
+
+    rows = [
+        *_BARE, *UC_ROWS,
+        *grp("under_construction.on_hold.1", "Bay Tower", 210, status="Under Construction"),
+        *grp("under_construction.renovations.1", "Old Pier Inn", 80),
+        *grp("under_construction.final_planning.1", "Ocean Terrace", 120),
+        *grp("under_construction.planned.1", "Collins Park Hotel", 60),
+    ]
+    s = _read(rows)
+    assert s.under_construction_rooms == 673
+    assert s.final_planning_rooms == 120
+    assert s.planned_rooms == 60
+    [bay] = [h for h in s.pipeline_hotels or [] if h.name == "Bay Tower"]
+    assert bay.bucket is None and bay.filed_under == "on hold"
+    assert [h.name for h in s.renovation_hotels or []] == ["Old Pier Inn"]
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None and filed_under_sentence([("on hold", "Bay Tower")]) in s.detail
+    assert "Stage not read" not in s.detail
+
+    rows = [*_BARE, *grp("under_construction.bank_tower_renovation", "Bank Tower", 150)]
+    assert _read(rows).under_construction_rooms == 150
+
+
+def test_dec13_a_project_listed_twice_is_counted_once_with_one_copys_stage_and_status() -> None:
+    """The cross-stage double count and the merged stage/status mix — a project
+    listed in two places is one project: summed once, with the stage and the
+    status of the same copy, and a copy disagreement is said."""
+    from app.services.market_study_reader import merge_listed_projects, stage_conflict_sentence
+
+    def report(n: int, name: str, keys: int, status: str | None) -> list[FieldRow]:
+        rows = [_row(f"property_overview.pipeline_hotel_{n}_name", name, page=15),
+                _row(f"property_overview.pipeline_hotel_{n}_keys", keys, page=15)]
+        if status is not None:
+            rows.append(_row(f"property_overview.pipeline_hotel_{n}_status", status, page=15))
+        return rows
+
+    # Same stage twice: once.
+    rows = [*_BARE, *UC_ROWS, *report(1, "Hilton Miami Beach", 289, "Under Construction")]
+    assert _read(rows).under_construction_rooms == 673
+
+    # Two stages: once, in the stage of the first copy with a status, and said.
+    rows = [*_BARE, *report(1, "Ocean Terrace", 120, "Planned"),
+            *_listed(1, name="Ocean Terrace", rooms=120, status="Under Construction", page=19, status_raw=None)]
+    s = _read(rows)
+    assert (s.under_construction_rooms, s.planned_rooms) == (None, 120)
+    assert s.detail is not None and stage_conflict_sentence(["Ocean Terrace"]) in s.detail
+
+    # A status-less copy (defaulted to under construction) and a copy that
+    # prints "Planned": the merged row is Planned with the status "Planned".
+    rows = [*_BARE, *_listed(1, name="Ocean Terrace", rooms=120, status=None, page=19, status_raw=None),
+            *report(1, "Ocean Terrace", 120, "Planned")]
+    s = _read(rows)
+    merged, _ = merge_listed_projects(s.pipeline_hotels or [])
+    [row] = merged
+    assert (row.status, row.bucket) == ("Planned", "planned")
+    assert (s.under_construction_rooms, s.planned_rooms) == (None, 120)
+    _live_shape_holds()
+
+
+def test_dec13_a_multi_market_export_states_no_figure_for_the_submarket() -> None:
+    """The spreadsheet-gating item — a pipeline export that lists projects in
+    other markets is not the submarket's report: its stated totals are not
+    read, and the detail says so. A single-market export still counts."""
+    from app.services.market_study_reader import foreign_figures_sentence
+
+    def xrow(name: str, value: Any, doc: str = "CoStar US Pipeline.xlsx") -> FieldRow:
+        return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name=doc,
+                        doc_id=f"doc-{doc}", extraction_id=f"ext-{doc}", doc_type="MARKET_STUDY")
+
+    export = [
+        xrow("market_study.supply.under_construction_rooms", 5000),
+        xrow("under_construction.1.name", "Fairmont Orlando"), xrow("under_construction.1.rooms", 300),
+        xrow("under_construction.1.market", "Orlando"),
+        xrow("under_construction.2.name", "Hilton Miami Beach"), xrow("under_construction.2.rooms", 289),
+        xrow("under_construction.2.market", "Miami Beach"),
+    ]
+    s = _read([*_BARE, *export])
+    assert s.under_construction_rooms == 289
+    assert s.detail is not None and foreign_figures_sentence(["CoStar US Pipeline.xlsx"]) in s.detail
+
+    single = [
+        xrow("market_study.supply.under_construction_rooms", 700, doc="Miami Beach Pipeline.xlsx"),
+        xrow("under_construction.1.name", "Hilton Miami Beach", doc="Miami Beach Pipeline.xlsx"),
+        xrow("under_construction.1.rooms", 289, doc="Miami Beach Pipeline.xlsx"),
+        xrow("under_construction.1.market", "Miami Beach", doc="Miami Beach Pipeline.xlsx"),
+    ]
+    s = _read([*_BARE, *single])
+    assert s.under_construction_rooms == 700
+    assert s.detail is None or "Figures stated in" not in s.detail
+    _live_shape_holds()
