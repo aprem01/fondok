@@ -823,9 +823,12 @@ room figure unless its name also says rooms, keys or units, or names a window ("
 twelve months", "past two years"); a number alone before the duration ("average delay 6 months") is
 not a window. A pipeline workbook (a spreadsheet file) whose header names a market that is not the
 deal's, or whose market column names more than one market or only other markets, is not the
-submarket's report, and its header is never taken as the deal's market: no figure it states (inventory, a stage total,
-a share or a growth rate) is read, and the detail names it ("Figures stated in "…" were not read as
-this submarket's"). A submarket report in any other format is the submarket's whatever its list
+submarket's report, and its header is never taken as the deal's market (a workbook's header is a
+market only when its own project rows name that market): no figure it states (inventory, a stage total,
+a share or a growth rate) is read, and the detail names it with what its header says ("Figures stated
+in "…" (its header names "…") were not read as this submarket's"); a stage left blank while the
+workbook stated a figure for it says so on that row ("Planned: stated as 0 in "…", not read as this
+submarket's figure …"). A submarket report in any other format is the submarket's whatever its list
 names.
 
 :::

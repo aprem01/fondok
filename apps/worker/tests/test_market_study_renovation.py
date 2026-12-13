@@ -2006,7 +2006,7 @@ def test_dec13_a_multi_market_export_states_no_figure_for_the_submarket() -> Non
     ]
     s = _read([*_BARE, *export])
     assert s.under_construction_rooms == 289
-    assert s.detail is not None and foreign_figures_sentence(["CoStar US Pipeline.xlsx"]) in s.detail
+    assert s.detail is not None and foreign_figures_sentence([("CoStar US Pipeline.xlsx", [])]) in s.detail
 
     single = [
         xrow("market_study.supply.under_construction_rooms", 700, doc="Miami Beach Pipeline.xlsx"),
@@ -2082,7 +2082,7 @@ def test_dec13_review_a_window_figure_a_keyless_group_held_copies_and_workbook_s
                xrow("under_construction.1.name", "Fairmont Orlando"), xrow("under_construction.1.rooms", 300),
                xrow("under_construction.1.market", "Orlando")]
     s = _read([*_BARE, *foreign])
-    assert s.detail is not None and foreign_figures_sentence(["Pipe.xlsx"]) in s.detail
+    assert s.detail is not None and foreign_figures_sentence([("Pipe.xlsx", [])]) in s.detail
     _live_shape_holds()
 
 
@@ -2138,7 +2138,11 @@ def test_dec13_methodology_review_workbook_header_terms_windows_and_group_status
     and its header is never a deal market term; (2) a number before a
     duration is not a window ("avg_delay_6_months"); (3) a printed status
     still decides over a planned group's default."""
-    from app.services.market_study_reader import foreign_figures_sentence, market_terms_from_rows
+    from app.services.market_study_reader import (
+        foreign_figures_sentence,
+        foreign_stage_sentence,
+        market_terms_from_rows,
+    )
 
     def xrow(name: str, value: Any) -> FieldRow:
         return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name="Miami Beach Supply 12.10.25.xlsx",
@@ -2154,7 +2158,13 @@ def test_dec13_methodology_review_workbook_header_terms_windows_and_group_status
                            market_terms=["Miami Beach", *market_terms_from_rows(rows)])
     assert (s.under_construction_rooms, s.final_planning_rooms, s.planned_rooms) == (1326, 1300, None)
     assert s.detail is not None
-    assert foreign_figures_sentence(["Miami Beach Supply 12.10.25.xlsx"]) in s.detail
+    assert foreign_figures_sentence(
+        [("Miami Beach Supply 12.10.25.xlsx", ["Inland Empire", "Palm Springs"])]
+    ) in s.detail
+    # The blank Planned row says what the workbook stated and why it was not read.
+    assert foreign_stage_sentence(
+        "planned", 0, "Miami Beach Supply 12.10.25.xlsx", ["Inland Empire", "Palm Springs"]
+    ) in s.detail
 
     s = _read([*_BARE, _row("market_study.supply.under_construction_avg_delay_6_months", 4, page=15)])
     assert s.under_construction_rooms is None

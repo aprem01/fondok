@@ -1789,16 +1789,32 @@ def stage_conflict_sentence(names: Sequence[str]) -> str:
     )
 
 
-def foreign_figures_sentence(doc_names: Sequence[str]) -> str:
-    """2026-12-13 — the figures a multi-market pipeline export states are not
-    read as the deal's submarket figures. Opens with "Figures stated in" — a
-    worker sentence opener on the web."""
-    shown = ", ".join(f'"{quoted_doc_name(n)}"' if n.strip() else "an unnamed document" for n in doc_names)
-    many = len(doc_names) != 1
+def _workbook_scope(headers: Sequence[str]) -> str:
+    if headers:
+        return "its header names " + ", ".join(f'"{quoted_doc_name(h)}"' for h in headers)
+    return "its rows name projects in other markets"
+
+
+def _quoted_or_unnamed(name: str) -> str:
+    return f'"{quoted_doc_name(name)}"' if name.strip() else "an unnamed document"
+
+
+def foreign_figures_sentence(docs: Sequence[tuple[str, Sequence[str]]]) -> str:
+    """2026-12-13 — the figures a pipeline workbook for another market (or for
+    several) states are not read as the deal's submarket figures; the reason
+    names what the workbook's header says, so it can be checked. Opens with
+    "Figures stated in" — a worker sentence opener on the web. Every name is
+    quoted, so the web's sentence splitter never breaks inside one."""
+    parts = [f"{_quoted_or_unnamed(n)} ({_workbook_scope(h)})" for n, h in docs]
+    return f"Figures stated in {'; '.join(parts)} were not read as this submarket's."
+
+
+def foreign_stage_sentence(stage_key: str, value: int, doc_name: str, headers: Sequence[str]) -> str:
+    """Live-render review — keyed to the stage row: the figure a foreign
+    workbook stated for it, and why it was not read."""
     return (
-        f"Figures stated in {shown} were not read as this submarket's: "
-        f"{'each is a pipeline workbook' if many else 'it is a pipeline workbook'} for another market "
-        "or for several."
+        f"{STAGE_ROW_KEY[stage_key]}: stated as {value:,} in {_quoted_or_unnamed(doc_name)}, not read as this submarket's "
+        f"figure ({_workbook_scope(headers)})."
     )
 
 
@@ -1978,6 +1994,18 @@ def read_supply_growth(
             )
         )
     ]
+    # Live-render review: the sentence names what the header says, so the
+    # reader can check it (live: "Inland Empire, Palm Springs").
+    foreign_headers: dict[str | None, list[str]] = {}
+    for r in rows:
+        if (
+            r.doc_id in foreign_docs and r.lname in {"market_study.market", "market_study.submarket"}
+            and isinstance(r.value, str) and r.value.strip()
+        ):
+            names = foreign_headers.setdefault(r.doc_name, [])
+            if r.value.strip() not in names:
+                names.append(r.value.strip())
+    foreign_rows = [r for r in rows if r.doc_id in foreign_docs]
     if foreign_docs:
         rows = [r for r in rows if r.doc_id not in foreign_docs]
     # 2026-12-13 — every stage sum and listed count is made from the rows the
@@ -2013,50 +2041,58 @@ def read_supply_growth(
     # is never a room total; a path that names rooms / keys / units
     # ("rooms_under_construction_count") is.
     room_unit = ROOM_UNIT_TOKENS
-    room_rows = [
-        r for r in rows
-        if not ((t := set(_path_tokens(r.field_name))) & {"count", "counts", "number", "num"} and not t & room_unit)
-    ]
-    uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | not_supply | frozenset({"planning"})
-    uc = (
-        _pick_rooms(
-            # Review pass 17: never another stage's figure filed under the
-            # under-construction namespace ("final_planning_total_rooms").
-            room_rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}),
-            forbid=not_supply | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | frozenset({"planning"}), as_of_year=as_of,
+    def stage_picks(source: Sequence[FieldRow]) -> tuple[
+        tuple[int, str | None, FieldRef] | None,
+        tuple[int, str | None, FieldRef] | None,
+        tuple[int, str | None, FieldRef] | None,
+    ]:
+        room_rows = [
+            r for r in source
+            if not ((t := set(_path_tokens(r.field_name))) & {"count", "counts", "number", "num"} and not t & room_unit)
+        ]
+        uc_forbid = NOT_SUBMARKET_TOKENS | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | not_supply | frozenset({"planning"})
+        uc = (
+            _pick_rooms(
+                # Review pass 17: never another stage's figure filed under the
+                # under-construction namespace ("final_planning_total_rooms").
+                room_rows, prefixes=(UNDER_CONSTRUCTION_PREFIX,), require_all=frozenset({"total"}),
+                forbid=not_supply | FINAL_PLANNING_TOKENS | PLANNED_TOKENS | frozenset({"planning"}), as_of_year=as_of,
+            )
+            or _pick_rooms(
+                room_rows, prefixes=("market_study.", "property_overview."),
+                require_all=frozenset({"under", "construction"}), forbid=uc_forbid, as_of_year=as_of,
+            )
+            or _pick_rooms(
+                room_rows, prefixes=("ttm_performance.subject.",), require_all=frozenset({"under", "construction"}),
+                forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
+            )
         )
-        or _pick_rooms(
-            room_rows, prefixes=("market_study.", "property_overview."),
-            require_all=frozenset({"under", "construction"}), forbid=uc_forbid, as_of_year=as_of,
+        fp = _pick_rooms(
+            room_rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
+            require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of,
         )
-        or _pick_rooms(
-            room_rows, prefixes=("ttm_performance.subject.",), require_all=frozenset({"under", "construction"}),
-            forbid=(uc_forbid - {"subject"}) | frozenset({"segment"}), as_of_year=as_of,
+        planned = _pick_rooms(
+            # Review pass 15 / 16: a Planned path names a planned word or
+            # "planning" without "final" ("early_planning_rooms"); never a bare
+            # "early" timing, never a shelved / renovation path (``not_supply``).
+            [
+                r for r in room_rows
+                if (toks := set(_path_tokens(r.field_name))) & (PLANNED_TOKENS - {"early", "deferred"})
+                or ("planning" in toks and "final" not in toks and toks & room_unit)
+            ],
+            prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
+            forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of,
         )
-    )
+        return uc, fp, planned
+
+    uc, fp, planned = stage_picks(rows)
     listed = {b: sum(1 for h in merged if h.bucket == b) for b in ("under_construction", "final_planning", "planned")}
     uc_stage = _stage_rooms(uc, sums.get("under_construction"), listed["under_construction"], inputs)
     uc_rooms, uc_rooms_basis = uc_stage.rooms, uc_stage.basis
 
-    fp = _pick_rooms(
-        room_rows, prefixes=("market_study.", "property_overview.", UNDER_CONSTRUCTION_PREFIX),
-        require_all=frozenset({"final", "planning"}), forbid=NOT_SUBMARKET_TOKENS | not_supply, as_of_year=as_of,
-    )
     fp_stage = _stage_rooms(fp, sums.get("final_planning"), listed["final_planning"], inputs)
     fp_rooms, fp_rooms_basis = fp_stage.rooms, fp_stage.basis
 
-    planned = _pick_rooms(
-        # Review pass 15 / 16: a Planned path names a planned word or
-        # "planning" without "final" ("early_planning_rooms"); never a bare
-        # "early" timing, never a shelved / renovation path (``not_supply``).
-        [
-            r for r in room_rows
-            if (toks := set(_path_tokens(r.field_name))) & (PLANNED_TOKENS - {"early", "deferred"})
-            or ("planning" in toks and "final" not in toks and toks & room_unit)
-        ],
-        prefixes=("market_study.", "property_overview."), require_any=ROOMS_TOKENS,
-        forbid=NOT_SUBMARKET_TOKENS | frozenset({"under", "construction", "final"}) | not_supply, as_of_year=as_of,
-    )
     planned_stage = _stage_rooms(planned, sums.get("planned"), listed["planned"], inputs)
     planned_rooms, planned_rooms_basis = planned_stage.rooms, planned_stage.basis
 
@@ -2238,7 +2274,23 @@ def read_supply_growth(
     if refused_totals:
         details.append(refused_total_sentence(refused_totals))
     if foreign_figure_docs:
-        details.append(foreign_figures_sentence([n or "" for n in foreign_figure_docs]))
+        details.append(
+            foreign_figures_sentence([(n or "", foreign_headers.get(n, [])) for n in foreign_figure_docs])
+        )
+    # Live-render review: a stage left blank while a foreign workbook stated a
+    # figure for it says so on that row (keyed), so its dash does not read as
+    # "nothing found".
+    if foreign_rows:
+        f_uc, f_fp, f_planned = stage_picks(foreign_rows)
+        for key, stage, picked in (
+            ("under_construction", uc_stage, f_uc), ("final_planning", fp_stage, f_fp),
+            ("planned", planned_stage, f_planned),
+        ):
+            if stage.rooms is None and picked is not None:
+                details.append(
+                    foreign_stage_sentence(key, picked[0], picked[2].doc_name or "",
+                                           foreign_headers.get(picked[2].doc_name, []))
+                )
     # Review (QA round 5, nit D): a stage whose projects are listed without key
     # counts is not "not in the uploaded reports" — the report listed them (and
     # may have stated 0). Say that instead, naming what the report stated.

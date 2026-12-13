@@ -1061,7 +1061,7 @@ describe('2026-12-13 — the deferred market-reader items (web side)', () => {
   const CONFLICT =
     'Listed more than once with different stages: "Ocean Terrace" — it is shown once and counted at most once, as its row in the table reads.';
   const FOREIGN =
-    'Figures stated in "CoStar US Pipeline.xlsx" were not read as this submarket\'s: it is a pipeline workbook for another market or for several.';
+    'Figures stated in "CoStar US Pipeline.xlsx" (its rows name projects in other markets) were not read as this submarket\'s.';
 
   it('each new worker sentence opens a sentence and is never glued onto a keyed one', () => {
     for (const s of [FILED, CONFLICT, FOREIGN]) expect(isWorkerSentenceOpener(s)).toBe(true);
@@ -1108,7 +1108,7 @@ describe('2026-12-13 review — filed-under rows and footer-only sentences', () 
     const filed =
       'Filed under "planned on hold" in the report: 1 listed project ("Bay Tower") is shown and counted in no stage.';
     const foreign =
-      'Figures stated in "CoStar Planned & Under Construction Pipeline.xlsx" were not read as this submarket\'s: it is a pipeline workbook for another market or for several.';
+      'Figures stated in "CoStar Planned & Under Construction Pipeline.xlsx" (its header names "Inland Empire") were not read as this submarket\'s.';
     for (const s of [filed, foreign]) {
       expect(pickSupplyDetail(s, null, ['under_construction', 'final_planning', 'planned', 'existing'], null)).toBeUndefined();
     }
@@ -1165,5 +1165,30 @@ describe('2026-12-13 methodology review — a filed-under row renders "Not count
     expect(cell.getAttribute('title') ?? cell.closest('[title]')?.getAttribute('title')).toBe(
       'Status as listed: Under Construction. Filed under "on hold" in the report, so it is counted in no stage.',
     );
+  });
+});
+
+describe('2026-12-13 live-render review — the blank Planned row says what a foreign workbook stated', () => {
+  // The worker's exact live sentences (foreign_figures_sentence, foreign_stage_sentence).
+  const FOREIGN =
+    'Figures stated in "Miami Beach Supply 12.10.25.xlsx" (its header names "Inland Empire", "Palm Springs") were not read as this submarket\'s.';
+  const PLANNED_KEYED =
+    'Planned: stated as 0 in "Miami Beach Supply 12.10.25.xlsx", not read as this submarket\'s figure (its header names "Inland Empire", "Palm Springs").';
+  const NOTE =
+    'Miami Beach Supply 12.10.25.xlsx names no market for any of its 45 pipeline rows; none was counted as Miami Beach supply.';
+  const detail = `${FOREIGN} ${PLANNED_KEYED} ${NOTE}`;
+
+  it('the Planned dash carries the keyed sentence; no other row takes either sentence', () => {
+    expect(pickSupplyDetail(detail, NOTE, ['planned'], 'no_source')).toBe(PLANNED_KEYED);
+    expect(pickSupplyDetail(detail, NOTE, ['under_construction'], null)).toBeUndefined();
+    expect(pickSupplyDetail(detail, NOTE, ['final_planning'], null)).toBeUndefined();
+    expect(pickSupplyDetail(detail, NOTE, ['existing'], null)).toBeUndefined();
+  });
+
+  it('the footer prints both sentences once', () => {
+    render(<SupplyPipeline compKeyCount={344} supply={{ ...LIVE, detail, pipeline_filter: { terms: ['miami beach'], matched: 0, total: 45, doc_name: 'Miami Beach Supply 12.10.25.xlsx', note: NOTE, market_unknown_rows: 45, other_market_rows: 0, listed_count: 1, listed_docs: [DOC] } as never }} />);
+    const footer = screen.getByTestId('pipeline-footer').textContent ?? '';
+    expect(footer.split(FOREIGN).length - 1).toBe(1);
+    expect(footer.split(PLANNED_KEYED).length - 1).toBe(1);
   });
 });
