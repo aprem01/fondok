@@ -2129,3 +2129,38 @@ def test_dec13_parity_the_lead_copy_keeps_its_own_status() -> None:
     assert (row.status, row.bucket, row.keys) == (None, "under_construction", 200)
     assert s.under_construction_rooms == 200
     assert "stage of" not in stage_conflict_sentence(["Ocean Tower"])
+
+
+def test_dec13_methodology_review_workbook_header_terms_windows_and_group_status() -> None:
+    """Methodology review — (1) a workbook whose own header names another
+    market is not the submarket's report (live: "Miami Beach Supply
+    12.10.25.xlsx" states "Inland Empire" / "Palm Springs" and a Planned 0),
+    and its header is never a deal market term; (2) a number before a
+    duration is not a window ("avg_delay_6_months"); (3) a printed status
+    still decides over a planned group's default."""
+    from app.services.market_study_reader import foreign_figures_sentence, market_terms_from_rows
+
+    def xrow(name: str, value: Any) -> FieldRow:
+        return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name="Miami Beach Supply 12.10.25.xlsx",
+                        doc_id="doc-x", extraction_id="ext-x", doc_type="MARKET_STUDY")
+
+    workbook = [xrow("market_study.market", "Inland Empire"), xrow("market_study.submarket", "Palm Springs"),
+                xrow("market_study.supply.planned_rooms", 0), xrow("under_construction.1.name", "Bally's Chicago"),
+                xrow("under_construction.1.rooms", 500)]
+    rows = [*LIVE_ROWS, *workbook]
+    rows = [r for r in rows if r.field_name != "market_study.supply.planned_rooms" or r.doc_id == "doc-x"]
+    assert "Palm Springs" not in market_terms_from_rows(rows)
+    s = read_supply_growth(rows, has_documents=True, as_of_year=AS_OF,
+                           market_terms=["Miami Beach", *market_terms_from_rows(rows)])
+    assert (s.under_construction_rooms, s.final_planning_rooms, s.planned_rooms) == (1326, 1300, None)
+    assert s.detail is not None
+    assert foreign_figures_sentence(["Miami Beach Supply 12.10.25.xlsx"]) in s.detail
+
+    s = _read([*_BARE, _row("market_study.supply.under_construction_avg_delay_6_months", 4, page=15)])
+    assert s.under_construction_rooms is None
+
+    s = _read([*_BARE, _row("under_construction.planned.1.name", "Collins Park Hotel", page=19),
+               _row("under_construction.planned.1.rooms", 60, page=19),
+               _row("under_construction.planned.1.status", "Opening 2027", page=19)])
+    assert s.planned_rooms is None and s.stage_unread_rows == 1
+    _live_shape_holds()

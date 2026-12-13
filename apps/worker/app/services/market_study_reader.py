@@ -238,7 +238,7 @@ ROOM_UNIT_TOKENS = frozenset({"rooms", "keys", "units"})
 #: count. A path naming a duration and no explicit room word is skipped by
 #: every room picker and by the refused-figure scan; a path that names rooms
 #: as well ("rooms_on_hold_12_months") is still a room figure, and so is a
-#: figure over a counted WINDOW — the duration word right after a number
+#: figure over a counted WINDOW named by a window word
 #: ("supply_under_construction_next_12_months = 800" is 800 rooms).
 DURATION_TOKENS = frozenset(
     {"months", "month", "mos", "weeks", "week", "days", "day", "years", "duration", "timeline"}
@@ -246,24 +246,17 @@ DURATION_TOKENS = frozenset(
 
 
 #: A window over which rooms are counted ("next twelve months", "past 2
-#: years"): a number (digits or words) before the duration word, or a window
-#: word anywhere in the path.
+#: years"): a window word anywhere in the path.
 _WINDOW_WORDS = frozenset({"next", "last", "past", "coming", "following", "within", "trailing"})
-_NUMBER_WORDS = frozenset(
-    {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-     "eighteen", "twenty", "thirty", "thirtysix", "twentyfour", "half"}
-)
 
 
 def _is_duration_path(toks: Sequence[str]) -> bool:
     tokset = set(toks)
     if tokset & ROOM_UNIT_TOKENS or tokset & _WINDOW_WORDS:
         return False
-    return any(
-        tok in DURATION_TOKENS
-        and not (i > 0 and (toks[i - 1].isdigit() or toks[i - 1] in _NUMBER_WORDS))
-        for i, tok in enumerate(toks)
-    )
+    # Methodology review: a bare number before the duration is not a window
+    # ("avg_delay_6_months" is a delay) — only a window word makes one.
+    return bool(tokset & DURATION_TOKENS)
 
 
 def _is_renovation(text: str | None) -> bool:
@@ -512,6 +505,13 @@ class _GroupReading:
     figure: bool
 
 
+#: Methodology review: every works-on-an-existing-hotel word in
+#: ``NOT_SUPPLY_TOKENS`` makes a renovation group, not a hold.
+_RENOVATION_GROUP_TOKENS = frozenset(
+    {"reno", "refurbish", "refurbished", "repositioning", "reposition", "reopen", "reopening", "reopened"}
+)
+
+
 def _group_reading(segs: Sequence[str] | None, *, named: bool) -> _GroupReading | None:
     """2026-12-13 (pass-21 finding + the "named qualifier groups" item) — the
     group path between ``under_construction.`` and the attribute
@@ -532,7 +532,7 @@ def _group_reading(segs: Sequence[str] | None, *, named: bool) -> _GroupReading 
         return None
     toks = set(words)
     kind: Literal["renovation", "held", "final_planning", "planned"]
-    if toks & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS):
+    if toks & (RENOVATION_PATH_TOKENS | RENOVATION_CLOSED_TOKENS | _RENOVATION_GROUP_TOKENS):
         kind = "renovation"
     elif toks & NOT_SUPPLY_TOKENS:
         kind = "held"
@@ -1628,7 +1628,23 @@ def _collect_pipeline_hotels(
             market_unknown_rows=export_unknown, other_market_rows=other_market,
             listed_count=len(hotels), listed_docs=listed_docs,
         )
-    foreign_docs = {
+    # Methodology review: a workbook whose own header names a market (its
+    # ``market_study.market`` / ``.submarket``) that is not the deal's is
+    # another market's export too (live: "Miami Beach Supply 12.10.25.xlsx"
+    # states "Inland Empire" / "Palm Springs").
+    header_geo: dict[str, list[str]] = {}
+    for r in rows:
+        if (
+            r.doc_id is not None and is_spreadsheet_doc(r.doc_name)
+            and r.lname in {"market_study.market", "market_study.submarket"}
+            and isinstance(r.value, str) and r.value.strip()
+        ):
+            header_geo.setdefault(r.doc_id, []).append(r.value.strip())
+    foreign_header = {
+        d for d, names in header_geo.items()
+        if terms and not any(_matches_market(n, None, terms) for n in names)
+    }
+    foreign_docs = foreign_header | {
         d for d, geos in geo_by_doc.items()
         if d in other_geo_docs and (len(geos) > 1 or (bool(terms) and all(
             not _matches_market(g, None, terms) for g in geos
@@ -1781,7 +1797,8 @@ def foreign_figures_sentence(doc_names: Sequence[str]) -> str:
     many = len(doc_names) != 1
     return (
         f"Figures stated in {shown} were not read as this submarket's: "
-        f"{'they list' if many else 'it lists'} projects in other markets."
+        f"{'each is a pipeline workbook' if many else 'it is a pipeline workbook'} for another market "
+        "or for several."
     )
 
 
@@ -1881,6 +1898,15 @@ def market_terms_from_rows(rows: Sequence[FieldRow]) -> list[str]:
     per-row ``market`` / ``submarket`` columns are never terms either.
     """
     skip_docs = multi_market_export_docs(rows)
+    row_geo: dict[str | None, list[str]] = {}
+    for r in rows:
+        lname = r.lname
+        if (
+            lname.startswith((PIPELINE_EXPORT_PREFIX, UNDER_CONSTRUCTION_PREFIX))
+            and lname.rsplit(".", 1)[-1] in {"market", "submarket"}
+            and isinstance(r.value, str) and r.value.strip()
+        ):
+            row_geo.setdefault(r.doc_id, []).append(r.value.strip())
     out: list[str] = []
     for r in rows:
         lname = r.lname
@@ -1889,6 +1915,14 @@ def market_terms_from_rows(rows: Sequence[FieldRow]) -> list[str]:
         if lname.rsplit(".", 1)[-1] not in {"submarket", "submarket_name"}:
             continue
         if r.doc_id in skip_docs:
+            continue
+        # 2026-12-13: a pipeline WORKBOOK's header is a term only when its own
+        # project rows name that market — live, "Miami Beach Supply
+        # 12.10.25.xlsx" states "Palm Springs" over 45 rows naming no market,
+        # which made Palm Springs a deal term.
+        if is_spreadsheet_doc(r.doc_name) and isinstance(r.value, str) and not any(
+            _matches_market(g, None, [_norm_term(r.value)]) for g in row_geo.get(r.doc_id, ())
+        ):
             continue
         if isinstance(r.value, str) and r.value.strip() and r.value.strip() not in out:
             out.append(r.value.strip())
@@ -1938,6 +1972,10 @@ def read_supply_growth(
                 and len(r.lname[len(UNDER_CONSTRUCTION_PREFIX):].split(".")) >= 2
             )
             and coerce_float(r.value) is not None
+            and bool(
+                set(_path_tokens(r.field_name))
+                & (ROOMS_TOKENS | SHARE_TOKENS | GROWTH_TOKENS | {"occupancy", "adr", "revpar", "demand", "total"})
+            )
         )
     ]
     if foreign_docs:

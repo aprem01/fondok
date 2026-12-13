@@ -1061,7 +1061,7 @@ describe('2026-12-13 — the deferred market-reader items (web side)', () => {
   const CONFLICT =
     'Listed more than once with different stages: "Ocean Terrace" — it is shown once and counted at most once, as its row in the table reads.';
   const FOREIGN =
-    'Figures stated in "CoStar US Pipeline.xlsx" were not read as this submarket\'s: it lists projects in other markets.';
+    'Figures stated in "CoStar US Pipeline.xlsx" were not read as this submarket\'s: it is a pipeline workbook for another market or for several.';
 
   it('each new worker sentence opens a sentence and is never glued onto a keyed one', () => {
     for (const s of [FILED, CONFLICT, FOREIGN]) expect(isWorkerSentenceOpener(s)).toBe(true);
@@ -1108,7 +1108,7 @@ describe('2026-12-13 review — filed-under rows and footer-only sentences', () 
     const filed =
       'Filed under "planned on hold" in the report: 1 listed project ("Bay Tower") is shown and counted in no stage.';
     const foreign =
-      'Figures stated in "CoStar Planned & Under Construction Pipeline.xlsx" were not read as this submarket\'s: it lists projects in other markets.';
+      'Figures stated in "CoStar Planned & Under Construction Pipeline.xlsx" were not read as this submarket\'s: it is a pipeline workbook for another market or for several.';
     for (const s of [filed, foreign]) {
       expect(pickSupplyDetail(s, null, ['under_construction', 'final_planning', 'planned', 'existing'], null)).toBeUndefined();
     }
@@ -1147,5 +1147,23 @@ describe('2026-12-13 parity review — the row shows the lead copy\'s own status
       { name: 'Ocean Tower', keys: 200, status: null, bucket: 'under_construction' },
     ]);
     expect(row).toMatchObject({ status: null, bucket: 'under_construction', keys: 200 });
+  });
+});
+
+describe('2026-12-13 methodology review — a filed-under row renders "Not counted"', () => {
+  it('the table labels the row and puts the group in its tooltip', () => {
+    const supply: MarketSupplyGrowthBlock = {
+      ...LIVE,
+      pipeline_hotels: [
+        { ...hotel(1, 147, 'under_construction') },
+        { name: 'Bay Tower', keys: 210, status: 'Under Construction', bucket: null, filed_under: 'on hold',
+          market: null, submarket: null, expected_open: null, doc_name: DOC, doc_id: 'doc-a', page: 19 },
+      ],
+    };
+    render(<SupplyPipeline compKeyCount={344} supply={supply} />);
+    const cell = screen.getByText('Not counted');
+    expect(cell.getAttribute('title') ?? cell.closest('[title]')?.getAttribute('title')).toBe(
+      'Status as listed: Under Construction. Filed under "on hold" in the report, so it is counted in no stage.',
+    );
   });
 });

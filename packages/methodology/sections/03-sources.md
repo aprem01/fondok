@@ -803,11 +803,12 @@ disclosed once; its status and stage come from the same copy (the first whose pr
 stage, a hold group or a renovation note; else the first that has a stage from its list; else the
 first with a printed status), so a copy printing "Open" or "TBD" never takes a staged copy's rooms
 away. Copies that read differently (different stages, or a stage beside a status that gives none) are
-named in the detail ("Listed more than once with different stages: …"). A project the report files under a hold, shelved, delivered or existing group (for
-example a list headed "on hold") is shown as "Not counted", counted in no stage and named ("Filed
+named in the detail ("Listed more than once with different stages: …"). A project the report files in a numbered list under a hold, shelved, delivered or
+existing group (for example a list headed "on hold"), or in such a group with no name, is shown as "Not counted", counted in no stage and named ("Filed
 under "on hold" in the report: …"); a copy filed that way and a staged copy of the same project are
-named as disagreeing; one filed under a renovation group is a renovation listing; one filed under a final
-planning or planned group takes that stage unless its own status says otherwise. A
+named as disagreeing; one filed under a renovation, refurbishment, repositioning or reopening group is a renovation
+listing; one filed under a final planning or planned group takes that stage when it has no status of
+its own (a printed status still decides, and one that gives no stage is disclosed as not read). A
 project with no status at all takes a stage only from an under-construction project list; with no
 status in any other list it is shown and disclosed the same way ("… (no status): they are shown
 without a status and counted in no stage."). A report's own stated stage total is never read from a
@@ -818,9 +819,11 @@ excluding). A refused room figure that names a stage is named in the detail with
 as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
 the rooms the listed renovation projects' sentence already states; a figure stated for an unnamed
 on-hold or renovation group is named the same way. A duration (months, weeks, days, years) is never a
-room figure unless its name also says rooms, keys or units, or it counts rooms over a window ("next 12
-months", "next twelve months", "past two years"). A pipeline workbook (a spreadsheet file) that lists projects in more than one market, or
-only in other markets, is not the submarket's report: no figure it states (inventory, a stage total,
+room figure unless its name also says rooms, keys or units, or names a window ("next 12 months", "next
+twelve months", "past two years"); a number alone before the duration ("average delay 6 months") is
+not a window. A pipeline workbook (a spreadsheet file) whose header names a market that is not the
+deal's, or whose market column names more than one market or only other markets, is not the
+submarket's report, and its header is never taken as the deal's market: no figure it states (inventory, a stage total,
 a share or a growth rate) is read, and the detail names it ("Figures stated in "…" were not read as
 this submarket's"). A submarket report in any other format is the submarket's whatever its list
 names.
