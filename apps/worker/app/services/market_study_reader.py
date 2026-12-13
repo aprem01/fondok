@@ -158,33 +158,6 @@ PIPELINE_TOKENS = frozenset(
     }
 )
 ROOMS_TOKENS = frozenset({"rooms", "keys", "units", "supply", "inventory"})
-#: Review pass 21/25 — the refused-figure scan (it only ever NAMES a figure,
-#: never counts one) never quotes a duration, rate or money figure as rooms
-#: ("supply.under_construction_delivered_months = 18"). Words that are a
-#: measure wherever they sit …
-_SCAN_MEASURE_TOKENS = frozenset(
-    {
-        "months", "month", "weeks", "week", "days", "nights", "night", "pct", "percent", "share", "ratio",
-        "rate", "adr", "revpar", "occupancy", "cost", "costs", "usd", "dollars", "price", "budget",
-    }
-)
-#: … and words that are one only as the path's last word (after any year).
-_SCAN_TRAILING_MEASURE_TOKENS = frozenset({"year", "years", "yr", "yrs", "day"})
-
-
-def _scan_measure_path(tokens: Sequence[str]) -> bool:
-    if set(tokens) & _SCAN_MEASURE_TOKENS:
-        return True
-    rest = [t for t in tokens if not _YEAR_RE.match(t)]
-    if rest and rest[-1] in _SCAN_TRAILING_MEASURE_TOKENS:
-        return True
-    # a per-something average of rooms ("avg_rooms_per_project")
-    return any(rest[i] in {"rooms", "keys", "units"} and rest[i + 1] == "per" for i in range(len(rest) - 1))
-
-
-#: Review pass 21 — JavaScript's ``String.prototype.trim`` set, so the merge
-#: mirror treats a blank status exactly as ``MarketTab.mergePipelineHotels``.
-_JS_TRIM = " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 EXISTING_TOKENS = frozenset({"existing", "inventory", "total", "current"})
 SHARE_TOKENS = frozenset({"pct", "percent", "share", "ratio"})
 NOT_SUBMARKET_TOKENS = frozenset(
@@ -1026,12 +999,6 @@ def _geo_matches(term: str, geo: str) -> bool:
     return bool(t) and any(g[i:i + len(t)] == t for i in range(len(g) - len(t) + 1))
 
 
-def doc_geo(doc_name: str | None) -> str:
-    """A document name as words, for ``_geo_matches`` ("Miami Beach
-    Supply.xlsx" → "miami beach supply xlsx")."""
-    return " ".join(w for w in re.split(r"[^a-z0-9]+", (doc_name or "").lower()) if w)
-
-
 def _matches_market(hotel_market: str | None, hotel_submarket: str | None, terms: Sequence[str]) -> bool:
     geo = [_norm_term(g) for g in (hotel_submarket, hotel_market) if isinstance(g, str) and g.strip()]
     return any(_geo_matches(t, g) for t in terms if t for g in geo)
@@ -1815,17 +1782,9 @@ def read_supply_growth(
         # "supply" figure is rooms too), never a project count (``room_rows``).
         if not t & (ROOMS_TOKENS - {"inventory"}) or t & (NOT_SUBMARKET_TOKENS | GROWTH_TOKENS):
             continue
-        if _scan_measure_path(ptoks):
-            continue
         if t & {"count", "counts", "number", "num"} and not t & room_unit:
             continue
         if _year_of(ptoks) is not None:
-            continue
-        # Review pass 25: a spreadsheet export may cover other markets — its
-        # figure is quoted only when the document names this deal's market.
-        if is_spreadsheet_doc(r.doc_name) and not any(
-            _geo_matches(_norm_term(m), doc_geo(r.doc_name)) for m in market_terms if isinstance(m, str) and m.strip()
-        ):
             continue
         # Review pass 19: the stage may be in the namespace itself
         # ("under_construction.total_rooms_on_hold"), which ``_path_tokens``
@@ -1927,17 +1886,12 @@ def read_supply_growth(
             merged.append(h)
             continue
         o = merged[idx]
-        # Review pass 21/22: blank as JavaScript's ``trim`` reads it; a blank
-        # second status never displaces the first; the renovation flag rides
-        # with the copy whose status is kept, and only on a row in no stage.
-        keep_o = bool((o.status or "").strip(_JS_TRIM)) or not (h.status or "").strip(_JS_TRIM)
-        bucket = o.bucket if o.bucket is not None else h.bucket
         merged[idx] = replace(
             o,
             keys=o.keys if o.keys is not None else h.keys,
-            status=o.status if keep_o else h.status,
-            bucket=bucket,
-            renovation_noted=bucket is None and (o.renovation_noted if keep_o else h.renovation_noted),
+            status=o.status if (o.status or "").strip() else (h.status if h.status is not None else o.status),
+            bucket=o.bucket if o.bucket is not None else h.bucket,
+            renovation_noted=o.renovation_noted or h.renovation_noted,
             evidence=o.evidence if o.evidence is not None else h.evidence,
         )
     unbucketed = [h for h in merged if h.bucket is None]

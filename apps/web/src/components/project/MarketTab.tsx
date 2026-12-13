@@ -471,14 +471,9 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
       continue;
     }
     existing.keys = existing.keys ?? h.keys ?? null;
-    // Review pass 21/22: the renovation flag rides with the copy whose status
-    // is kept; a blank second status never displaces the first; the flag is
-    // only ever on a row in no stage.
-    const keepExisting = !!existing.status?.trim() || !h.status?.trim();
-    existing.status = keepExisting ? existing.status ?? null : h.status ?? null;
+    existing.status = existing.status?.trim() ? existing.status : h.status ?? existing.status ?? null;
     existing.bucket = existing.bucket ?? h.bucket ?? null;
-    existing.renovation_noted =
-      (existing.bucket == null && (keepExisting ? existing.renovation_noted : h.renovation_noted)) || null;
+    existing.renovation_noted = existing.renovation_noted || h.renovation_noted || null;
     existing.expected_open = existing.expected_open?.trim() ? existing.expected_open : h.expected_open ?? existing.expected_open ?? null;
     existing.market = existing.market ?? h.market ?? null;
     existing.submarket = existing.submarket ?? h.submarket ?? null;
