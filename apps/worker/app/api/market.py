@@ -348,6 +348,9 @@ class PipelineHotelOut(BaseModel):
     # Review pass 20 — counted in no stage only because its own cell notes a
     # renovation beside its stage; the web labels it "Not counted".
     renovation_noted: bool = False
+    # 2026-12-13 — the group the report files the project under ("on hold"):
+    # counted in no stage; the web labels it "Not counted".
+    filed_under: str | None = None
 
     @classmethod
     def of(cls, h: PipelineHotel) -> PipelineHotelOut:
@@ -355,6 +358,7 @@ class PipelineHotelOut(BaseModel):
             name=h.name, keys=h.keys, status=h.status, bucket=h.bucket, market=h.market,
             submarket=h.submarket, expected_open=h.expected_open, doc_name=h.doc_name,
             doc_id=h.doc_id, page=h.page, basis=h.basis, renovation_noted=h.renovation_noted,
+            filed_under=h.filed_under,
         )
 
 

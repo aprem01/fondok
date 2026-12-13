@@ -481,7 +481,7 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
     const first = copies[0];
     if (copies.length === 1) return { ...first };
     const lead =
-      copies.find((c) => c.status?.trim()) ?? copies.find((c) => c.bucket != null) ?? first;
+      copies.find((c) => c.status?.trim()) ?? copies.find((c) => c.bucket != null || c.filed_under) ?? first;
     const firstOf = <T,>(pick: (c: MarketPipelineHotel) => T | null | undefined): T | null =>
       copies.map(pick).find((v) => v != null) ?? null;
     return {
@@ -490,6 +490,7 @@ export function mergePipelineHotels(hotels: MarketPipelineHotel[]): MarketPipeli
       status: lead.status ?? firstOf((c) => c.status),
       bucket: lead.bucket ?? null,
       renovation_noted: lead.renovation_noted || null,
+      filed_under: lead.filed_under ?? null,
       expected_open: copies.find((c) => c.expected_open?.trim())?.expected_open ?? first.expected_open ?? null,
       market: firstOf((c) => c.market),
       submarket: firstOf((c) => c.submarket),
@@ -657,6 +658,7 @@ export function supplySentenceKey(sentence: string): SupplyRowKey | null {
 // stated in "X.xlsx" …").
 const WORKER_SENTENCE_OPENER =
   /^((under.construction|final.planning|planned) projects are listed\b|supply pipeline not in\b|existing submarket inventory\b|under-construction rooms\b|stage not read\b|not read as a stage total\b|renovation noted beside the stage\b|filed under\b|listed more than once\b|figures stated in\b)/i;
+const FOOTER_ONLY_OPENER = /^(filed under\b|listed more than once\b|figures stated in\b)/i;
 export function isWorkerSentenceOpener(fragment: string): boolean {
   return WORKER_SENTENCE_OPENER.test(fragment.trimStart());
 }
@@ -703,6 +705,9 @@ export function pickSupplyDetail(
   const picked = sentences.filter((s) => {
     const keyed = supplySentenceKey(s);
     if (keyed) return rows.includes(keyed); // keyed sentence: the key decides, the words do not
+    // 2026-12-13: these are about listed projects or a document, never a stage
+    // row — their quoted labels and file names may carry stage words.
+    if (FOOTER_ONLY_OPENER.test(s.trimStart())) return false;
     return regexes.some((re) => re.test(s));
   });
   return picked.length ? picked.join(' ') : undefined;
@@ -778,9 +783,12 @@ export function pipelineBucketLabel(
   bucket: MarketPipelineHotel['bucket'],
   status: string | null | undefined,
   renovationNoted?: boolean | null,
+  filedUnder?: string | null,
 ): string {
   if (bucket) return PIPELINE_BUCKET_LABEL[bucket];
   const raw = status?.trim();
+  // 2026-12-13: filed under a hold / shelved group by the report.
+  if (filedUnder?.trim()) return 'Not counted';
   // Review pass 20: the worker's flag decides for a renovation-noted row,
   // whatever its status wording ("Under Construction" printed as a stage).
   if (renovationNoted) return 'Not counted';
@@ -793,8 +801,12 @@ export function pipelineStatusTooltip(
   bucket: MarketPipelineHotel['bucket'],
   status: string | null | undefined,
   renovationNoted?: boolean | null,
+  filedUnder?: string | null,
 ): string | undefined {
   const raw = status?.trim();
+  if (!bucket && filedUnder?.trim()) {
+    return `${raw ? `Status as listed: ${raw}. ` : ''}Filed under "${filedUnder.trim()}" in the report, so it is counted in no stage.`;
+  }
   if (!bucket && renovationNoted) {
     return `${raw ? `Status as listed: ${raw}. ` : ''}A renovation is noted beside its stage, so it is counted in no stage.`;
   }
@@ -1775,9 +1787,9 @@ export function SupplyPipeline({
               <span
                 style={{ ...cell, color: '#3a3f47', overflowWrap: 'anywhere' }}
                 data-testid="pipeline-hotel-status"
-                title={pipelineStatusTooltip(h.bucket, h.status, h.renovation_noted)}
+                title={pipelineStatusTooltip(h.bucket, h.status, h.renovation_noted, h.filed_under)}
               >
-                {pipelineBucketLabel(h.bucket, h.status, h.renovation_noted)}
+                {pipelineBucketLabel(h.bucket, h.status, h.renovation_noted, h.filed_under)}
               </span>
               <span style={{ ...lastCell, color: h.expected_open ? '#3a3f47' : palette.textFaint, overflowWrap: 'anywhere' }}>{h.expected_open ?? '—'}</span>
             </div>

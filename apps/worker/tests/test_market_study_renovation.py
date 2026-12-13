@@ -2018,3 +2018,69 @@ def test_dec13_a_multi_market_export_states_no_figure_for_the_submarket() -> Non
     assert s.under_construction_rooms == 700
     assert s.detail is None or "Figures stated in" not in s.detail
     _live_shape_holds()
+
+
+def test_dec13_review_a_window_figure_a_keyless_group_held_copies_and_workbook_scope() -> None:
+    """Review of ce179d6e — (1) a figure over a counted window ("next 12
+    months") is still the stage's rooms; (2) a nameless hold group with no
+    room figure is still shown and named, never dropped; (3) a held copy of a
+    project never hands its rooms to a staged copy without the disagreement
+    being said, and leads when it is listed first; (4) a PDF report is never
+    foreign, a workbook only when it covers more than one market or only
+    others; (5) figures under any prefix of a foreign workbook are named."""
+    from app.api.market import PipelineHotelOut
+    from app.services.market_study_reader import (
+        filed_under_sentence,
+        foreign_figures_sentence,
+        stage_conflict_sentence,
+    )
+
+    # (1)
+    s = _read([*_BARE, _row("market_study.supply.under_construction_next_12_months", 800, page=15)])
+    assert s.under_construction_rooms == 800
+    s = _read([*_BARE, _row("market_study.supply.planned_supply_next_24_months", 500, page=15)])
+    assert s.planned_rooms == 500
+
+    # (2)
+    s = _read([*_BARE, _row("under_construction.on_hold.status", "3 projects paused", page=19)])
+    assert s.stage_unread_rows == 1
+    assert s.detail is not None
+    assert filed_under_sentence([("on hold", "")]) in s.detail
+    [row] = s.pipeline_hotels or []
+    assert row.bucket is None and PipelineHotelOut.of(row).filed_under == "on hold"
+
+    # (3) held copy first: it leads; staged copy first: staged leads; both said.
+    held = [_row("under_construction.on_hold.1.name", "Hotel X", page=19),
+            _row("under_construction.on_hold.1.rooms", 200, page=19)]
+    staged = [_row("under_construction.2.name", "Hotel X", page=19),
+              _row("under_construction.2.rooms", 200, page=19)]
+    s = _read([*_BARE, *held, *staged])
+    assert s.under_construction_rooms is None
+    assert s.detail is not None and stage_conflict_sentence(["Hotel X"]) in s.detail
+    s = _read([*_BARE, *staged, *held])
+    assert s.under_construction_rooms == 200
+    assert s.detail is not None and stage_conflict_sentence(["Hotel X"]) in s.detail
+
+    # (4) the deal's own PDF report listing one project in a neighbouring market.
+    pdf = [
+        _row("market_study.supply.under_construction_rooms", 1326),
+        _row("market_study.pipeline.a.name", "Hotel A"), _row("market_study.pipeline.a.rooms", 100),
+        _row("market_study.pipeline.a.market", "Miami Beach"),
+        _row("market_study.pipeline.b.name", "Hotel B"), _row("market_study.pipeline.b.rooms", 90),
+        _row("market_study.pipeline.b.market", "Sunny Isles"),
+    ]
+    s = _read([*_BARE, *pdf])
+    assert (s.existing_rooms, s.under_construction_rooms) == (23162, 1326)
+    assert s.detail is None or "Figures stated in" not in s.detail
+
+    # (5) a foreign workbook's growth figure is named with it.
+    def xrow(name: str, value: Any) -> FieldRow:
+        return FieldRow(field_name=name, value=value, unit=None, page=1, doc_name="Pipe.xlsx",
+                        doc_id="doc-pipe", extraction_id="ext-pipe", doc_type="MARKET_STUDY")
+
+    foreign = [xrow("cbre_horizons.supply.growth_pct_2025", 2.1),
+               xrow("under_construction.1.name", "Fairmont Orlando"), xrow("under_construction.1.rooms", 300),
+               xrow("under_construction.1.market", "Orlando")]
+    s = _read([*_BARE, *foreign])
+    assert s.detail is not None and foreign_figures_sentence(["Pipe.xlsx"]) in s.detail
+    _live_shape_holds()

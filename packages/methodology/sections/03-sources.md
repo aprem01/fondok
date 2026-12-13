@@ -802,8 +802,9 @@ than once (same name, and the same keys where both copies state them) is one row
 disclosed once; its status and stage come from the same copy (the first with a printed status), and
 copies that disagree on the stage are named in the detail ("Listed more than once with different
 stages: …"). A project the report files under a hold, shelved, delivered or existing group (for
-example a list headed "on hold") is shown, counted in no stage and named ("Filed under "on hold" in
-the report: …"); one filed under a renovation group is a renovation listing; one filed under a final
+example a list headed "on hold") is shown as "Not counted", counted in no stage and named ("Filed
+under "on hold" in the report: …"); a copy filed that way and a staged copy of the same project are
+named as disagreeing; one filed under a renovation group is a renovation listing; one filed under a final
 planning or planned group takes that stage unless its own status says otherwise. A
 project with no status at all takes a stage only from an under-construction project list; with no
 status in any other list it is shown and disclosed the same way ("… (no status): they are shown
@@ -815,9 +816,12 @@ excluding). A refused room figure that names a stage is named in the detail with
 as a stage total: "supply planned on hold rooms" (300); …"), unless it is a renovation figure equal to
 the rooms the listed renovation projects' sentence already states; a figure stated for an unnamed
 on-hold or renovation group is named the same way. A duration (months, weeks, days, years) is never a
-room figure unless its name also says rooms, keys or units. A pipeline export that lists projects in
-other markets is not the submarket's report: no inventory, stage total, share or growth figure it
-states is read, and the detail names it ("Figures stated in "…" were not read as this submarket's").
+room figure unless its name also says rooms, keys or units, or it counts rooms over a window ("next 12
+months"). A pipeline workbook (a spreadsheet file) that lists projects in more than one market, or
+only in other markets, is not the submarket's report: no figure it states (inventory, a stage total,
+a share or a growth rate) is read, and the detail names it ("Figures stated in "…" were not read as
+this submarket's"). A submarket report in any other format is the submarket's whatever its list
+names.
 
 :::
 

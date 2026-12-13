@@ -16,7 +16,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import React from 'react';
-import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS, mergePipelineHotels } from '@/components/project/MarketTab';
+import { SupplyPipeline, supplyGrowthTile, splitDetailSentences, stripPipelineFilterNote, pickSupplyDetail, pickKeyedSupplyDetail, supplySentenceKey, mergeKeyedFragments, isWorkerSentenceOpener, insideQuotes, SENTENCE_ABBREVIATIONS, mergePipelineHotels, pipelineBucketLabel, pipelineStatusTooltip } from '@/components/project/MarketTab';
 import { REASONS } from '@/lib/ontology/reasons.generated';
 import type { MarketSupplyGrowthBlock } from '@/lib/api';
 
@@ -1100,5 +1100,32 @@ describe('2026-12-13 — the deferred market-reader items (web side)', () => {
       [100, 'Under Construction', 'under_construction'],
       [200, 'Opening 2028', null],
     ]);
+  });
+});
+
+describe('2026-12-13 review — filed-under rows and footer-only sentences', () => {
+  it('a sentence whose quoted label or file name carries a stage word lands on no stage row', () => {
+    const filed =
+      'Filed under "planned on hold" in the report: 1 listed project ("Bay Tower") is shown and counted in no stage.';
+    const foreign =
+      'Figures stated in "CoStar Planned & Under Construction Pipeline.xlsx" were not read as this submarket\'s: it lists projects in other markets.';
+    for (const s of [filed, foreign]) {
+      expect(pickSupplyDetail(s, null, ['under_construction', 'final_planning', 'planned', 'existing'], null)).toBeUndefined();
+    }
+  });
+
+  it('a filed-under row reads "Not counted" whatever its status, with the group in the tooltip', () => {
+    expect(pipelineBucketLabel(null, 'Under Construction', null, 'on hold')).toBe('Not counted');
+    expect(pipelineStatusTooltip(null, 'Under Construction', null, 'on hold')).toBe(
+      'Status as listed: Under Construction. Filed under "on hold" in the report, so it is counted in no stage.',
+    );
+  });
+
+  it('a held copy listed first leads the merged row, as on the worker', () => {
+    const [row] = mergePipelineHotels([
+      { name: 'Hotel X', keys: 200, status: null, bucket: null, filed_under: 'on hold' },
+      { name: 'Hotel X', keys: 200, status: null, bucket: 'under_construction' },
+    ]);
+    expect(row).toMatchObject({ bucket: null, filed_under: 'on hold' });
   });
 });
