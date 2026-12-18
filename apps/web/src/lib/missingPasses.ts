@@ -19,24 +19,51 @@
 
 export type FailedPass = 'usali_score' | 'critic_report' | 'verification_report' | 'report_as_of';
 
-/** The marker's wording per check, in the order the chips are shown. */
-export const MISSING_PASS_LABELS: ReadonlyArray<{ pass: FailedPass; label: string }> = [
-  { pass: 'usali_score', label: 'USALI score missing' },
-  { pass: 'critic_report', label: 'Critic review missing' },
-  { pass: 'verification_report', label: 'Verification report missing' },
-  { pass: 'report_as_of', label: 'Report date missing' },
-];
+/** One chip: which check, its wording, and its help sentence. ``unknown``
+ *  stands for every failed check this build has no wording for. */
+export interface MissingPassMarker {
+  pass: FailedPass | 'unknown';
+  label: string;
+  help: string;
+}
 
-/** Tooltip / secondary line under the marker. */
+/** Help for a check that belongs to this document: re-running the document
+ *  re-runs the check. */
 export const MISSING_PASS_HELP =
   'This check failed when the document was processed. Re-run extraction on this document to try again.';
 
-/** The markers to show for a worker ``failed_passes`` list. A name this
- *  build has no wording for is skipped (never an invented label). */
+/** Help for the critic. It is a deal-level review: the worker clears the
+ *  marker from every document of the deal the next time the review runs
+ *  without failing, whichever document triggered it. */
+export const MISSING_CRITIC_HELP =
+  'The deal-level review failed when this document was processed. It clears the next time the review runs successfully, for example after re-running extraction on any document.';
+
+/** Wording for a failed check this build does not know by name (a newer
+ *  worker). The raw name is never shown. */
+export const UNKNOWN_MISSING_PASS_LABEL = 'A processing check is missing';
+
+/** The marker's wording per check, in the order the chips are shown. */
+export const MISSING_PASS_LABELS: ReadonlyArray<MissingPassMarker> = [
+  { pass: 'usali_score', label: 'USALI score missing', help: MISSING_PASS_HELP },
+  { pass: 'critic_report', label: 'Critic review missing', help: MISSING_CRITIC_HELP },
+  { pass: 'verification_report', label: 'Verification report missing', help: MISSING_PASS_HELP },
+  { pass: 'report_as_of', label: 'Report date missing', help: MISSING_PASS_HELP },
+];
+
+/** The markers to show for a worker ``failed_passes`` list.
+ *
+ *  A name this build has no wording for is NOT dropped: the worker says a
+ *  check failed, and hiding that would make the document look clean again.
+ *  All such names share one generic chip, shown last. */
 export function missingPassLabels(
-  failedPasses: ReadonlyArray<string> | null | undefined,
-): { pass: FailedPass; label: string }[] {
+  failedPasses: ReadonlyArray<unknown> | null | undefined,
+): MissingPassMarker[] {
   if (!Array.isArray(failedPasses) || failedPasses.length === 0) return [];
-  const failed = new Set(failedPasses);
-  return MISSING_PASS_LABELS.filter((m) => failed.has(m.pass));
+  const failed = new Set<unknown>(failedPasses);
+  const known = MISSING_PASS_LABELS.filter((m) => failed.has(m.pass));
+  const knownNames = new Set<unknown>(MISSING_PASS_LABELS.map((m) => m.pass));
+  const hasUnknown = failedPasses.some((name) => !knownNames.has(name));
+  return hasUnknown
+    ? [...known, { pass: 'unknown', label: UNKNOWN_MISSING_PASS_LABEL, help: MISSING_PASS_HELP }]
+    : known;
 }

@@ -651,6 +651,298 @@ async def test_usali_no_longer_applying_clears_a_stale_usali_failure() -> None:
     assert await _failed(doc_id, tenant_id) == []
 
 
+# ─────────────── the critic is deal-level: its clear is deal-wide ───────────────
+
+
+def _with_failures(*names: str) -> dict[str, Any]:
+    return {
+        **_PAGES_BLOB,
+        docs.POST_PASS_FAILURES_KEY: {n: {"error": "X"} for n in names},
+    }
+
+
+async def _add_doc(
+    deal_id: str, tenant_id: str, extraction_data: dict[str, Any] | None
+) -> str:
+    doc_id = str(uuid4())
+    factory = get_session_factory()
+    async with factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO documents (id, deal_id, tenant_id, filename, "
+                "doc_type, status, uploaded_at, extraction_data) "
+                "VALUES (:id, :deal, :tenant, :fn, 'T12', 'EXTRACTED', :ts, :blob)"
+            ),
+            {
+                "id": doc_id,
+                "deal": deal_id,
+                "tenant": tenant_id,
+                "fn": f"{doc_id}.pdf",
+                "ts": "2026-12-01 00:00:00",
+                "blob": json.dumps(extraction_data) if extraction_data else None,
+            },
+        )
+        await session.commit()
+    return doc_id
+
+
+async def test_a_critic_run_that_does_not_fail_clears_every_document_of_the_deal() -> None:
+    """The critic failed while A, B and C uploaded. D uploads and the critic
+    runs cleanly: A, B and C are no longer missing the deal's review, and
+    nobody has to re-extract them one by one."""
+    deal_id, doc_a, tenant_id = await _seed_doc(
+        "T12",
+        extraction_data=_with_failures(docs.POST_PASS_CRITIC, docs.POST_PASS_USALI),
+    )
+    doc_b = await _add_doc(deal_id, tenant_id, _with_failures(docs.POST_PASS_CRITIC))
+    doc_c = await _add_doc(deal_id, tenant_id, _with_failures(docs.POST_PASS_CRITIC))
+    doc_d = await _add_doc(deal_id, tenant_id, dict(_PAGES_BLOB))
+    doc_null = await _add_doc(deal_id, tenant_id, None)
+    # Another deal of the same tenant, and the same shape in another tenant.
+    _other_deal, other_doc, _ = await _seed_doc(
+        "T12",
+        tenant_id=tenant_id,
+        extraction_data=_with_failures(docs.POST_PASS_CRITIC),
+    )
+    foreign_tenant = str(uuid4())
+    foreign_doc = await _add_doc(
+        deal_id, foreign_tenant, _with_failures(docs.POST_PASS_CRITIC)
+    )
+
+    factory = get_session_factory()
+    async with factory() as session:
+        pg = _PostgresLike(session)
+        await docs._persist_critic_report(
+            session, deal_id=deal_id, tenant_id=tenant_id, doc_id=doc_d
+        )
+        assert not pg.aborted
+        # Only the rows that carry a record are rewritten.
+        writes = [e for e in pg.events if e.startswith("OK UPDATE documents")]
+        assert len(writes) == 3, pg.events
+
+    assert await _failed(doc_a, tenant_id) == [docs.POST_PASS_USALI]
+    assert await _failed(doc_b, tenant_id) == []
+    assert await _failed(doc_c, tenant_id) == []
+    assert await _failed(doc_d, tenant_id) == []
+    assert await _blob(doc_null, tenant_id) is None
+    assert await _failed(other_doc, tenant_id) == [docs.POST_PASS_CRITIC]
+    assert await _failed(foreign_doc, foreign_tenant) == [docs.POST_PASS_CRITIC]
+    stored = docs._extraction_blob(await _blob(doc_b, tenant_id))
+    assert stored == _PAGES_BLOB
+
+
+async def test_a_failed_deal_wide_critic_clear_does_not_poison_the_next_pass() -> None:
+    deal_id, doc_a, tenant_id = await _seed_doc(
+        "T12", extraction_data=_with_failures(docs.POST_PASS_CRITIC)
+    )
+    doc_b = await _add_doc(deal_id, tenant_id, _with_failures(docs.POST_PASS_CRITIC))
+    factory = get_session_factory()
+    async with factory() as session:
+        pg = _PostgresLike(session)
+        seen = {"n": 0}
+
+        def _second_write_fails(sql: str) -> bool:
+            if not sql.startswith("UPDATE documents SET extraction_data"):
+                return False
+            seen["n"] += 1
+            return seen["n"] == 2
+
+        pg.fail_when = _second_write_fails
+        await docs._persist_critic_report(
+            session, deal_id=deal_id, tenant_id=tenant_id, doc_id=doc_a
+        )
+        assert not pg.aborted, "the failed deal-wide clear was not rolled back"
+        pg.fail_when = None
+        assert await docs._persist_report_as_of(
+            session,
+            deal_id=deal_id,
+            doc_id=doc_a,
+            tenant_id=tenant_id,
+            doc_type="T12",
+            fields=_T12_FIELDS,
+        ) == (date(2025, 5, 31), "day")
+    # One transaction: the first row's clear went back with the second's.
+    assert await _failed(doc_a, tenant_id) == [docs.POST_PASS_CRITIC]
+    assert await _failed(doc_b, tenant_id) == [docs.POST_PASS_CRITIC]
+
+
+# ─────────────── a superseded extraction attempt says nothing ───────────────
+
+
+async def _add_extraction(doc_id: str, deal_id: str, tenant_id: str, ts: str) -> str:
+    ext_id = str(uuid4())
+    factory = get_session_factory()
+    async with factory() as session:
+        await session.execute(
+            text(
+                "INSERT INTO extraction_results (id, document_id, deal_id, "
+                "tenant_id, fields, confidence_report, agent_version, created_at) "
+                "VALUES (:id, :doc, :deal, :tenant, :fields, '{}', 'test', :ts)"
+            ),
+            {
+                "id": ext_id,
+                "doc": doc_id,
+                "deal": deal_id,
+                "tenant": tenant_id,
+                "fields": json.dumps(_T12_FIELDS),
+                "ts": ts,
+            },
+        )
+        await session.commit()
+    return ext_id
+
+
+@pytest.mark.parametrize("pass_name", docs.POST_EXTRACTION_PASSES)
+async def test_a_superseded_job_cannot_stamp_its_failure_on_the_newer_extraction(
+    pass_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Job 1 is inside a slow pass when the analyst re-runs the document.
+    Job 2 extracts and finishes its passes cleanly. Job 1's pass then fails:
+    that failure belongs to an extraction nobody reads any more."""
+    deal_id, doc_id, tenant_id = await _seed_doc("T12", extraction_data=_PAGES_BLOB)
+    job_1 = await _add_extraction(doc_id, deal_id, tenant_id, "2026-12-01 10:00:00")
+    job_2 = await _add_extraction(doc_id, deal_id, tenant_id, "2026-12-01 10:05:00")
+
+    async def _fail(attempt_id: str) -> None:
+        factory = get_session_factory()
+        async with factory() as session:
+            pg = _PostgresLike(session)
+            boom = _boom_with(pg)
+
+            async def _aboom(*_a: object, **_k: object) -> None:
+                boom()
+
+            common = {"deal_id": deal_id, "tenant_id": tenant_id, "doc_id": doc_id}
+            if pass_name == docs.POST_PASS_VERIFICATION:
+                import app.verification as verification_mod
+
+                monkeypatch.setattr(verification_mod, "verify_citations", boom)
+                await docs._persist_verification_report(
+                    session,
+                    fields=_T12_FIELDS,
+                    extraction_data=_PAGES_BLOB,
+                    attempt_id=attempt_id,
+                    **common,
+                )
+            elif pass_name == docs.POST_PASS_CRITIC:
+                monkeypatch.setattr(docs, "_load_critic_inputs", _aboom)
+                await docs._persist_critic_report(
+                    session, attempt_id=attempt_id, **common
+                )
+            elif pass_name == docs.POST_PASS_USALI:
+                import app.services.usali_scorer as scorer_mod
+
+                monkeypatch.setattr(scorer_mod, "score_extraction", boom)
+                await docs._persist_usali_score(
+                    session,
+                    doc_type="T12",
+                    fields=_T12_FIELDS,
+                    attempt_id=attempt_id,
+                    **common,
+                )
+            else:
+                import app.services.as_of as as_of_mod
+
+                monkeypatch.setattr(as_of_mod, "derive_report_as_of", boom)
+                await docs._persist_report_as_of(
+                    session,
+                    doc_type="T12",
+                    fields=_T12_FIELDS,
+                    attempt_id=attempt_id,
+                    **common,
+                )
+            monkeypatch.undo()
+            assert not pg.aborted
+            assert not [e for e in pg.events if e.startswith("REFUSED")], pg.events
+
+    await _fail(job_1)
+    assert await _failed(doc_id, tenant_id) == [], "stale marker from a superseded job"
+    assert docs._extraction_blob(await _blob(doc_id, tenant_id)) == _PAGES_BLOB
+
+    # The current attempt's failure is, of course, recorded.
+    await _fail(job_2)
+    assert await _failed(doc_id, tenant_id) == [pass_name]
+
+
+async def test_a_superseded_job_cannot_clear_the_newer_extractions_failure() -> None:
+    """The mirror case: job 2's pass really failed; job 1's same pass then
+    finishes late and fine. Job 1 knows nothing about job 2's extraction."""
+    deal_id, doc_id, tenant_id = await _seed_doc(
+        "T12",
+        extraction_data=_with_failures(
+            docs.POST_PASS_AS_OF, docs.POST_PASS_USALI, docs.POST_PASS_VERIFICATION
+        ),
+    )
+    job_1 = await _add_extraction(doc_id, deal_id, tenant_id, "2026-12-01 10:00:00")
+    job_2 = await _add_extraction(doc_id, deal_id, tenant_id, "2026-12-01 10:05:00")
+    everything = [
+        docs.POST_PASS_VERIFICATION,
+        docs.POST_PASS_USALI,
+        docs.POST_PASS_AS_OF,
+    ]
+
+    async def _run_all(attempt_id: str) -> None:
+        factory = get_session_factory()
+        async with factory() as session:
+            common = {"deal_id": deal_id, "tenant_id": tenant_id, "doc_id": doc_id}
+            await docs._persist_verification_report(
+                session,
+                fields=[],
+                extraction_data=_PAGES_BLOB,
+                attempt_id=attempt_id,
+                **common,
+            )
+            await docs._persist_usali_score(
+                session,
+                doc_type="T12",
+                fields=_T12_FIELDS,
+                attempt_id=attempt_id,
+                **common,
+            )
+            assert await docs._persist_report_as_of(
+                session,
+                doc_type="T12",
+                fields=_T12_FIELDS,
+                attempt_id=attempt_id,
+                **common,
+            ) == (date(2025, 5, 31), "day")
+
+    await _run_all(job_1)
+    assert await _failed(doc_id, tenant_id) == everything
+    await _run_all(job_2)
+    assert await _failed(doc_id, tenant_id) == []
+
+
+async def test_the_first_attempt_and_callers_outside_the_pipeline_are_not_guarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No extraction_results row yet, or no attempt id at all (rescore-usali):
+    nothing can have superseded the caller, so the record is written."""
+    deal_id, doc_id, tenant_id = await _seed_doc("T12", extraction_data=_PAGES_BLOB)
+    factory = get_session_factory()
+    async with factory() as session:
+        await docs._record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=docs.POST_PASS_USALI,
+            attempt_id=str(uuid4()),
+        )
+    assert await _failed(doc_id, tenant_id) == [docs.POST_PASS_USALI]
+    await _add_extraction(doc_id, deal_id, tenant_id, "2026-12-01 10:00:00")
+    async with factory() as session:
+        await docs._record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=docs.POST_PASS_AS_OF,
+        )
+    assert await _failed(doc_id, tenant_id) == [
+        docs.POST_PASS_USALI,
+        docs.POST_PASS_AS_OF,
+    ]
+
+
 # ───────────────────────── legacy / unknown / odd blobs ─────────────────────────
 
 

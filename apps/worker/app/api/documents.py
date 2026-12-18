@@ -8516,6 +8516,7 @@ async def _run_extraction_pipeline_inner(
                 doc_id=doc_id,
                 fields=fields,
                 extraction_data=extraction_data,
+                attempt_id=str(ext_id),
             )
 
             # Wave 5 — the deal's AI Confidence is this rollup, persisted now
@@ -8533,6 +8534,7 @@ async def _run_extraction_pipeline_inner(
                 deal_id=deal_id,
                 tenant_id=tenant_id,
                 doc_id=doc_id,
+                attempt_id=str(ext_id),
             )
 
             # USALI compliance scoring (ROADMAP #3) — run the 66-rule
@@ -8552,6 +8554,7 @@ async def _run_extraction_pipeline_inner(
                 tenant_id=tenant_id,
                 doc_type=scoring_doc_type or "",
                 fields=fields,
+                attempt_id=str(ext_id),
             )
 
             # Phase 2.2 — give the document an as-of date. Runs for
@@ -8568,6 +8571,7 @@ async def _run_extraction_pipeline_inner(
                 tenant_id=tenant_id,
                 doc_type=scoring_doc_type or classified_doc_type or "",
                 fields=fields,
+                attempt_id=str(ext_id),
             )
         except asyncio.CancelledError:
             # FON-91 — worker shutdown (redeploy) or task cancellation.
@@ -10136,6 +10140,38 @@ def failed_post_passes(raw_extraction_data: Any) -> list[str]:
     return [name for name in POST_EXTRACTION_PASSES if name in recorded]
 
 
+async def _is_current_attempt(
+    session: AsyncSession, *, doc_id: str, tenant_id: str, attempt_id: str | None
+) -> bool:
+    """Is ``attempt_id`` still this document's CURRENT extraction attempt?
+
+    An attempt is identified by the ``extraction_results`` row it inserted
+    (``ext_id`` in the pipeline): every extraction, first or re-run, writes
+    exactly one, before its post-extraction passes start, and every reader
+    takes the newest. So a pass whose own row is no longer the newest belongs
+    to a job that has been superseded (the analyst re-ran or reprocessed the
+    document while the pass was still in flight), and what it finds out no
+    longer describes the document.
+
+    ``attempt_id=None`` (a caller outside the pipeline, e.g. rescore-usali)
+    is not guarded.
+    """
+    if not attempt_id:
+        return True
+    newest = (
+        await session.execute(
+            text(
+                # tenant-scope predicate required by tenant_middleware
+                "SELECT id FROM extraction_results "
+                "WHERE document_id = :id AND tenant_id = :tenant "
+                "ORDER BY created_at DESC LIMIT 1"
+            ),
+            {"id": str(doc_id), "tenant": str(tenant_id)},
+        )
+    ).first()
+    return newest is None or str(newest[0]) == str(attempt_id)
+
+
 async def _record_post_pass_failure(
     session: AsyncSession,
     *,
@@ -10143,6 +10179,7 @@ async def _record_post_pass_failure(
     tenant_id: str,
     pass_name: str,
     exc: BaseException | None = None,
+    attempt_id: str | None = None,
 ) -> None:
     """Record that ``pass_name`` failed on this document.
 
@@ -10151,6 +10188,10 @@ async def _record_post_pass_failure(
     would fail with it. It is itself best-effort and always ends its own
     transaction (commit, or rollback on failure), so the next pass in the
     chain gets a clean session whatever happens here.
+
+    A no-op when ``attempt_id`` is given and a newer extraction of the
+    document exists (``_is_current_attempt``): a superseded job must not
+    stamp its failure onto the result of the job that replaced it.
     """
     if not doc_id:
         return
@@ -10168,6 +10209,17 @@ async def _record_post_pass_failure(
             )
         ).first()
         data = _extraction_blob(row._mapping.get("extraction_data")) if row else None
+        if data is not None and not await _is_current_attempt(
+            session, doc_id=str(doc_id), tenant_id=str(tenant_id), attempt_id=attempt_id
+        ):
+            logger.info(
+                "post-pass: %s failed for doc=%s in a superseded extraction "
+                "attempt (%s); not recorded",
+                pass_name,
+                doc_id,
+                attempt_id,
+            )
+            data = None
         if data is not None:
             recorded = data.get(POST_PASS_FAILURES_KEY)
             failures = dict(recorded) if isinstance(recorded, dict) else {}
@@ -10193,12 +10245,49 @@ async def _record_post_pass_failure(
         )
 
 
+async def _drop_recorded_failure(
+    session: AsyncSession, *, doc_id: str, tenant_id: str, pass_name: str
+) -> None:
+    """Lock one document row and remove ``pass_name`` from its record, inside
+    the caller's transaction. Writes nothing when the row does not carry it."""
+    from ..database import is_sqlite_session
+
+    binds = {"id": str(doc_id), "tenant": str(tenant_id)}
+    lock = "" if is_sqlite_session(session) else " FOR UPDATE"
+    row = (
+        await session.execute(
+            text(
+                "SELECT extraction_data FROM documents "
+                f"WHERE id = :id AND tenant_id = :tenant{lock}"
+            ),
+            binds,
+        )
+    ).first()
+    data = _extraction_blob(row._mapping.get("extraction_data")) if row else None
+    recorded = (data or {}).get(POST_PASS_FAILURES_KEY)
+    if data is None or not isinstance(recorded, dict) or pass_name not in recorded:
+        return
+    failures = {k: v for k, v in recorded.items() if k != pass_name}
+    if failures:
+        data[POST_PASS_FAILURES_KEY] = failures
+    else:
+        data.pop(POST_PASS_FAILURES_KEY, None)
+    await session.execute(
+        text(
+            "UPDATE documents SET extraction_data = :d "
+            "WHERE id = :id AND tenant_id = :tenant"
+        ),
+        {"d": json.dumps(data), **binds},
+    )
+
+
 async def _clear_post_pass_failure(
     session: AsyncSession,
     *,
     doc_id: str | None,
     tenant_id: str,
     pass_name: str,
+    attempt_id: str | None = None,
 ) -> None:
     """Remove a recorded ``pass_name`` failure: the pass has now run on this
     document without failing (it wrote its result, or correctly had nothing
@@ -10208,11 +10297,13 @@ async def _clear_post_pass_failure(
     ends its own transaction, like the recorder. The first statement is a
     one-row probe that reads no blob, so a document with nothing recorded (the
     normal case) costs one cheap query and no write.
+
+    Guarded like the recorder: a superseded attempt's late success says
+    nothing about the newer extraction, so it must not erase a failure the
+    newer attempt recorded.
     """
     if not doc_id:
         return
-    from ..database import is_sqlite_session
-
     try:
         binds = {"id": str(doc_id), "tenant": str(tenant_id)}
         flagged = (
@@ -10226,32 +10317,12 @@ async def _clear_post_pass_failure(
                 {**binds, "needle": f"%{POST_PASS_FAILURES_KEY}%"},
             )
         ).first()
-        if flagged is not None:
-            lock = "" if is_sqlite_session(session) else " FOR UPDATE"
-            row = (
-                await session.execute(
-                    text(
-                        "SELECT extraction_data FROM documents "
-                        f"WHERE id = :id AND tenant_id = :tenant{lock}"
-                    ),
-                    binds,
-                )
-            ).first()
-            data = _extraction_blob(row._mapping.get("extraction_data")) if row else None
-            recorded = (data or {}).get(POST_PASS_FAILURES_KEY)
-            if data is not None and isinstance(recorded, dict) and pass_name in recorded:
-                failures = {k: v for k, v in recorded.items() if k != pass_name}
-                if failures:
-                    data[POST_PASS_FAILURES_KEY] = failures
-                else:
-                    data.pop(POST_PASS_FAILURES_KEY, None)
-                await session.execute(
-                    text(
-                        "UPDATE documents SET extraction_data = :d "
-                        "WHERE id = :id AND tenant_id = :tenant"
-                    ),
-                    {"d": json.dumps(data), **binds},
-                )
+        if flagged is not None and await _is_current_attempt(
+            session, doc_id=str(doc_id), tenant_id=str(tenant_id), attempt_id=attempt_id
+        ):
+            await _drop_recorded_failure(
+                session, doc_id=str(doc_id), tenant_id=str(tenant_id), pass_name=pass_name
+            )
         await session.commit()
     except Exception:  # additive, never a gate
         await _rollback_after_best_effort(session, f"{pass_name} failure clear")
@@ -10259,6 +10330,55 @@ async def _clear_post_pass_failure(
             "post-pass: could not clear the %s failure for doc=%s",
             pass_name,
             doc_id,
+        )
+
+
+async def _clear_critic_failure_for_deal(
+    session: AsyncSession, *, deal_id: str, tenant_id: str
+) -> None:
+    """The critic has run on this deal without failing: remove the recorded
+    critic failure from EVERY document of the deal.
+
+    The critic is a deal-level review. Its failure is recorded on the
+    document whose extraction triggered the failed run, but any later run
+    that does not fail covers the whole deal, whichever document triggered
+    it. Clearing only the triggering document left the others saying
+    "Critic review missing" under a good deal-wide report.
+
+    Same discipline as the per-document clear: called after the pass's own
+    commit, best-effort, one transaction of its own that it always ends.
+    Only rows that carry a record are locked and rewritten (in id order, so
+    two runs on one deal cannot deadlock); a clean deal costs one probe.
+    """
+    try:
+        flagged = (
+            await session.execute(
+                text(
+                    "SELECT id FROM documents "
+                    "WHERE deal_id = :deal AND tenant_id = :tenant "
+                    "AND extraction_data IS NOT NULL "
+                    "AND CAST(extraction_data AS TEXT) LIKE :needle "
+                    "ORDER BY id"
+                ),
+                {
+                    "deal": str(deal_id),
+                    "tenant": str(tenant_id),
+                    "needle": f"%{POST_PASS_FAILURES_KEY}%",
+                },
+            )
+        ).fetchall()
+        for r in flagged:
+            await _drop_recorded_failure(
+                session,
+                doc_id=str(r[0]),
+                tenant_id=str(tenant_id),
+                pass_name=POST_PASS_CRITIC,
+            )
+        await session.commit()
+    except Exception:  # additive, never a gate
+        await _rollback_after_best_effort(session, "critic failure clear (deal)")
+        logger.exception(
+            "post-pass: could not clear the critic failure for deal=%s", deal_id
         )
 
 
@@ -10270,6 +10390,7 @@ async def _persist_verification_report(
     doc_id: str,
     fields: list[dict[str, Any]],
     extraction_data: dict[str, Any] | None,
+    attempt_id: str | None = None,
 ) -> None:
     """Run the deterministic citation verifier and persist the report.
 
@@ -10305,6 +10426,7 @@ async def _persist_verification_report(
                 doc_id=doc_id,
                 tenant_id=tenant_id,
                 pass_name=POST_PASS_VERIFICATION,
+                attempt_id=attempt_id,
             )
             return
         parsed_at_raw = extraction_data.get("parsed_at")
@@ -10403,6 +10525,7 @@ async def _persist_verification_report(
             doc_id=doc_id,
             tenant_id=tenant_id,
             pass_name=POST_PASS_VERIFICATION,
+            attempt_id=attempt_id,
         )
     except Exception as exc:
         await _rollback_after_best_effort(session, "verification report persist")
@@ -10417,6 +10540,7 @@ async def _persist_verification_report(
             tenant_id=tenant_id,
             pass_name=POST_PASS_VERIFICATION,
             exc=exc,
+            attempt_id=attempt_id,
         )
 
 
@@ -10559,6 +10683,7 @@ async def _persist_usali_score(
     tenant_id: str,
     doc_type: str,
     fields: list[dict[str, Any]],
+    attempt_id: str | None = None,
 ) -> None:
     """Score a P&L extraction against the USALI catalog and persist the
     score + deviations back to the documents row.
@@ -10588,6 +10713,7 @@ async def _persist_usali_score(
             doc_id=doc_id,
             tenant_id=tenant_id,
             pass_name=POST_PASS_USALI,
+            attempt_id=attempt_id,
         )
         return
     try:
@@ -10662,6 +10788,7 @@ async def _persist_usali_score(
             doc_id=doc_id,
             tenant_id=tenant_id,
             pass_name=POST_PASS_USALI,
+            attempt_id=attempt_id,
         )
     except Exception as exc:
         # Sam QA 2026-06-29 — replace silent WARN with loud surfacing:
@@ -10696,6 +10823,7 @@ async def _persist_usali_score(
             tenant_id=tenant_id,
             pass_name=POST_PASS_USALI,
             exc=exc,
+            attempt_id=attempt_id,
         )
         try:
             from ..alerting import report_alert
@@ -10723,6 +10851,7 @@ async def _persist_report_as_of(
     tenant_id: str,
     doc_type: str,
     fields: list[dict[str, Any]],
+    attempt_id: str | None = None,
 ) -> tuple[date | None, str | None]:
     """Date the document from what it states and persist the result.
 
@@ -10783,6 +10912,7 @@ async def _persist_report_as_of(
             doc_id=doc_id,
             tenant_id=tenant_id,
             pass_name=POST_PASS_AS_OF,
+            attempt_id=attempt_id,
         )
         return (as_of, precision)
     except Exception as exc:  # noqa: BLE001 — dating is additive, never a gate
@@ -10798,6 +10928,7 @@ async def _persist_report_as_of(
             tenant_id=tenant_id,
             pass_name=POST_PASS_AS_OF,
             exc=exc,
+            attempt_id=attempt_id,
         )
         return (None, None)
 
@@ -11123,12 +11254,15 @@ async def _persist_critic_report(
     deal_id: str,
     tenant_id: str,
     doc_id: str | None = None,
+    attempt_id: str | None = None,
 ) -> None:
     """Run the Critic agent over the deal and persist findings.
 
     The critic reads the whole deal, but it runs because ONE document
     finished extracting: ``doc_id`` is that document, and it is the one that
-    carries the "critic failed" record (FON-77) when this run crashes.
+    carries the "critic failed" record (FON-77) when this run crashes
+    (unless ``attempt_id`` says that extraction has been superseded). A run
+    that does not fail clears that record from every document of the deal.
 
     Best-effort: any failure logs and returns silently — the Critic is
     additive; never block the extraction pipeline on it. We re-build
@@ -11157,11 +11291,8 @@ async def _persist_critic_report(
         # spurious "no findings yet" entry.
         if broker is None and actuals is None:
             # Nothing to critique is not a failed critique.
-            await _clear_post_pass_failure(
-                session,
-                doc_id=doc_id,
-                tenant_id=tenant_id,
-                pass_name=POST_PASS_CRITIC,
+            await _clear_critic_failure_for_deal(
+                session, deal_id=deal_id, tenant_id=tenant_id
             )
             return
 
@@ -11181,11 +11312,8 @@ async def _persist_critic_report(
         )
         out = await run_critic(critic_input, run_narrative_pass=run_narrative)
         if out.report is None:
-            await _clear_post_pass_failure(
-                session,
-                doc_id=doc_id,
-                tenant_id=tenant_id,
-                pass_name=POST_PASS_CRITIC,
+            await _clear_critic_failure_for_deal(
+                session, deal_id=deal_id, tenant_id=tenant_id
             )
             return
 
@@ -11277,11 +11405,8 @@ async def _persist_critic_report(
             report.warn_count,
             report.info_count,
         )
-        await _clear_post_pass_failure(
-            session,
-            doc_id=doc_id,
-            tenant_id=tenant_id,
-            pass_name=POST_PASS_CRITIC,
+        await _clear_critic_failure_for_deal(
+            session, deal_id=deal_id, tenant_id=tenant_id
         )
     except Exception as exc:
         await _rollback_after_best_effort(session, "critic report persist")
@@ -11294,6 +11419,7 @@ async def _persist_critic_report(
             tenant_id=tenant_id,
             pass_name=POST_PASS_CRITIC,
             exc=exc,
+            attempt_id=attempt_id,
         )
 
 
