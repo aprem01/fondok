@@ -232,7 +232,7 @@ the pricing path.
 
 - **No silent hurdles.** `POST /analysis/{id}/pricing/max-price` reads the deal's targets when the
   request omits them. If neither the deal nor the request carries at least one target, the worker
-  answers 422 — “No return target set — set Target Levered IRR / Target MOIC on the Investment Profile
+  answers 422 — “No return target set. Set Target Levered IRR / Target MOIC on the Investment Profile
   or pass them explicitly” — and the Pricing block shows that message with a link to the Investment
   Profile and no numbers.
 - **Lower-of rule.** Each hurdle is solved independently by bisecting on purchase price (the deal is

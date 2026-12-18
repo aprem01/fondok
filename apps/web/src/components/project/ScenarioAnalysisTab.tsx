@@ -20,6 +20,14 @@ import { cn, fmtPct, fmtCurrency } from '@/lib/format';
 import { useEngineOutputs, getEngineField, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
+import {
+  RESIZED_PRICE_GRID_NOTE,
+  STALE_LOAN_GRID_NOTE,
+  STALE_PRICE_GRID_NOTE,
+  priceBasisResized as readPriceBasisResized,
+  staleGridNote as staleNoteFor,
+  unavailableGrids,
+} from '@/lib/sensitivityGridState';
 
 interface SensCell {
   row_value: number;
@@ -37,25 +45,9 @@ interface SensMatrix {
   cols: number[];
   cells: SensCell[];
 }
-/** A grid the engine was asked for and did not compute, with the reason. */
-interface SensUnavailable {
-  key: string;
-  label: string;
-  reason: string;
-}
-
-/** Shown IN PLACE OF a purchase-price grid stored by a run that predates
- *  re-sizing: its flat cells are never drawn. */
-export const STALE_PRICE_GRID_NOTE =
-  'This grid was saved before price changes re-sized the loan and equity. Re-run the model to refresh it.';
-/** Shown in place of a loan grid stored by a run that predates the marker:
- *  the saved cells may have been computed against a dated equity draw
- *  schedule the loan did not re-size. */
-export const STALE_LOAN_GRID_NOTE =
-  'This grid was saved by an earlier version of the model. Re-run the model to refresh it.';
-/** Shown over a purchase-price grid the engine computed on the re-sized basis. */
-export const RESIZED_PRICE_GRID_NOTE =
-  'Each purchase price is a re-sized deal: closing costs, the loan (by this deal\u2019s own sizing rule) and the equity move with the price; NOI, renovation and the sale value do not.';
+// The stale / unavailable rules and their copy are shared with the Returns
+// tab (one rule for every surface that draws a sensitivity grid).
+export { RESIZED_PRICE_GRID_NOTE, STALE_LOAN_GRID_NOTE, STALE_PRICE_GRID_NOTE };
 
 const VAR_LABEL: Record<string, string> = {
   exit_cap_rate: 'Exit Cap',
@@ -102,14 +94,10 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
 
   // Grids the engine could not compute (e.g. purchase-price grids on a deal
   // with a dated equity draw schedule): listed with the reason, never drawn.
-  const unavailable = useMemo<SensUnavailable[]>(() => {
-    const raw = getEngineField<SensUnavailable[]>(outputs, 'sensitivity', 'unavailable_matrices');
-    return Array.isArray(raw) ? raw.filter((u) => u && typeof u.reason === 'string') : [];
-  }, [outputs]);
+  const unavailable = useMemo(() => unavailableGrids(outputs), [outputs]);
   // The engine's marker that its purchase-price grids are re-sized deals. A
   // stored run without it predates the re-sizing (fixed-loan flex, flat rows).
-  const priceBasisResized =
-    getEngineField<string>(outputs, 'sensitivity', 'price_basis') === 'resized';
+  const priceBasisResized = readPriceBasisResized(outputs);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = useMemo(
@@ -154,17 +142,9 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
   const max = Math.max(...values);
   const onPriceAxis =
     selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price';
-  const onLoanAxis =
-    selected.row_variable === 'loan_amount' || selected.col_variable === 'loan_amount';
   // A price or loan grid from a run saved before the engine published its
   // marker is not drawn at all: the re-run note stands in its place.
-  const staleGridNote = priceBasisResized
-    ? null
-    : onPriceAxis
-      ? STALE_PRICE_GRID_NOTE
-      : onLoanAxis
-        ? STALE_LOAN_GRID_NOTE
-        : null;
+  const staleGridNote = staleNoteFor(selected, priceBasisResized);
   const cellAt = (r: number, c: number) =>
     selected.cells.find((x) => x.row_value === r && x.col_value === c) ?? null;
 
@@ -287,7 +267,7 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
           </div>
 
           <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
-            Each cell re-runs the full underwriting model — operating, financing, exit and equity —
+            Each cell re-runs the full underwriting model (operating, financing, exit and equity),
             holding every other Base assumption constant. Nothing here changes the canonical underwriting.
             {onPriceAxis && priceBasisResized && (
               <span data-testid="price-grid-resized-note"> {RESIZED_PRICE_GRID_NOTE}</span>

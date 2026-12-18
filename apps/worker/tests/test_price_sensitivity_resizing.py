@@ -44,6 +44,7 @@ from app.engines.price_sizing import (  # noqa: E402
     PriceSizing,
 )
 from app.engines.price_solver import (  # noqa: E402
+    EM_TOLERANCE,
     IRR_CAP,
     IRR_TOLERANCE_PCT,
     _flex_price,
@@ -957,3 +958,91 @@ def test_unavailable_reasons_are_plain_sentences() -> None:
     ):
         assert "capitalized" not in text and "did not carry" not in text
         assert "—" not in text
+
+
+# ───── third review: a converged price must itself meet the hurdle ─────
+
+
+def _edge_deal(y1_noi: float) -> SizedDeal:
+    # Pinned $30M loan on a $40M deal. Below about $29.1M the loan covers the
+    # whole cost and the deal cannot be sized; just above it the equity is a
+    # few thousand dollars.
+    return sized_deal(senior_loan_amount=30_000_000.0, y1_noi=y1_noi)
+
+
+def test_the_edge_of_sizability_is_not_a_max_price() -> None:
+    # NOI $1.5M: wherever the deal can be sized it loses its equity, so the
+    # search has "cannot be sized" below and "misses the hurdle" above. It
+    # must not converge on the boundary between them.
+    deal = _edge_deal(1_500_000.0)
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing, target_irr=0.15, target_em=1.8
+    )
+    assert res.irr_status == "unreachable" and res.em_status == "unreachable"
+    assert res.max_price is None
+
+    bid = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=BASE_PRICE,
+        target_irr=0.15, rooms=200,
+    )
+    assert bid.bid_status == "unreachable"
+    assert bid.bidding.purchase_price is None and bid.bidding.levered_irr is None
+    assert bid.bidding.equity is None and bid.bid_vs_asking is None
+
+
+@pytest.mark.parametrize("y1_noi", [2_000_000.0, 2_300_000.0, 3_500_000.0])
+def test_a_converged_price_meets_its_hurdle_at_that_price(y1_noi: float) -> None:
+    deal = _edge_deal(y1_noi)
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing, target_irr=0.15, target_em=1.8
+    )
+    assert res.irr_status == "converged" and res.em_status == "converged"
+    engine = ReturnsEngine()
+    at_irr = engine.run(_flex_price(deal.returns_input, res.max_price_for_irr, deal.sizing))
+    at_em = engine.run(_flex_price(deal.returns_input, res.max_price_for_em, deal.sizing))
+    assert at_irr.levered_irr >= 0.15 - IRR_TOLERANCE_PCT
+    assert at_em.equity_multiple >= 1.8 - EM_TOLERANCE
+    assert res.max_price == min(res.max_price_for_irr, res.max_price_for_em)
+    # And it is a maximum: $100K more misses the binding hurdle.
+    above = engine.run(_flex_price(deal.returns_input, res.max_price + 100_000.0, deal.sizing))
+    assert above.levered_irr < 0.15 or above.equity_multiple < 1.8
+
+
+def test_an_irr_price_next_to_the_ceiling_is_returned_when_the_multiple_clears() -> None:
+    # The IRR hurdle is met just under 2x the modeled price and the multiple
+    # clears even at 2x: the IRR price is the answer, not "no price clears".
+    deal = sized_deal()
+    ceiling = 2.0 * BASE_PRICE
+    engine = ReturnsEngine()
+    target_irr = engine.run(
+        _flex_price(deal.returns_input, ceiling - 10_000.0, deal.sizing)
+    ).levered_irr
+    em_at_ceiling = engine.run(
+        _flex_price(deal.returns_input, ceiling, deal.sizing)
+    ).equity_multiple
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing,
+        target_irr=target_irr, target_em=em_at_ceiling / 2,
+    )
+    assert res.irr_status == "converged" and res.em_status == "above_ceiling"
+    assert ceiling - res.max_price_for_irr < 50_000.0  # the case under test
+    assert res.binding_constraint == "irr"
+    assert res.max_price == res.max_price_for_irr
+
+
+def test_pricing_copy_has_no_em_dashes() -> None:
+    from app.engines.price_solver import NO_TARGET_MESSAGE
+
+    assert NO_TARGET_MESSAGE == (
+        "No return target set. Set Target Levered IRR / Target MOIC on the "
+        "Investment Profile or pass them explicitly"
+    )
+    deal = sized_deal(y1_noi=9_000_000.0)
+    bid = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=BASE_PRICE, target_irr=0.05
+    )
+    assert bid.bid_status == "above_ceiling"
+    assert bid.bid_message == (
+        "The Target LIRR clears even at 2x the modeled price, so the bid is "
+        "above the solver range"
+    )

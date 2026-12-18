@@ -30,7 +30,7 @@ import {
 import { ProvenanceDot, palette, prov, radius } from '@/components/design';
 
 export const NO_TARGET_MESSAGE =
-  'No return target set — set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
+  'No return target set. Set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
 
 export const BINDING_LABEL: Record<PricingMaxPriceResponse['binding_constraint'], string> = {
   irr: 'IRR',
@@ -249,9 +249,9 @@ function SolvedBlock({ data, link }: { data: PricingMaxPriceResponse; link: Reac
   const emPrice = data.max_price_for_em;
   const solvedValue = (price: number | null, status: PricingMaxPriceResponse['irr_status']): string => {
     if (price != null) return mm(price);
-    if (status === 'not_requested') return '— not set';
+    if (status === 'not_requested') return 'not set';
     if (status === 'above_ceiling') return '≥ 2× basis';
-    return '— unreachable';
+    return 'unreachable';
   };
 
   interface Row { label: string; value: string; state: 'linked' | 'calculated'; color: string; weight: number; title: string }

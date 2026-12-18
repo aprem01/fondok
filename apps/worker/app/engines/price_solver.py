@@ -61,7 +61,7 @@ DEFAULT_TARGET_EM: float = 1.8
 
 # The 422 / ValueError copy when neither hurdle is available.
 NO_TARGET_MESSAGE: str = (
-    "No return target set — set Target Levered IRR / Target MOIC on the "
+    "No return target set. Set Target Levered IRR / Target MOIC on the "
     "Investment Profile or pass them explicitly"
 )
 
@@ -74,6 +74,7 @@ PRICE_CEILING_MULTIPLIER: float = 2.0
 # Convergence tolerances. Either side terminates the search.
 PRICE_TOLERANCE_USD: float = 50_000.0
 IRR_TOLERANCE_PCT: float = 0.0005  # 5 bp
+EM_TOLERANCE: float = 0.005  # equity multiple, in turns
 
 # The returns engine reports an IRR it cannot bracket as this ceiling (1000%).
 # It is a sentinel, not a return: a hurdle at or beyond it can never be
@@ -142,12 +143,13 @@ def _metric_at(
     price: float,
     metric: Literal["levered_irr", "equity_multiple"],
 ) -> float:
-    """The metric at ``price``; ``+inf`` where the deal needs no equity.
+    """The metric at ``price``; ``+inf`` where there is no return to read.
 
     A price so low that the deal's loan covers the whole cost has no equity
-    cheque and therefore no finite return — any hurdle is cleared there. The
-    infinity only steers the search toward a higher price; it is never
-    reported, and a reported price is always one the engines actually ran.
+    cheque and therefore no return. The infinity is NOT "the hurdle clears
+    there": it only steers the search toward a higher price, where the deal
+    can be sized. ``_bisect`` never reports a price on the strength of it:
+    a converged price is one whose own metric is finite and meets the target.
     """
     try:
         flexed = _flex_price(base, price, sizing)
@@ -192,8 +194,16 @@ def _bisect(
     flag. When unconverged after ``max_iters``, returns the bracket
     midpoint and ``converged=False``; the caller uses the no-solution
     chip rather than displaying a misleading scalar.
+
+    A converged price always meets the hurdle at that price: its own metric
+    is finite and at or above the target (within the metric tolerance). When
+    the search runs out of price room without such a price (the deal goes
+    from "cannot be sized" straight to "misses the hurdle"), it returns the
+    floor unconverged, which the caller reports as unreachable.
     """
     engine = ReturnsEngine()
+    floor = lo
+    metric_tol = IRR_TOLERANCE_PCT if metric == "levered_irr" else EM_TOLERANCE
 
     # Sanity-check the bracket: target must lie between metric(lo) and
     # metric(hi). If it doesn't, the target is unreachable in the
@@ -217,24 +227,32 @@ def _bisect(
             return lo, 1, False
         return hi, 1, False
 
+    # Whether ``lo`` is a price the engines ran AND the hurdle is met at: the
+    # only kind of price the search may hand back when it stops on price room.
+    lo_clears = math.isfinite(metric_lo) and metric_lo >= target
+
     iters = 0
     for _ in range(max_iters):
         iters += 1
         mid = (lo + hi) / 2.0
         value = _metric_at(engine, base, sizing, mid, metric)
 
-        if abs(value - target) < (
-            IRR_TOLERANCE_PCT if metric == "levered_irr" else 0.005
-        ):
+        if abs(value - target) < metric_tol:
             return mid, iters, True
         if abs(hi - lo) < PRICE_TOLERANCE_USD:
-            # Never hand back a price the deal cannot be sized at: ``hi`` is
-            # the nearest price (within tolerance) the engines actually ran.
-            return (mid if math.isfinite(value) else hi), iters, True
+            # Out of price room. The answer must itself meet the hurdle: the
+            # midpoint if it does, else the highest price seen that did. With
+            # neither, the hurdle is met at no price the deal can be sized at.
+            if math.isfinite(value) and value >= target - metric_tol:
+                return mid, iters, True
+            if lo_clears:
+                return lo, iters, True
+            return floor, iters, False
 
         # Monotone-decreasing convention: at higher prices, returns drop.
         if value > target:
             lo = mid  # we can pay more
+            lo_clears = math.isfinite(value)
         else:
             hi = mid  # we must pay less
 
@@ -345,7 +363,14 @@ def solve_max_price(
     binding: Literal["irr", "em", "both"]
     if irr_price is not None and em_price is not None:
         diff = abs(irr_price - em_price)
-        if diff < PRICE_TOLERANCE_USD:
+        if diff < PRICE_TOLERANCE_USD and irr_status == "converged" and em_status == "above_ceiling":
+            # The IRR price sits within tolerance of the ceiling and the
+            # multiple clears even there: only the IRR hurdle binds, and its
+            # solved price is the answer (not "no price clears").
+            binding, final_price, solvable = "irr", irr_price, True
+        elif diff < PRICE_TOLERANCE_USD and em_status == "converged" and irr_status == "above_ceiling":
+            binding, final_price, solvable = "em", em_price, True
+        elif diff < PRICE_TOLERANCE_USD:
             binding = "both"
             final_price = (irr_price + em_price) / 2.0
             solvable = irr_status == "converged" and em_status == "converged"
@@ -387,6 +412,7 @@ def solve_max_price(
 __all__ = [
     "DEFAULT_TARGET_EM",
     "DEFAULT_TARGET_IRR",
+    "EM_TOLERANCE",
     "IRR_CAP",
     "MAX_ITERS",
     "NO_TARGET_MESSAGE",

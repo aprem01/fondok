@@ -153,7 +153,7 @@ def solve_asking_and_bid(
             )
         else:
             message = (
-                "The Target LIRR clears even at 2x the modeled price — the bid is above the solver range"
+                "The Target LIRR clears even at 2x the modeled price, so the bid is above the solver range"
             )
 
     return AskingBidResult(

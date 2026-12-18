@@ -75,6 +75,17 @@ describe('Scenario Analysis — purchase-price grids', () => {
     expect(RESIZED_PRICE_GRID_NOTE).toMatch(/^Each purchase price is a re-sized deal:/);
   });
 
+  it('the footnote and the grid copy carry no em dash', () => {
+    fx.sensitivity = { matrices: [EXIT, PRICE], price_basis: 'resized', unavailable_matrices: [] };
+    render(<ScenarioAnalysisTab dealId="deal-1" />);
+    const note = screen.getByText(/^Each cell re-runs the full underwriting model/);
+    expect(note.textContent).toContain(
+      'Each cell re-runs the full underwriting model (operating, financing, exit and equity), holding every other Base assumption constant.',
+    );
+    expect(note.textContent).not.toContain('—');
+    for (const t of [STALE_PRICE_GRID_NOTE, STALE_LOAN_GRID_NOTE, RESIZED_PRICE_GRID_NOTE]) expect(t).not.toContain('—');
+  });
+
   it('a run carrying the marker says each purchase price is a re-sized deal', () => {
     fx.sensitivity = { matrices: [EXIT, PRICE], price_basis: 'resized', unavailable_matrices: [] };
     render(<ScenarioAnalysisTab dealId="deal-1" />);

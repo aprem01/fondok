@@ -39,7 +39,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const NO_TARGET =
-  'No return target set — set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
+  'No return target set. Set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
 
 const MAX_PRICE: PricingMaxPriceResponse = {
   deal_id: 'deal-1',
@@ -176,9 +176,22 @@ describe('Max Price Solver block — renders from the endpoint with the deal tar
     }));
     render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
     expect(await screen.findByText('No price clears the hurdles')).toBeInTheDocument();
-    expect(rowValue('Max price @ 12.0% IRR')).toBe('— unreachable');
+    expect(rowValue('Max price @ 12.0% IRR')).toBe('unreachable');
     expect(rowValue('Binding constraint')).toBe('IRR');
     expect(screen.queryByText('$206,000')).not.toBeInTheDocument();
+  });
+
+  it('an IRR price next to the ceiling with the multiple clearing shows the price, not "No price clears"', async () => {
+    maxPriceSpy.mockImplementation(async () => ({
+      ...MAX_PRICE, max_price: 79_970_703, max_price_for_irr: 79_970_703, max_price_for_em: 80_000_000,
+      irr_status: 'converged', em_status: 'above_ceiling', binding_constraint: 'irr',
+    }));
+    const { container } = render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    await screen.findByText('Binding constraint');
+    expect(screen.queryByText('No price clears the hurdles')).not.toBeInTheDocument();
+    expect(rowValue('Binding constraint')).toBe('IRR');
+    // No dash placeholder in front of a status word anywhere in the panel.
+    expect(container.textContent).not.toMatch(/— (not set|unreachable)/);
   });
 });
 
