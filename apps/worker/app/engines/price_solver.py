@@ -372,7 +372,9 @@ def solve_max_price(
             binding, final_price, solvable = "em", em_price, True
         elif diff < PRICE_TOLERANCE_USD:
             binding = "both"
-            final_price = (irr_price + em_price) / 2.0
+            # The lower of the two, never their average: the headline must
+            # clear BOTH hurdles, and a price above the lower one can miss it.
+            final_price = min(irr_price, em_price)
             solvable = irr_status == "converged" and em_status == "converged"
         elif irr_price < em_price:
             binding = "irr"
