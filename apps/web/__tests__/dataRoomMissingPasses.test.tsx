@@ -59,7 +59,7 @@ vi.mock('@/components/help/CoachMark', () => ({ CoachMark: ({ children }: { chil
 
 import DataRoomTab from '@/components/project/DataRoomTab';
 import { MissingPassChips } from '@/components/project/validation/MissingPassChips';
-import { MISSING_PASS_HELP, missingPassLabels } from '@/lib/missingPasses';
+import { MISSING_CRITIC_HELP, MISSING_PASS_HELP, missingPassLabels } from '@/lib/missingPasses';
 
 afterEach(() => {
   cleanup();
@@ -68,6 +68,9 @@ afterEach(() => {
 
 const HELP =
   'This check failed when the document was processed. Re-run extraction on this document to try again.';
+const CRITIC_HELP =
+  'The deal-level review failed when this document was processed. It clears the next time the review runs successfully, for example after re-running extraction on any document.';
+const GENERIC = 'A processing check is missing';
 const ALL = ['verification_report', 'critic_report', 'usali_score', 'report_as_of'];
 
 describe('missingPassLabels — wording', () => {
@@ -85,12 +88,33 @@ describe('missingPassLabels — wording', () => {
     expect(missingPassLabels([])).toEqual([]);
     expect(missingPassLabels(null)).toEqual([]);
     expect(missingPassLabels(undefined)).toEqual([]);
-    expect(missingPassLabels(['some_future_pass'])).toEqual([]);
+  });
+
+  it('a failed check this build cannot name gets ONE generic chip, never the raw name', () => {
+    expect(missingPassLabels(['some_future_pass'])).toEqual([
+      { pass: 'unknown', label: GENERIC, help: HELP },
+    ]);
+    // several unknown names still make one chip, after the known ones
+    expect(
+      missingPassLabels(['future_a', 'report_as_of', 'future_b', 42]).map((m) => m.label),
+    ).toEqual(['Report date missing', GENERIC]);
+    expect(missingPassLabels(ALL).map((m) => m.pass)).not.toContain('unknown');
+  });
+
+  it('the critic chip has its own help; the other three keep the document help', () => {
+    const help = Object.fromEntries(missingPassLabels(ALL).map((m) => [m.pass, m.help]));
+    expect(help).toEqual({
+      usali_score: HELP,
+      critic_report: CRITIC_HELP,
+      verification_report: HELP,
+      report_as_of: HELP,
+    });
+    expect(MISSING_CRITIC_HELP).toBe(CRITIC_HELP);
   });
 
   it('the help sentence is exact and has no em dash', () => {
     expect(MISSING_PASS_HELP).toBe(HELP);
-    for (const text of [HELP, ...missingPassLabels(ALL).map((m) => m.label)]) {
+    for (const text of [HELP, CRITIC_HELP, GENERIC, ...missingPassLabels(ALL).map((m) => m.label)]) {
       expect(text).not.toMatch(/[—–]/);
     }
   });
@@ -106,6 +130,27 @@ describe('Data Room row — missing-check marker', () => {
     expect(within(marker).queryByText('Critic review missing')).toBeNull();
     expect(within(marker).queryByText('Verification report missing')).toBeNull();
     expect(screen.getByTestId('missing-pass-usali_score').getAttribute('title')).toBe(HELP);
+  });
+
+  it('a critic-only marker does not tell the analyst to re-extract this document', () => {
+    docsState.documents = [doc('bad', { failed_passes: ['critic_report', 'usali_score'] })];
+    render(<DataRoomTab projectId="deal-uuid-1" />);
+    const critic = screen.getByTestId('missing-pass-critic_report');
+    expect(critic.getAttribute('title')).toBe(CRITIC_HELP);
+    expect(critic.getAttribute('aria-label')).toBe(`Critic review missing for bad.pdf. ${CRITIC_HELP}`);
+    const usali = screen.getByTestId('missing-pass-usali_score');
+    expect(usali.getAttribute('title')).toBe(HELP);
+    expect(usali.getAttribute('aria-label')).toBe(`USALI score missing for bad.pdf. ${HELP}`);
+  });
+
+  it('a check the web cannot name still marks the document, without the raw name', () => {
+    docsState.documents = [doc('bad', { failed_passes: ['brand_new_pass', 'another_new_pass'] })];
+    render(<DataRoomTab projectId="deal-uuid-1" />);
+    const marker = screen.getByTestId('missing-passes');
+    expect(marker.textContent).toBe(GENERIC);
+    expect(screen.getAllByTestId('missing-pass-unknown')).toHaveLength(1);
+    expect(screen.getByTestId('missing-pass-unknown').getAttribute('title')).toBe(HELP);
+    expect(document.body.innerHTML).not.toMatch(/brand_new_pass|another_new_pass/);
   });
 
   it('shows all four when all four failed', () => {
@@ -170,7 +215,11 @@ describe('MissingPassChips — detail view', () => {
     const marker = screen.getByTestId('missing-passes');
     expect(within(marker).getByText('Critic review missing')).toBeInTheDocument();
     expect(within(marker).getByText('Report date missing')).toBeInTheDocument();
-    expect(screen.getByTestId('missing-passes-help').textContent).toBe(HELP);
+    // one line per distinct help sentence among the chips shown
+    expect(screen.getAllByTestId('missing-passes-help').map((n) => n.textContent)).toEqual([
+      CRITIC_HELP,
+      HELP,
+    ]);
   });
 
   it('the detail view of a clean document shows no marker', () => {
@@ -184,6 +233,10 @@ describe('MissingPassChips — detail view', () => {
   it('prints the help sentence under the chips', () => {
     render(<MissingPassChips failedPasses={['critic_report']} docName="om.pdf" showHelp />);
     expect(screen.getByText('Critic review missing')).toBeInTheDocument();
+    expect(screen.getByTestId('missing-passes-help').textContent).toBe(CRITIC_HELP);
+    cleanup();
+    render(<MissingPassChips failedPasses={['usali_score', 'report_as_of', 'x']} docName="t12.pdf" showHelp />);
+    expect(screen.getByText(GENERIC)).toBeInTheDocument();
     expect(screen.getByTestId('missing-passes-help').textContent).toBe(HELP);
   });
 

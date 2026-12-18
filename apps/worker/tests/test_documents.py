@@ -648,8 +648,28 @@ async def test_failed_post_extraction_passes_reach_the_api_and_clear_on_rerun(
 
     monkeypatch.setattr(verification_mod, "verify_citations", _boom)
     monkeypatch.setattr(docs, "_load_critic_inputs", _aboom)
-    monkeypatch.setattr(scorer_mod, "score_extraction", _boom)
+    # USALI scoring only applies when the pipeline typed the document as
+    # P&L-family; on any other type the scorer is never called, so it cannot
+    # have failed and must not be listed. ``usali_ran`` says which it was.
+    usali_ran: list[bool] = []
+
+    def _usali_boom(*_a: object, **_k: object) -> None:
+        usali_ran.append(True)
+        _boom()
+
+    monkeypatch.setattr(scorer_mod, "score_extraction", _usali_boom)
     monkeypatch.setattr(as_of_mod, "derive_report_as_of", _boom)
+
+    # Every record carries the id of the extraction attempt that failed, so a
+    # superseded job can be told apart from the current one.
+    recorded_attempts: list[tuple[str, str | None]] = []
+    real_record = docs._record_post_pass_failure
+
+    async def _spy_record(session, **kwargs):  # type: ignore[no-untyped-def]
+        recorded_attempts.append((kwargs["pass_name"], kwargs.get("attempt_id")))
+        await real_record(session, **kwargs)
+
+    monkeypatch.setattr(docs, "_record_post_pass_failure", _spy_record)
 
     async def _doc(client: AsyncClient, doc_id: str) -> dict:
         r = await client.get(f"/deals/{deal_id}/documents")
@@ -678,12 +698,65 @@ async def test_failed_post_extraction_passes_reach_the_api_and_clear_on_rerun(
             await asyncio.sleep(0.1)
         assert rec["status"] == "EXTRACTED", rec
         assert rec["error_kind"] is None, "a failed pass is not a failed extraction"
-        # USALI scoring only applies to the P&L family: on any other type it
-        # never ran, so it cannot have failed and must not be listed.
-        usali_applies = (rec["doc_type"] or "").upper() in docs._PNL_FAMILY_DOC_TYPES
+        usali_applies = bool(usali_ran)
         assert rec["failed_passes"] == [
             "verification_report",
             "critic_report",
+            *(["usali_score"] if usali_applies else []),
+            "report_as_of",
+        ]
+
+        from sqlalchemy import text as _text
+
+        from app.database import get_session_factory
+
+        async with get_session_factory()() as s:
+            attempt = (
+                await s.execute(
+                    _text(
+                        "SELECT id FROM extraction_results WHERE document_id = :d "
+                        "ORDER BY created_at DESC LIMIT 1"
+                    ),
+                    {"d": doc_id},
+                )
+            ).scalar()
+        assert attempt is not None
+        assert recorded_attempts == [
+            (name, str(attempt)) for name in rec["failed_passes"]
+        ]
+
+        # The critic is deal-level. A SECOND document uploads while the other
+        # three passes are still broken and the critic is healthy again: the
+        # first document's critic marker clears without anyone touching it,
+        # and its other markers stay.
+        monkeypatch.undo()
+        monkeypatch.setattr(verification_mod, "verify_citations", _boom)
+        monkeypatch.setattr(scorer_mod, "score_extraction", _usali_boom)
+        monkeypatch.setattr(as_of_mod, "derive_report_as_of", _boom)
+        r = await client.post(
+            f"/deals/{deal_id}/documents/upload",
+            files={
+                "files": (
+                    "second_t12.pdf",
+                    sample_pdf_bytes + b"\n% second upload\n",
+                    "application/pdf",
+                )
+            },
+        )
+        assert r.status_code == 201, r.text
+        second_id = r.json()[0]["id"]
+        second: dict = {}
+        for _ in range(150):
+            second = await _doc(client, second_id)
+            if "report_as_of" in second["failed_passes"]:
+                break
+            assert second["status"] not in ("FAILED", "PARSE_FAILED"), second
+            await asyncio.sleep(0.1)
+        assert "critic_report" not in second["failed_passes"], second
+        assert "verification_report" in second["failed_passes"], second
+        rec = await _doc(client, doc_id)
+        assert rec["failed_passes"] == [
+            "verification_report",
             *(["usali_score"] if usali_applies else []),
             "report_as_of",
         ]

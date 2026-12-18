@@ -13,7 +13,7 @@
 
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/format';
-import { MISSING_PASS_HELP, missingPassLabels } from '@/lib/missingPasses';
+import { missingPassLabels } from '@/lib/missingPasses';
 
 const CHIP_CLS =
   'inline-flex items-center gap-1 text-[10.5px] font-medium whitespace-nowrap rounded-full ' +
@@ -33,14 +33,16 @@ export function MissingPassChips({
   onReextract?: () => void;
   /** Why a re-run cannot be asked for right now (still processing, …). */
   reextractDisabledReason?: string | null;
-  /** Also print the help sentence under the chips (detail view). In a row
-   *  it is the chip's tooltip. */
+  /** Also print the help under the chips (detail view): one line per
+   *  distinct sentence among the chips shown. In a row it is each chip's
+   *  tooltip. */
   showHelp?: boolean;
   className?: string;
 }) {
   const missing = missingPassLabels(failedPasses);
   if (missing.length === 0) return null;
   const actionable = !!onReextract && !reextractDisabledReason;
+  const helps = [...new Set(missing.map((m) => m.help))];
   return (
     <span
       data-testid="missing-passes"
@@ -53,8 +55,8 @@ export function MissingPassChips({
             type="button"
             data-testid={`missing-pass-${m.pass}`}
             onClick={onReextract}
-            title={MISSING_PASS_HELP}
-            aria-label={`${m.label} for ${docName}. ${MISSING_PASS_HELP}`}
+            title={m.help}
+            aria-label={`${m.label} for ${docName}. ${m.help}`}
             className={cn(
               CHIP_CLS,
               'hover:border-warn-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
@@ -67,7 +69,7 @@ export function MissingPassChips({
           <span
             key={m.pass}
             data-testid={`missing-pass-${m.pass}`}
-            title={MISSING_PASS_HELP}
+            title={m.help}
             className={CHIP_CLS}
           >
             <AlertTriangle size={11} aria-hidden="true" />
@@ -75,11 +77,16 @@ export function MissingPassChips({
           </span>
         ),
       )}
-      {showHelp && (
-        <span data-testid="missing-passes-help" className="basis-full text-[11.5px] text-ink-500">
-          {MISSING_PASS_HELP}
-        </span>
-      )}
+      {showHelp &&
+        helps.map((help) => (
+          <span
+            key={help}
+            data-testid="missing-passes-help"
+            className="basis-full text-[11.5px] text-ink-500"
+          >
+            {help}
+          </span>
+        ))}
     </span>
   );
 }

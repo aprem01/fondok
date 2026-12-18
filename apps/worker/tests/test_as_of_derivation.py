@@ -696,6 +696,12 @@ async def test_every_best_effort_persister_rolls_back_on_failure() -> None:
         assert "_record_post_pass_failure" in handler, (
             f"{name} records its failure before rolling back"
         )
-        assert "_clear_post_pass_failure" in src, (
+        # (the critic is deal-level: its clear covers every document of the deal)
+        clearer = (
+            "_clear_critic_failure_for_deal"
+            if name == "_persist_critic_report"
+            else "_clear_post_pass_failure"
+        )
+        assert clearer in src, (
             f"{name} never clears its failure record when it next succeeds"
         )
