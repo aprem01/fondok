@@ -1046,3 +1046,26 @@ def test_pricing_copy_has_no_em_dashes() -> None:
         "The Target LIRR clears even at 2x the modeled price, so the bid is "
         "above the solver range"
     )
+
+
+def test_when_both_hurdles_bind_the_headline_is_the_lower_price() -> None:
+    # The IRR price and the multiple price land within $50K of each other.
+    # The headline must clear both hurdles, so it is the lower of the two;
+    # their average sits above the lower price and misses that hurdle.
+    deal = sized_deal(
+        senior_loan_amount=30_000_000.0, y1_noi=2_000_000.0,
+        debt_stack_overrides={"refi_test_year": 3},
+    )
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing, target_irr=0.02, target_em=1.05,
+        rooms=200,
+    )
+    assert res.irr_status == "converged" and res.em_status == "converged"
+    assert res.binding_constraint == "both"
+    assert res.max_price_for_irr != res.max_price_for_em  # the case under test
+    lower = min(res.max_price_for_irr, res.max_price_for_em)
+    assert res.max_price == lower
+    assert res.final_price_per_key == pytest.approx(lower / 200)
+    at = ReturnsEngine().run(_flex_price(deal.returns_input, res.max_price, deal.sizing))
+    assert at.levered_irr >= 0.02 - IRR_TOLERANCE_PCT
+    assert at.equity_multiple >= 1.05 - EM_TOLERANCE

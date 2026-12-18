@@ -79,6 +79,7 @@ def sized_deal(
     exit_cap: float = 0.075,
     growth: float = 0.03,
     hold_years: int = 5,
+    debt_stack_overrides: dict[str, Any] | None = None,
     **capital_kw: Any,
 ) -> SizedDeal:
     """$40M / 200 keys / 60% LTV on price / 6% 30-year senior, by default.
@@ -106,6 +107,7 @@ def sized_deal(
         interest_only_years=0,
         noi_by_year=noi,
         hold_years=hold_years,
+        debt_stack_overrides=debt_stack_overrides,
     )
     returns_input = returns_input_at(
         capital_input, debt_input, exit_cap=exit_cap, growth=growth, noi_by_year=noi
