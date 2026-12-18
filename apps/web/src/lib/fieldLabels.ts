@@ -224,6 +224,7 @@ export const ENGINE_SECTION_LABEL: Record<string, string> = {
   'partnership.lp_additional_contributions': 'Additional contributions',
   'partnership.additional_contributions_by_year': 'Additional contributions',
   'partnership.deal_equity_multiple': 'Deal-level equity multiple',
+  'partnership.waterfall_convention': 'Waterfall rule',
   'partnership.gp_gross_contributions': 'Partner cash flows by year',
   'partnership.lp_gross_contributions': 'Partner cash flows by year',
   'partnership.gp_gross_distributions': 'Partner cash flows by year',

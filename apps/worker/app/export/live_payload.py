@@ -813,6 +813,9 @@ def _build_partnership(
             tiers.append(tier)
     if tiers:
         out["waterfall_tiers"] = tiers
+    # The engine's own stamp of the rule the tiers were split by. Absent on a
+    # run saved before it existed; the sheet then keeps the earlier wording.
+    _set(out, "waterfall_convention", partnership.get("waterfall_convention"))
     return out
 
 

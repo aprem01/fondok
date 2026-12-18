@@ -364,6 +364,20 @@ PARTNERSHIP_TIER_SHARE_NOTE = (
     "capital pro rata (pari passu), so the GP co-invest earns the same return "
     "as LP capital."
 )
+#: The same table on a run saved BEFORE the waterfall moved to pari passu (the
+#: partnership output carries no ``waterfall_convention`` stamp): its figures
+#: split each tier by class, so the sheet keeps the wording that describes
+#: them and says a re-run applies the current rule.
+PARTNERSHIP_TIER_GP_SHARE_LEGACY = "GP share of tier"
+PARTNERSHIP_TIER_LP_SHARE_LEGACY = "LP share of tier"
+PARTNERSHIP_TIER_SHARE_NOTE_LEGACY = (
+    "The GP's tier share includes its co-invest; "
+    "the promote is the GP share above its pro-rata."
+)
+PARTNERSHIP_LEGACY_WATERFALL_NOTICE = (
+    "This run was saved before the waterfall moved to pari passu. Its figures "
+    "split each tier by class. Re-run the model to apply the current rule."
+)
 #: Excel Returns / Assumptions (Sam QA round 6) — the web's two names for the
 #: two sale figures: "Net Sale Proceeds" is gross sale - selling costs (before
 #: the loan payoff, the Returns tab's definition); "Net exit proceeds" is the

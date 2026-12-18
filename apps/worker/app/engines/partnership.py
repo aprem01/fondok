@@ -252,6 +252,12 @@ class PartnershipOutputExt(PartnershipOutput):
     # funded at close; the two agree on a deal with no capital call. None when
     # nothing was contributed (no ratio to state).
     deal_equity_multiple: float | None = None
+    # The rule this run split the promote tiers by, stamped by the engine on
+    # every run. ``None`` only on an envelope saved before the stamp existed:
+    # those were split by class (a tier's GP figure was the GP's whole take),
+    # and the tab and the workbook keep the earlier wording beside them until a
+    # re-run. Never inferred from which other fields an envelope carries.
+    waterfall_convention: Literal["pari_passu"] | None = None
 
 
 def _lp_irr_to_date(
@@ -465,6 +471,9 @@ def _partnership_provenance(
         )
     return prov
 
+
+# The promote-tier rule every run is computed under and stamped with (FON-146).
+WATERFALL_CONVENTION: Literal["pari_passu"] = "pari_passu"
 
 # The GP and LP ownership shares are one two-party split: they must add up to
 # 100%. Anything past this rounding allowance is refused in words, never
@@ -1161,6 +1170,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             lp_additional_contributions=lp_additional,
             total_contributions=gp_contributed + lp_contributed,
             deal_equity_multiple=deal_equity_multiple,
+            waterfall_convention=WATERFALL_CONVENTION,
             provenance=apply_states(prov),
         )
 

@@ -80,7 +80,12 @@ function tabsOf(
  * entry NOI is labelled "earlier run" until the model is re-run — so the
  * headline must not count it among the figures that "show —".
  */
-export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set(['expense.run_rate_noi_basis']);
+export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set([
+  'expense.run_rate_noi_basis',
+  // The rule a saved partnership run split its tiers by. No figure shows a
+  // dash for it: the tab keeps the earlier wording until the re-run.
+  'partnership.waterfall_convention',
+]);
 
 /** Count of individual figures the saved run never published (markers excluded). */
 export function staleFigureCount(

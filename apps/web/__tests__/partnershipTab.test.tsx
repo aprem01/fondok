@@ -52,6 +52,8 @@ const OUTPUTS = {
       outputs: {
         gp: { partner: 'GP', contributed_equity: 1_883_668, distributions: 4_583_668, irr: 0.284, equity_multiple: 2.43 },
         lp: { partner: 'LP', contributed_equity: 16_953_008, distributions: 26_753_008, irr: 0.176, equity_multiple: 1.58 },
+        // A run under the current rule: the engine stamps every run with it.
+        waterfall_convention: 'pari_passu',
         promote_amount: 3_000_000,
         promote_earned: 3_000_000,
         gp_cash_flows: [100_000, 200_000, 300_000, 400_000, 3_583_668],
@@ -241,6 +243,11 @@ import PartnershipTab, {
   PARTNER_CASH_FLOWS_NET_ONLY_NOTE,
   DEAL_MOIC_BASIS_NOTE,
   dealMoicBasisNote,
+  LEGACY_WATERFALL_NOTICE,
+  PARI_PASSU_RULE,
+  ALLOCATION_GP_COLUMN_NOTE,
+  isLegacyWaterfallRun,
+  waterfallCopy,
 } from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
@@ -1658,5 +1665,89 @@ describe('PartnershipTab — deal-level MOIC ties to the totals on the page (FON
     expect(dealMoicBasisNote(1.94, undefined)).toBe(DEAL_MOIC_BASIS_NOTE);
     expect(dealMoicBasisNote(1.9364, 1.9401)).toBe(DEAL_MOIC_BASIS_NOTE); // both print 1.94x
     expect(dealMoicBasisNote(1.94, 1.97)).toContain('The Equity Multiple on Returns is 1.97x');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// A saved run from before the waterfall moved to pari passu was split by
+// class. The engine now stamps each run with its rule (`waterfall_convention`);
+// a complete run without the stamp keeps the earlier wording beside its
+// figures and says a re-run applies the current rule.
+// ─────────────────────────────────────────────────────────────────────────
+describe('PartnershipTab — a run saved before pari passu is not described in pari passu words', () => {
+  const notice = () => screen.queryByTestId('partnership-legacy-waterfall');
+  const pageText = () => document.body.textContent ?? '';
+
+  it('no stamp on a complete run: the notice shows and every tier label is the earlier one', () => {
+    activeOutputs = withPartnershipOutputs({ waterfall_convention: undefined });
+    render(<PartnershipTab />);
+    expect(notice()).toHaveTextContent(
+      'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.',
+    );
+    expect(LEGACY_WATERFALL_NOTICE).toBe(
+      'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.',
+    );
+    const tiers = screen.getByTestId('summary-waterfall-tiers');
+    expect(within(tiers).getByText('GP split')).toBeInTheDocument();
+    expect(within(tiers).getByText('LP split')).toBeInTheDocument();
+    expect(within(tiers).queryByText('GP promote')).toBeNull();
+    expect(within(tiers).queryByText('Pro rata to capital')).toBeNull();
+    // None of the pari passu sentences is printed as a description of these figures.
+    expect(pageText()).not.toContain(PARI_PASSU_RULE);
+    expect(pageText()).not.toContain(ALLOCATION_GP_COLUMN_NOTE);
+    expect(pageText()).not.toContain('pro rata to all capital');
+    expect(pageText()).toContain('LP split is always 100% minus GP split.');
+  });
+
+  it('the editable terms table keeps the earlier labels too, until the re-run', () => {
+    activeOutputs = withPartnershipOutputs({ waterfall_convention: undefined });
+    render(<PartnershipTab />);
+    fireEvent.click(screen.getByRole('tab', { name: /Waterfall/ }));
+    expect(screen.getByText('GP split')).toBeInTheDocument();
+    expect(screen.queryByText('GP promote')).toBeNull();
+    expect(pageText()).not.toContain(PARI_PASSU_RULE);
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('a stamped run: no notice, the current labels and the rule', () => {
+    render(<PartnershipTab />); // the default fixture is stamped pari_passu
+    expect(notice()).toBeNull();
+    const tiers = screen.getByTestId('summary-waterfall-tiers');
+    expect(within(tiers).getByText('GP promote')).toBeInTheDocument();
+    expect(within(tiers).queryByText('GP split')).toBeNull();
+    expect(pageText()).toContain(PARI_PASSU_RULE);
+  });
+
+  it('the stamp alone decides: gross streams or a deal multiple on the run do not make it current', () => {
+    activeOutputs = withPartnershipOutputs({
+      waterfall_convention: undefined,
+      deal_equity_multiple: 1.66,
+      gp_gross_contributions: [0, 0, 0, 0, 0], lp_gross_contributions: [0, 0, 0, 0, 0],
+      gp_gross_distributions: [100_000, 200_000, 300_000, 400_000, 3_583_668],
+      lp_gross_distributions: [500_000, 600_000, 700_000, 800_000, 24_153_008],
+    });
+    render(<PartnershipTab />);
+    expect(notice()).toBeInTheDocument();
+  });
+
+  it('isLegacyWaterfallRun: only a complete run without the stamp; a run that has not produced figures is not one', () => {
+    expect(isLegacyWaterfallRun(true, undefined)).toBe(true);
+    expect(isLegacyWaterfallRun(true, null)).toBe(true);
+    expect(isLegacyWaterfallRun(true, 'class_split')).toBe(true);
+    expect(isLegacyWaterfallRun(true, 'pari_passu')).toBe(false);
+    expect(isLegacyWaterfallRun(false, undefined)).toBe(false);
+  });
+
+  it('waterfallCopy: the earlier wording carries no pari passu claim and no em dash', () => {
+    const legacy = waterfallCopy(true);
+    const strings = [
+      ...Object.values(legacy).filter((v): v is string => typeof v === 'string'),
+      legacy.initialSplit('20%'), legacy.allocationNote(true), legacy.allocationNote(false),
+    ];
+    for (const text of strings) {
+      expect(text).not.toMatch(/pari passu|pro rata|—/);
+    }
+    expect(legacy.initialSplit('20%')).toBe('20% GP');
+    expect(waterfallCopy(false).initialSplit('20%')).toBe('20% GP promote, rest pro rata to all capital');
   });
 });

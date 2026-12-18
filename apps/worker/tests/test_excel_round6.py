@@ -453,6 +453,7 @@ def test_partnership_tier_table_says_promote_and_pro_rata(tmp_out: Path) -> None
     p["waterfall_tiers"] = [
         {**t, "lp_split": round(1.0 - t["gp_split"], 6)} for t in p["waterfall_tiers"]
     ]
+    p["waterfall_convention"] = "pari_passu"  # a run under the current rule
     model["partnership_engine"] = p
     ws = _workbook(tmp_out, model)["Partnership"]
     rows = _rows(ws)
@@ -485,6 +486,7 @@ def test_partnership_lp_share_prefers_the_payloads_own_split(tmp_out: Path) -> N
         {"label": "T1", "hurdle_rate": 0.10, "gp_split": 0.25, "lp_split": 0.75},
         {"label": "T2", "hurdle_rate": 0.15},  # no split at all: both say so, neither is 0
     ]
+    p["waterfall_convention"] = "pari_passu"
     model["partnership_engine"] = p
     ws = _workbook(tmp_out, model)["Partnership"]
     hdr = _rows(ws)["Tier"]
@@ -500,6 +502,7 @@ def test_review_f4_lp_share_is_never_the_complement_of_the_gp_split(tmp_out: Pat
     model = _kimpton()
     p = copy.deepcopy(model["partnership_engine"])
     p["waterfall_tiers"] = [{"label": "T1", "hurdle_rate": 0.10, "gp_split": 0.25}]
+    p["waterfall_convention"] = "pari_passu"
     model["partnership_engine"] = p
     ws = _workbook(tmp_out, model)["Partnership"]
     hdr = _rows(ws)["Tier"]

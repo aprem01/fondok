@@ -4619,6 +4619,10 @@ export interface PartnershipOutputExtras {
    *  to equity over the equity funded at close). Null when nothing was
    *  contributed; absent on runs predating it. */
   deal_equity_multiple?: number | null;
+  /** The rule the engine split the promote tiers by, stamped on every run
+   *  (`'pari_passu'`). Absent on a run saved before the stamp: that run was
+   *  split by class and keeps the earlier wording until it is re-run. */
+  waterfall_convention?: 'pari_passu' | null;
 }
 
 // ─── Document Coverage (ROADMAP #7) ─────────────────────────────────

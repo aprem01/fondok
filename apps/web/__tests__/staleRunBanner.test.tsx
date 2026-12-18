@@ -135,6 +135,17 @@ describe('StaleRunBanner', () => {
     expect(staleTabs({ expense: ['run_rate_noi_basis'], capital: ['renovation_base_usd'] })).toEqual(['CAPEX']);
   });
 
+  it('a partnership run without the waterfall rule stamp asks for a re-run, and counts no dash', () => {
+    // The tab keeps the earlier wording beside such a run; nothing shows a dash for it.
+    expect(staleRunHeadline({ partnership: ['waterfall_convention'] })).toBe(
+      'This deal’s saved model is older than the current version — the Waterfall rule on Partnership needs a re-run.',
+    );
+    expect(staleSections({ partnership: ['waterfall_convention'] })).toEqual(['Waterfall rule']);
+    expect(staleRunHeadline({ partnership: ['waterfall_convention', 'deal_equity_multiple'] })).toBe(
+      'This deal’s saved model is older than the current version — 1 figure on Partnership shows “—” until you re-run; the Waterfall rule on Partnership needs a re-run.',
+    );
+  });
+
   it('many blocks collapse to one sentence across tabs, with the count', () => {
     render(
       <StaleRunBanner

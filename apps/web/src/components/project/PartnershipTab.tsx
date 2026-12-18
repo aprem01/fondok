@@ -760,6 +760,13 @@ export default function PartnershipTab() {
   // waterfall") is only right for a COMPLETE run; a failed / queued / running
   // row has outputs null while the deal's carried split still supplies gpPct.
   const engineComplete = partnershipRow?.status === 'complete';
+  // The engine stamps the rule it split the tiers by. A complete run without
+  // the stamp was computed under the earlier class split: its figures keep the
+  // earlier wording and the tab says so until the model is re-run.
+  const legacyWaterfall = isLegacyWaterfallRun(
+    engineComplete, getEngineField<string>(outputs, 'partnership', 'waterfall_convention'),
+  );
+  const tierCopy = waterfallCopy(legacyWaterfall);
   // No row in hand (first paint, failed GET): nothing is known about the
   // engine, so the header and card notes claim nothing; the empty tables say
   // only why nothing is on screen (loading / could not be read — see
@@ -993,6 +1000,19 @@ export default function PartnershipTab() {
         {/* Half-entered terms block the run: shown where this tab reports a
             run that did not produce numbers, with the worker's sentence naming
             each tier verbatim. Amber, not red — nothing errored. */}
+        {legacyWaterfall && (
+          <div
+            role="status"
+            data-testid="partnership-legacy-waterfall"
+            style={{
+              border: `1px solid ${palette.border}`, borderLeft: `3px solid ${prov.amber}`, borderRadius: 9,
+              background: palette.surfaceTint, padding: '10px 14px', marginBottom: 14, fontSize: 12.5,
+              color: palette.ink, lineHeight: 1.5,
+            }}
+          >
+            {LEGACY_WATERFALL_NOTICE}
+          </div>
+        )}
         {notApplicable && termsIncomplete && (
           <div
             role="status"
@@ -1204,7 +1224,7 @@ export default function PartnershipTab() {
                       ? 'None configured'
                       : tierGpAt(initialPromoteIdx) == null
                         ? '—'
-                        : `${pctv(tierGpAt(initialPromoteIdx), 0)} GP promote, ${PRO_RATA_REMAINDER}`}
+                        : tierCopy.initialSplit(pctv(tierGpAt(initialPromoteIdx), 0))}
                     valueColor={initialPromoteIdx == null ? prov.muted : prov.blue}
                     note="Edit in the Waterfall tab"
                   />
@@ -1243,11 +1263,12 @@ export default function PartnershipTab() {
                 <div style={{ fontSize: 11.5, color: palette.textSecondary, lineHeight: 1.5, marginBottom: 6 }}>
                   Each distribution is allocated tier by tier between the LP investors and the GP / sponsor:
                   {/* QA round 5 — no rate until terms exist: "the preferred return", never "the — preferred return". */}
-                  capital back first, then the {has(prefRate) ? `${pctv(prefRate, 0)} ` : ''}preferred return, then the promote tiers
-                  below as LP IRR clears each hurdle. {PARI_PASSU_RULE}
+                  capital back first, then the {has(prefRate) ? `${pctv(prefRate, 0)} ` : ''}preferred return,{' '}
+                  {tierCopy.summaryIntro}
                 </div>
                 <PromoteWaterfall
                   readOnly
+                  copy={tierCopy}
                   prefRate={prefRate}
                   carriedTierList={carriedTiers}
                   hasCatchUp={hasCatchUp}
@@ -1337,6 +1358,7 @@ export default function PartnershipTab() {
                 }
               >
                 <AllocationTable
+                  incompleteStatus={tierCopy.incompleteStatus}
                   emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : emptyTableCopy}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
@@ -1346,7 +1368,7 @@ export default function PartnershipTab() {
                   // Sam QA 2026-11-27 — name a catch-up only when the
                   // waterfall has one (deal b67bfdee has none).
                   // QA round 6 — with a catch-up, say it is part of the promote figure, not added to it.
-                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return. ${ALLOCATION_GP_COLUMN_NOTE}${hasCatchUp ? ' The GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.' : ''}`}
+                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return.${tierCopy.allocationNote(hasCatchUp)}`}
                 />
               </SectionCard>
             </div>
@@ -1402,6 +1424,7 @@ export default function PartnershipTab() {
               {/* Promote Waterfall — typed tiers (ROC / Preferred / Catch-Up / Promote) */}
               <SectionCard title="Promote Waterfall">
                 <PromoteWaterfall
+                  copy={tierCopy}
                   prefRate={prefRate}
                   carriedTierList={carriedTiers}
                   hasCatchUp={hasCatchUp}
@@ -1429,6 +1452,7 @@ export default function PartnershipTab() {
                 note={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS_NOTE : allocationRows.length > 0 ? 'Calculated from the tiers above and the modeled deal cash flow' : undefined}
               >
                 <AllocationTable
+                  incompleteStatus={tierCopy.incompleteStatus}
                   emptyMessage={engineSkipped ? ALLOCATION_PREVIEW_AWAITING_TERMS : emptyTableCopy}
                   allocations={allocationRows}
                   lpTotal={lpAllocTotal}
@@ -1811,8 +1835,10 @@ const ALLOC_GRID = 'minmax(190px,1.6fr) minmax(110px,1fr) minmax(110px,1fr) minm
 // "renumber Tier N to visible order" display pass is gone with it: the name
 // carries the hurdle, not a position.
 function AllocationTable({
-  allocations, lpTotal, gpTotal, total, reconciles, footnote, emptyMessage,
+  allocations, lpTotal, gpTotal, total, reconciles, footnote, emptyMessage, incompleteStatus,
 }: {
+  /** The caption on a half-entered tier (see `waterfallCopy`). */
+  incompleteStatus: string;
   /** Empty-state copy by engine state — Skipped (any not_applicable row: no
    *  terms, or terms half-entered), queued / running, failed, envelope still
    *  loading, envelope unreadable. Absent, the default "run the engine" line
@@ -1847,7 +1873,7 @@ function AllocationTable({
   );
   const caption = (status: AllocationPreviewRow['status']): ReactNode => {
     if (status === 'reached') return null;
-    const text = status === 'incomplete' ? 'incomplete: set hurdle and GP promote' : 'not reached';
+    const text = status === 'incomplete' ? incompleteStatus : 'not reached';
     return (
       <span style={{ fontSize: 10.5, color: status === 'incomplete' ? prov.amber : palette.textFaint, whiteSpace: 'nowrap' }}>
         {text}
@@ -1956,13 +1982,99 @@ export const NEW_TIER_HINT = 'starts with no GP promote, all pro rata to capital
 export const NEW_TIER_TITLE = 'New tiers start with no GP promote, all pro rata to capital. Set the GP promote to create one.';
 export const NEW_TIER_NOTE_PROMPT =
   'A new tier seeds a hurdle and no GP promote (all pro rata to capital). Say why it belongs in the waterfall.';
+
+/** The engine stamps every run with the rule it split the tiers by. A saved
+ *  run without the stamp was computed before the waterfall moved to pari
+ *  passu: each tier was split by class (the tier's GP figure was the GP's whole
+ *  take). */
+export const WATERFALL_CONVENTION_PARI_PASSU = 'pari_passu';
+export const LEGACY_WATERFALL_NOTICE =
+  'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.';
+/** True when the run on screen has partnership figures that were NOT computed
+ *  under the pari passu rule. Read from the engine's own stamp, never inferred
+ *  from which other fields the run happens to carry. */
+export function isLegacyWaterfallRun(engineComplete: boolean, convention: unknown): boolean {
+  return engineComplete && convention !== WATERFALL_CONVENTION_PARI_PASSU;
+}
+/** Every string that names or describes a tier split. A run saved under the
+ *  earlier rule keeps the earlier wording beside its figures, in the terms
+ *  table too, until it is re-run: the page never describes class-split numbers
+ *  in pari passu words. */
+export interface WaterfallCopy {
+  gpHeader: string;
+  remainderHeader: string;
+  prefDesc: string;
+  setGp: string;
+  activate: string;
+  finalTier: string;
+  singleTier: string;
+  midTier: string;
+  footRule: string;
+  footKeep: string;
+  footReadOnly: string;
+  newTierHint: string;
+  newTierTitle: string;
+  newTierNotePrompt: string;
+  incompleteStatus: string;
+  initialSplit: (gpPct: string) => string;
+  summaryIntro: string;
+  allocationNote: (hasCatchUp: boolean) => string;
+}
+const CATCH_UP_INSIDE_PROMOTE =
+  'The GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.';
+export function waterfallCopy(legacy: boolean): WaterfallCopy {
+  if (legacy) {
+    return {
+      gpHeader: 'GP split',
+      remainderHeader: 'LP split',
+      prefDesc: 'LP preferred return on unreturned capital',
+      setGp: 'Set split',
+      activate: 'Set the hurdle and GP split to activate this tier',
+      finalTier: 'All remaining proceeds above the previous hurdle',
+      singleTier: 'Residual split. A single tier takes all remaining proceeds',
+      midTier: 'Residual split until LP IRR reaches the hurdle',
+      footRule: 'LP split is always 100% minus GP split.',
+      footKeep: 'hurdles and splits.',
+      footReadOnly: ' Hurdles and splits are edited on the Waterfall sub-tab.',
+      newTierHint: 'starts at 100% LP / 0% GP. Set the GP split to create a promote',
+      newTierTitle: 'New tiers start at 100% LP / 0% GP. Set the GP split to create a promote.',
+      newTierNotePrompt: 'A new tier seeds a hurdle and a 100% LP / 0% GP split. Say why it belongs in the waterfall.',
+      incompleteStatus: 'incomplete: set hurdle and split',
+      initialSplit: (gpPct) => `${gpPct} GP`,
+      summaryIntro: 'then the promote splits below as LP IRR clears each hurdle.',
+      allocationNote: (hasCatchUp) => (hasCatchUp ? ` ${CATCH_UP_INSIDE_PROMOTE}` : ''),
+    };
+  }
+  return {
+    gpHeader: TIER_GP_PROMOTE_HEADER,
+    remainderHeader: TIER_PRO_RATA_HEADER,
+    prefDesc: 'Preferred return on unreturned capital, paid pro rata to all capital',
+    setGp: 'Set promote',
+    activate: 'Set the hurdle and GP promote to activate this tier',
+    finalTier: `All remaining proceeds above the previous hurdle. ${TIER_SPLIT_DESC}`,
+    singleTier: `${TIER_SPLIT_DESC}. A single tier takes all remaining proceeds`,
+    midTier: `${TIER_SPLIT_DESC}, until LP IRR reaches the hurdle`,
+    footRule: `${PARI_PASSU_RULE} ${TIER_SHARES_SUM_NOTE}`,
+    footKeep: 'hurdles and promotes.',
+    footReadOnly: ' Hurdles and promotes are edited on the Waterfall sub-tab.',
+    newTierHint: NEW_TIER_HINT,
+    newTierTitle: NEW_TIER_TITLE,
+    newTierNotePrompt: NEW_TIER_NOTE_PROMPT,
+    incompleteStatus: 'incomplete: set hurdle and GP promote',
+    initialSplit: (gpPct) => `${gpPct} GP promote, ${PRO_RATA_REMAINDER}`,
+    summaryIntro: `then the promote tiers below as LP IRR clears each hurdle. ${PARI_PASSU_RULE}`,
+    allocationNote: (hasCatchUp) => ` ${ALLOCATION_GP_COLUMN_NOTE}${hasCatchUp ? ` ${CATCH_UP_INSIDE_PROMOTE}` : ''}`,
+  };
+}
 const TIER_GRID = '38px minmax(180px,1.5fr) minmax(120px,1fr) 90px 90px minmax(150px,1fr)';
 
 function PromoteWaterfall({
-  prefRate, carriedTierList, hasCatchUp, liveMode: liveModeProp, readOnly = false, overrides, editing, draft, setDraft, note, setNote,
+  copy, prefRate, carriedTierList, hasCatchUp, liveMode: liveModeProp, readOnly = false, overrides, editing, draft, setDraft, note, setNote,
   startEdit, cancelEdit, commitPct, onClearOverride,
   tierCount, tierIndices, onAddTier, onRemoveTier,
 }: {
+  /** The tier wording for the run on screen (see `waterfallCopy`). */
+  copy: WaterfallCopy;
   /** Undefined → "—" (no override, no engine pref, no term the deal carries). */
   prefRate: number | undefined;
   /** C3 — the promote bands the deal carries (assumption_sources). */
@@ -2016,7 +2128,7 @@ function PromoteWaterfall({
     {
       // QA round 5 (review B) — no rate until terms exist: "Preferred return", never "— preferred return".
       name: STRUCTURAL_TIER_NAME.preferred, hurdle: has(prefRate) ? `${pctv(prefRate, 0)} preferred return` : 'Preferred return', gp: '—', lp: '—',
-      desc: 'Preferred return on unreturned capital, paid pro rata to all capital', dot: 'calculated',
+      desc: copy.prefDesc, dot: 'calculated',
     },
   ];
   if (hasCatchUp) {
@@ -2161,7 +2273,7 @@ function PromoteWaterfall({
                 cursor: liveMode ? 'pointer' : 'default', fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {gpComplete ? fmtPct(gpFrac, 0) : 'Set promote'}
+              {gpComplete ? fmtPct(gpFrac, 0) : copy.setGp}
             </span>
           )}
         </span>
@@ -2171,12 +2283,12 @@ function PromoteWaterfall({
         <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
           <span style={{ color: incomplete ? prov.amber : palette.textFaint, lineHeight: 1.4, fontSize: 11, minWidth: 0 }}>
             {incomplete
-              ? 'Set the hurdle and GP promote to activate this tier'
+              ? copy.activate
               : openEnded
-                ? `All remaining proceeds above the previous hurdle. ${TIER_SPLIT_DESC}`
+                ? copy.finalTier
                 : last
-                  ? `${TIER_SPLIT_DESC}. A single tier takes all remaining proceeds`
-                  : `${TIER_SPLIT_DESC}, until LP IRR reaches the hurdle`}
+                  ? copy.singleTier
+                  : copy.midTier}
           </span>
           {removable && (
             <button
@@ -2212,8 +2324,8 @@ function PromoteWaterfall({
         <span>Tier</span>
         <span>Name</span>
         <span style={{ textAlign: 'right' }}>Hurdle</span>
-        <span style={{ textAlign: 'right' }}>{TIER_GP_PROMOTE_HEADER}</span>
-        <span style={{ textAlign: 'right', paddingRight: 16 }}>{TIER_PRO_RATA_HEADER}</span>
+        <span style={{ textAlign: 'right' }}>{copy.gpHeader}</span>
+        <span style={{ textAlign: 'right', paddingRight: 16 }}>{copy.remainderHeader}</span>
         <span style={{ fontWeight: 600, opacity: 0.7 }}>Description</span>
       </div>
       {structuralRows}
@@ -2242,7 +2354,7 @@ function PromoteWaterfall({
               noteTestId="add-tier-note"
             />
             <span style={{ fontSize: 11, color: palette.textMuted, maxWidth: 320, lineHeight: 1.45 }}>
-              {NEW_TIER_NOTE_PROMPT}
+              {copy.newTierNotePrompt}
             </span>
           </span>
         </div>
@@ -2254,7 +2366,7 @@ function PromoteWaterfall({
           disabled={tierCount >= MAX_TIERS}
           title={tierCount >= MAX_TIERS
             ? `Maximum ${MAX_TIERS} tiers`
-            : NEW_TIER_TITLE}
+            : copy.newTierTitle}
           style={{
             display: 'grid', gridTemplateColumns: TIER_GRID, width: '100%', textAlign: 'left',
             alignItems: 'center', gap: 0, padding: '9px 0', fontFamily: 'inherit',
@@ -2274,18 +2386,18 @@ function PromoteWaterfall({
             <span style={{ fontWeight: 400, color: palette.textMuted, marginLeft: 8 }}>
               {tierCount >= MAX_TIERS
                 ? `Maximum ${MAX_TIERS} tiers`
-                : NEW_TIER_HINT}
+                : copy.newTierHint}
             </span>
           </span>
         </button>
       )}
       <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>
-        {PARI_PASSU_RULE} {TIER_SHARES_SUM_NOTE} Hurdles are LP IRR thresholds between tiers; the final tier takes
+        {copy.footRule} Hurdles are LP IRR thresholds between tiers; the final tier takes
         everything left above the tier below it, so on a single-tier stack that tier takes all residual above the
         preferred return and its hurdle has no effect. Any tier can be removed; the remaining tiers keep their own
-        hurdles and promotes.
+        {copy.footKeep}
         {readOnly
-          ? ' Hurdles and promotes are edited on the Waterfall sub-tab.'
+          ? copy.footReadOnly
           : !liveMode && ' Waterfall editing is available on live deals.'}
       </div>
     </>

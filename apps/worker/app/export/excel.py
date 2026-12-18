@@ -103,9 +103,13 @@ from .labels import (
     NET_SALE_PROCEEDS_LABEL,
     NET_SALE_PROCEEDS_MISSING,
     NET_SALE_PROCEEDS_NOTE,
+    PARTNERSHIP_LEGACY_WATERFALL_NOTICE,
     PARTNERSHIP_TIER_GP_SHARE,
+    PARTNERSHIP_TIER_GP_SHARE_LEGACY,
     PARTNERSHIP_TIER_LP_SHARE,
+    PARTNERSHIP_TIER_LP_SHARE_LEGACY,
     PARTNERSHIP_TIER_SHARE_NOTE,
+    PARTNERSHIP_TIER_SHARE_NOTE_LEGACY,
     NOI_BEFORE_RESERVE_DEFINITION,
     NOI_HEADLINE_LABELS,
     SOLVER_STATUS_NOTE,
@@ -1535,8 +1539,13 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
     # ``engines.partnership._pari_passu_split``). The headers say so.
     ws.cell(row=row, column=1, value="Tier")
     ws.cell(row=row, column=2, value="IRR Hurdle")
-    ws.cell(row=row, column=3, value=PARTNERSHIP_TIER_GP_SHARE)
-    ws.cell(row=row, column=4, value=PARTNERSHIP_TIER_LP_SHARE)
+    # A run without the engine's ``waterfall_convention`` stamp was split by
+    # class: it keeps the wording that describes its figures.
+    legacy = bool(p) and p.get("waterfall_convention") != "pari_passu"
+    ws.cell(row=row, column=3,
+            value=PARTNERSHIP_TIER_GP_SHARE_LEGACY if legacy else PARTNERSHIP_TIER_GP_SHARE)
+    ws.cell(row=row, column=4,
+            value=PARTNERSHIP_TIER_LP_SHARE_LEGACY if legacy else PARTNERSHIP_TIER_LP_SHARE)
     _style_subhead_row(ws, row, 4)
     row += 1
     tiers = [t for t in (p.get("waterfall_tiers") or []) if isinstance(t, dict)]
@@ -1554,15 +1563,18 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
                      missing="tier carries no IRR hurdle")
         gp_split = _as_float(t.get("gp_split"))
         _write_value(ws, row, 3, gp_split, PCT_FMT, concept="partnership.waterfall.gp_split",
-                     missing="tier carries no GP promote")
+                     missing="tier carries no GP split" if legacy else "tier carries no GP promote")
         # The LP share is the payload's own ``lp_split`` (the export payload
         # carries it on every tier since 23a4ce4e). QA round 6 review (F4): no
         # complement is derived here — a tier without one refuses, never 1 - GP.
         _write_value(ws, row, 4, _as_float(t.get("lp_split")), PCT_FMT, concept="partnership.waterfall.lp_split",
-                     missing="tier carries no pro rata share")
+                     missing="tier carries no LP split" if legacy else "tier carries no pro rata share")
         row += 1
-    _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE)
+    _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE_LEGACY if legacy else PARTNERSHIP_TIER_SHARE_NOTE)
     row += 1
+    if legacy:
+        _write_note(ws, row, 1, PARTNERSHIP_LEGACY_WATERFALL_NOTICE)
+        row += 1
 
     row += 1
     ws.cell(row=row, column=1, value="Distributions Summary")
