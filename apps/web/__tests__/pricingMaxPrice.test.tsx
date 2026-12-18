@@ -351,3 +351,26 @@ describe('Pricing — an active sandbox is not applied, and the panel says so', 
     ).toBeInTheDocument();
   });
 });
+
+describe('Pricing — a deal that cannot be re-priced (dated equity draw schedule)', () => {
+  const REASON =
+    "Not available: this deal uses a dated equity draw schedule, and the schedule's dollar amounts do not re-size with price.";
+  const refuse = async (): Promise<never> => {
+    throw new WorkerError('POST /analysis/deal-1/pricing → 422', 422, JSON.stringify({ detail: REASON }));
+  };
+
+  it('Max Price Solver shows the reason and no number', async () => {
+    maxPriceSpy.mockImplementation(refuse);
+    const { container } = render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(REASON);
+    expect(container.textContent).not.toMatch(/\$/);
+  });
+
+  it('the max-price grid shows the reason, no table and no number', async () => {
+    gridSpy.mockImplementation(refuse);
+    const { container } = render(<PricingSensitivityPanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(REASON);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\$/);
+  });
+});

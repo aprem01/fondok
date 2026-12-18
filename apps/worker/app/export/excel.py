@@ -587,6 +587,12 @@ def _aggregate_wave2_3_for_excel(model: dict[str, Any]) -> dict[str, Any]:
     if not loi or not isinstance(loi, dict) or not loi.get("rendered_markdown"):
         loi = None
 
+    # ── A deal WITH a target that cannot be re-priced (dated equity draw
+    # schedule): the max price is absent for a stated reason.
+    max_price_unavailable = model.get("max_price_unavailable")
+    if not isinstance(max_price_unavailable, str) or not max_price_unavailable.strip():
+        max_price_unavailable = None
+
     return {
         "segments_by_year": segments_by_year,
         "segment_provenance": segment_provenance,
@@ -597,6 +603,7 @@ def _aggregate_wave2_3_for_excel(model: dict[str, Any]) -> dict[str, Any]:
         "max_price": max_price,
         "pricing_unavailable": pricing_unavailable,
         "grid_unavailable": grid_unavailable,
+        "max_price_unavailable": max_price_unavailable,
         "historical_baseline": baseline,
         "comp_sales": comp_sales,
         "str_forecast": str_forecast,
@@ -2053,8 +2060,13 @@ def _build_sensitivity_grid(
     max_price: dict[str, Any] | None = None,
     pricing_unavailable: str | None = None,
     grid_unavailable: str | None = None,
+    max_price_unavailable: str | None = None,
 ) -> bool:
     """Pricing Sensitivity — max-price summary + 5×5 IRR grid + 5×5 EM grid.
+
+    ``max_price_unavailable`` is the stated reason a deal with a target has
+    no max-price solve (it cannot be re-priced); the reason prints in the
+    max-price block and no solver number does.
 
     Solved only against the deal's own return targets (A3). The max-price
     block is sourced from the solver independently of the grid: an EM-only
@@ -2071,14 +2083,21 @@ def _build_sensitivity_grid(
         and c.get("exit_cap_pct") is not None
         and c.get("noi_multiplier") is not None
     ]
-    if not cells and not max_price and not pricing_unavailable and not grid_unavailable:
+    if (
+        not cells and not max_price and not pricing_unavailable
+        and not grid_unavailable and not max_price_unavailable
+    ):
         return False
 
     ws = wb.create_sheet("Pricing Sensitivity")
     if not cells and not max_price:
         ws["A1"] = "PRICING TO TARGET"
         _style_header_row(ws, 1, 4)
-        _write_note(ws, 2, 1, pricing_unavailable or grid_unavailable or "")
+        _write_note(
+            ws, 2, 1,
+            pricing_unavailable
+            or " ".join(r for r in (max_price_unavailable, grid_unavailable) if r),
+        )
         _autosize(ws, [90])
         return True
 
@@ -2108,6 +2127,12 @@ def _build_sensitivity_grid(
                 )
             ).upper(),
         )
+        row += 1
+    elif max_price_unavailable:
+        ws.cell(row=row, column=1, value="Max Price").font = Font(bold=True)
+        ws.cell(row=row, column=2, value="—")
+        row += 1
+        _write_note(ws, row, 1, max_price_unavailable)
         row += 1
     else:
         _write_value(
@@ -2788,6 +2813,7 @@ def _build_excel_sheets(
         wave["max_price"],
         wave["pricing_unavailable"],
         wave["grid_unavailable"],
+        wave["max_price_unavailable"],
     ):
         sections_included.append("Pricing Sensitivity")
     if _build_comparable_sales(wb, wave["comp_sales"]):

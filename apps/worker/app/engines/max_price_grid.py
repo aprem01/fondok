@@ -37,6 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .price_sizing import PriceSizing
 from .price_solver import (
     NO_TARGET_MESSAGE,
     MaxPriceResult,
@@ -176,6 +177,7 @@ def default_growth_axis(base: ReturnsEngineInputExt) -> list[float]:
 def run_max_price_grid(
     base_input: ReturnsEngineInputExt,
     *,
+    sizing: PriceSizing,
     target_irr: float | None,
     target_em: float | None,
     cap_axis: list[float] | None = None,
@@ -189,6 +191,9 @@ def run_max_price_grid(
     base_input:
         The canonical returns input (same object the Max Price Solver
         headline uses).
+    sizing:
+        The deal's price re-sizing, shared by every cell (the financing at a
+        price does not depend on the cell's exit cap or NOI growth).
     target_irr / target_em:
         The analyst's hurdles from the Investment Profile. Either may be
         ``None`` (single-constraint grid); both ``None`` raises.
@@ -225,7 +230,8 @@ def run_max_price_grid(
                 else flex_returns_input(base_input, exit_cap_pct=cap, noi_growth_pct=g)
             )
             res: MaxPriceResult = solve_max_price(
-                flexed, target_irr=target_irr, target_em=target_em, rooms=rooms
+                flexed, sizing=sizing, target_irr=target_irr, target_em=target_em,
+                rooms=rooms,
             )
             cells.append(
                 MaxPriceGridCell(

@@ -117,7 +117,8 @@ from ..engines import (
 )
 from ..engines.cash_flow import CashFlowStatementEngine, CashFlowStatementInput
 from ..engines.capital import JuniorDebtFunding
-from ..engines.debt import funded_junior_tranches, returns_debt_inputs
+from ..engines.debt import funded_junior_tranches
+from ..engines.price_sizing import debt_sizing_inputs, returns_financing_inputs
 from ..engines.partnership import (
     NO_PARTNERSHIP_TERMS_REASON,
     promote_tier_label,
@@ -9544,7 +9545,10 @@ def _build_input_for(
         )
         return DebtEngineInputExt(
             deal_id=deal_uuid,
-            loan_amount=capital_out.debt_amount,
+            # The senior the capital engine sized, and (FON-63) the deal basis
+            # for the multi-tranche stack's LTV / LTC — one mapping, shared
+            # with the price re-sizing every purchase-price flex runs.
+            **debt_sizing_inputs(capital_out, base.get("purchase_price")),
             ltv=base["ltv"],
             interest_rate=base["interest_rate"],
             term_years=base["term_years"],
@@ -9557,9 +9561,6 @@ def _build_input_for(
                 else []
             ),
             noi_from_expense_engine=noi_from_expense_engine,
-            # FON-63 — deal basis for the multi-tranche stack's LTV / LTC.
-            purchase_price_usd=base.get("purchase_price"),
-            total_capital_usd=getattr(capital_out, "total_capital", None),
             # FON-63 — analyst per-tranche edits (Senior rate/principal/amort,
             # activated PACE, etc.) layered over the default stack.
             debt_stack_overrides=base.get("debt_stack_overrides"),
@@ -9635,9 +9636,10 @@ def _build_input_for(
         # every sale at its own month. One mapping (``returns_debt_inputs``),
         # shared with the sensitivity financing grid. All default to the
         # single-phase values when no refi is modeled.
-        debt_returns_fields = returns_debt_inputs(
-            debt_out, fallback_loan=capital_out.debt_amount
-        )
+        # The loan funded at close and the equity ride in the same mapping
+        # (``returns_financing_inputs``), which the purchase-price flexes
+        # reuse so a cell at another price is a real re-sized deal.
+        debt_returns_fields = returns_financing_inputs(capital_out, debt_out)
         # FON-67 — date-based IRR timing: a `refi_month` override (months from
         # acquisition) places the cash-out at its actual time (month 30 → 2.5y).
         # None keeps the cash-out at its year-end, so the IRR is unchanged.
@@ -9687,9 +9689,8 @@ def _build_input_for(
             noi_from_expense_engine=noi_from_expense_engine,
             exit_noi_basis=exit_noi_basis,
             stabilized_year=stabilized_year,
-            # Every loan funded at close — the senior plus any junior tranche.
-            loan_amount=capital_out.debt_amount
-            + float(getattr(capital_out, "junior_debt_amount", 0.0) or 0.0),
+            # Loan funded at close (senior + junior), equity and every debt
+            # field the returns engine reads.
             **debt_returns_fields,
             refi_time_years=refi_time_years,
             # FON-67 — reconciliation overrides: pin the exit-year terminal NOI
@@ -9725,7 +9726,6 @@ def _build_input_for(
             # analyst-stated construction window; never changes a number.
             development_like=is_development_like(base.get(DEAL_TYPE_KEY)),
             construction_end_month=_construction_end_month(base),
-            equity=capital_out.equity_amount,
         )
 
     if engine_name == "sensitivity":
@@ -9757,14 +9757,21 @@ def _build_input_for(
         base_loan = capital_out.debt_amount
         debt_input = _build_input_for("debt", deal_id, base, accumulated)
         assert isinstance(debt_input, DebtEngineInputExt)
+        # The purchase-price grids re-size the deal per row: the capital input
+        # is what turns a price into closing costs, a loan and an equity cheque.
+        capital_input = _build_input_for("capital", deal_id, base, accumulated)
+        assert isinstance(capital_input, CapitalEngineInput)
         loan_v = _cl([base_loan * m for m in (0.9, 0.95, 1.0, 1.05, 1.1)],
                      1.0, 0.9 * total_capital)
         rate_v = _cl([a.interest_rate - 0.01, a.interest_rate - 0.005, a.interest_rate,
                       a.interest_rate + 0.005, a.interest_rate + 0.01], 0.02, 0.12)
 
         # FON-53 — the sensitivities the Scenario Analysis dropdown offers. The
-        # first six flex levers the returns engine re-prices on directly (exit
-        # cap, RevPAR growth, entry basis). The last two are true financing
+        # first two flex levers the returns engine re-prices on directly (exit
+        # cap, RevPAR growth). The four purchase-price grids re-size the deal
+        # per price row (capital + debt engines re-run: closing costs, loan,
+        # equity, debt service and payoff all follow the price) — a price is
+        # not a field the returns input can swap alone. The last two are true financing
         # grids: mode="financing" re-runs the Debt engine per cell (loan amount ×
         # rate), recomputing equity + debt service — not the flat grid you'd get
         # flexing LTV on the returns input alone.
@@ -9836,6 +9843,7 @@ def _build_input_for(
             metric="levered_irr",
             specs=specs,
             base_debt_input=debt_input,
+            base_capital_input=capital_input,
             total_capital=total_capital,
         )
 

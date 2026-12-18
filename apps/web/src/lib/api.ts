@@ -4160,7 +4160,7 @@ export type PricingTargetSource = 'deal' | 'request' | 'mixed';
 export interface PriceScenario {
   purchase_price: number | null;
   price_per_key: number | null;
-  /** Equity + loan at this price (loan held at the base case). */
+  /** Equity + loan at this price (the deal re-sized at this price: loan by its own sizing rule). */
   total_capitalization: number | null;
   equity: number | null;
   /** Price-invariant; null on a scenario that was not priced. */
@@ -4184,8 +4184,10 @@ export interface AskingVsBidResponse {
   asking_is_model_price: boolean;
   asking: PriceScenario;
   bidding: PriceScenario;
-  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling';
+  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling' | 'not_available';
   bid_message: string | null;
+  /** Why the asking set carries no returns (the deal cannot be re-priced). */
+  asking_message?: string | null;
   bid_vs_asking: number | null;
   rooms: number | null;
 }

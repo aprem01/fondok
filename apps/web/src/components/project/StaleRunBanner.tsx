@@ -80,7 +80,14 @@ function tabsOf(
  * entry NOI is labelled "earlier run" until the model is re-run — so the
  * headline must not count it among the figures that "show —".
  */
-export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set(['expense.run_rate_noi_basis']);
+export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set([
+  'expense.run_rate_noi_basis',
+  // A run saved before a purchase-price flex re-sized the loan and equity:
+  // its price grids still print numbers (flat rows), so nothing shows a dash;
+  // the grids need the re-run.
+  'sensitivity.price_basis',
+  'sensitivity.unavailable_matrices',
+]);
 
 /** Count of individual figures the saved run never published (markers excluded). */
 export function staleFigureCount(

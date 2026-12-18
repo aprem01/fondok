@@ -2014,9 +2014,17 @@ async def _pricing_sheets(
     tenant_id: str,
     *,
     rooms: int | None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, str | None]:
-    """``(sensitivity_grid, max_price, pricing_unavailable, grid_unavailable)``
-    — the Pricing panel's math, solved ONLY against the deal's own targets.
+) -> tuple[
+    dict[str, Any] | None, dict[str, Any] | None, str | None, str | None, str | None
+]:
+    """``(sensitivity_grid, max_price, pricing_unavailable, grid_unavailable,
+    max_price_unavailable)`` — the Pricing panel's math, solved ONLY against
+    the deal's own targets.
+
+    ``max_price_unavailable`` is the stated reason a deal WITH a target has no
+    max-price solve: today, a dated equity draw schedule (the deal cannot be
+    re-priced; see ``engines.price_sizing``). The IRR grid does not flex the
+    price, so it still prints.
 
     Targets come from :func:`app.api.analysis._deal_return_targets` — the
     same Investment Profile read the in-app ``/pricing/*`` routes resolve
@@ -2033,7 +2041,8 @@ async def _pricing_sheets(
     terms are template placeholders, not deal data.
     """
     try:
-        from ..api.analysis import _build_returns_input_for_deal, _deal_return_targets
+        from ..api.analysis import _build_priced_input_for_deal, _deal_return_targets
+        from ..engines.price_sizing import PriceResizeUnavailableError
         from ..engines.price_solver import solve_max_price
         from ..engines.pricing_sensitivity import run_sensitivity_grid
 
@@ -2042,7 +2051,7 @@ async def _pricing_sheets(
         )
     except Exception:
         logger.debug("live export: return-target read failed", exc_info=True)
-        return None, None, "Pricing to target not available: the deal's return targets could not be read", None
+        return None, None, "Pricing to target not available: the deal's return targets could not be read", None, None
 
     if target_irr is None and target_em is None:
         refuse(
@@ -2050,15 +2059,15 @@ async def _pricing_sheets(
             "no return target set on this deal",
             "pricing.return_target",
         )
-        return None, None, PRICING_NO_TARGET_NOTE, None
+        return None, None, PRICING_NO_TARGET_NOTE, None, None
 
     try:
-        base_input = await _build_returns_input_for_deal(
+        base_input, sizing = await _build_priced_input_for_deal(
             session, deal_id=UUID(deal_id), tenant_id=UUID(tenant_id)
         )
     except Exception:
         logger.debug("live export: pricing base input failed", exc_info=True)
-        return None, None, "Pricing to target not available: the engine chain could not be built for this deal", None
+        return None, None, "Pricing to target not available: the engine chain could not be built for this deal", None, None
 
     grid_d: dict[str, Any] | None = None
     grid_unavailable: str | None = None
@@ -2088,9 +2097,11 @@ async def _pricing_sheets(
             refuse(ReasonCode.ENGINE_SKIPPED, grid_unavailable, "pricing.sensitivity_grid")
 
     mp_d: dict[str, Any] | None = None
+    mp_unavailable: str | None = None
     try:
         mpr = solve_max_price(
             base_input,
+            sizing=sizing,
             target_irr=target_irr,
             target_em=target_em,
             rooms=rooms,
@@ -2102,11 +2113,15 @@ async def _pricing_sheets(
             mp_d["final_price_per_key"] = None
         if mp_d.get("max_price") is None:
             mp_d["final_price_per_key"] = None
+    except PriceResizeUnavailableError as exc:
+        mp_d = None
+        mp_unavailable = str(exc)
+        refuse(ReasonCode.ENGINE_SKIPPED, mp_unavailable, "pricing.max_price")
     except Exception:
         logger.debug("live export: max-price solve failed", exc_info=True)
         mp_d = None
 
-    return grid_d, mp_d, None, grid_unavailable
+    return grid_d, mp_d, None, grid_unavailable, mp_unavailable
 
 
 def _partnership_unavailable(snapshot: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -2433,9 +2448,9 @@ async def _assemble_live_payload(
         if segment_provenance:
             model["segment_provenance"] = segment_provenance
 
-        grid, max_price, pricing_unavailable, grid_unavailable = await _pricing_sheets(
-            session, deal_id, tenant_id, rooms=keys
-        )
+        (
+            grid, max_price, pricing_unavailable, grid_unavailable, max_price_unavailable,
+        ) = await _pricing_sheets(session, deal_id, tenant_id, rooms=keys)
         if grid:
             model["sensitivity_grid"] = grid
         if max_price:
@@ -2444,6 +2459,8 @@ async def _assemble_live_payload(
             model["pricing_unavailable"] = pricing_unavailable
         if grid_unavailable:
             model["sensitivity_grid_unavailable"] = grid_unavailable
+        if max_price_unavailable:
+            model["max_price_unavailable"] = max_price_unavailable
 
     # ── Deal dict (title + property/market slides). String-safe values with
     # ── "—" for absent fields so the deck never shows "None" or a fixture
