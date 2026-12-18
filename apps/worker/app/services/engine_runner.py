@@ -9876,6 +9876,16 @@ def _build_input_for(
             pref_rate=terms.pref_rate,
             waterfall=waterfall,
             cash_flows=flows,
+            # The annual walk's close draw is the annual stream's OWN Year 0
+            # (the equity at close net of deferred capital, whose later draws
+            # the year rows above already carry) — never the sized equity
+            # beside rows that charge part of it again. Equal to
+            # ``equity_amount`` on a deal with no deferred capital.
+            close_equity=(
+                max(0.0, -float(returns_out.cash_flows[0]))
+                if returns_out.cash_flows and len(returns_out.cash_flows) > 1
+                else None
+            ),
             # FON-72 — GP catch-up is opt-in per deal (analyst-set override);
             # defaults False so every existing deal's waterfall is unchanged.
             catch_up=bool(base.get("partnership_catch_up") or False),
