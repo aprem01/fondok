@@ -1137,6 +1137,12 @@ export interface WorkerDocument {
    *  passed_count, deviations}``) or just the flat deviation list. The badge
    *  + accordion normalize both. */
   usali_deviations?: WorkerUsaliPayload | WorkerUsaliDeviation[] | null;
+  /** FON-77 — post-extraction checks that FAILED on this document:
+   *  ``verification_report`` | ``critic_report`` | ``usali_score`` |
+   *  ``report_as_of``. Listed only when the check raised; a check that found
+   *  nothing, one that has not run yet, and every document processed before
+   *  the worker kept this record are all absent / empty (lib/missingPasses). */
+  failed_passes?: string[] | null;
   /** Guided-onboarding wizard signals (ROADMAP #1).
    *  - ``user_provided_doc_type`` — analyst's tag at upload time (T12, PNL_MONTHLY, …).
    *  - ``fiscal_year`` — optional year the file represents (2025, 2024, …).

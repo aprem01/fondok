@@ -1283,6 +1283,13 @@ class DocumentRecord(BaseModel):
     # returns an ISO string Pydantic coerces).
     report_as_of: date | None = None
     report_as_of_precision: str | None = None
+    # FON-77 — post-extraction passes that FAILED on this document, in
+    # pipeline order: ``verification_report`` | ``critic_report`` |
+    # ``usali_score`` | ``report_as_of``. A pass is listed only when it
+    # raised; "ran and found nothing" (no stated date, USALI not applicable)
+    # and "has not run" are both absent, as is every document processed
+    # before the record existed. Cleared when the pass next runs cleanly.
+    failed_passes: list[str] = Field(default_factory=list)
     # Guided-onboarding wizard signals (ROADMAP #1).
     #   * ``user_provided_doc_type`` — the analyst's tag at upload time
     #     (e.g. "T12", "PNL_MONTHLY", "STR_TREND"). Stays sticky even
@@ -2816,6 +2823,7 @@ def _row_to_record(row: dict[str, Any]) -> DocumentRecord:
         usali_deviations=usali_deviations,
         report_as_of=row.get("report_as_of"),
         report_as_of_precision=row.get("report_as_of_precision"),
+        failed_passes=failed_post_passes(raw_ed),
         user_provided_doc_type=user_provided_doc_type,
         fiscal_year=fiscal_year,
         misclassified=misclassified,
@@ -7018,6 +7026,13 @@ async def rescore_usali(
             },
         )
         await session.commit()
+        # FON-77 — the document now has its score: drop a recorded failure.
+        await _clear_post_pass_failure(
+            session,
+            doc_id=str(doc_id),
+            tenant_id=str(tenant_id),
+            pass_name=POST_PASS_USALI,
+        )
 
         # Phase 2.2 — re-derive the document's as-of date off the same
         # persisted extraction while we have it in hand, so a rescore
@@ -8517,6 +8532,7 @@ async def _run_extraction_pipeline_inner(
                 session,
                 deal_id=deal_id,
                 tenant_id=tenant_id,
+                doc_id=doc_id,
             )
 
             # USALI compliance scoring (ROADMAP #3) — run the 66-rule
@@ -10057,6 +10073,195 @@ async def _rollback_after_best_effort(session: AsyncSession, what: str) -> None:
         logger.exception("rollback after %s failed; session may be unusable", what)
 
 
+# ── FON-77: which post-extraction pass FAILED on a document ────────────────
+#
+# The four best-effort passes below swallow their own exception, so an upload
+# whose USALI scoring (or critic, verification, as-of dating) crashed looked
+# identical to one where everything landed. Each pass now records its failure
+# on the document, and a later run of that pass that does not fail removes it.
+#
+# Stored under ``documents.extraction_data["post_pass_failures"]``: a mapping
+# ``{pass_name: {"failed_at": iso, "error": exception type}}``. No schema
+# change: the blob is the same one that already carries the typed extraction
+# failure (``error_kind`` / ``error_message``) and every documents SELECT that
+# feeds ``DocumentRecord`` already reads it.
+#
+# Three states, and only one of them is a failure:
+#   * the pass RAISED and was swallowed            -> recorded here;
+#   * the pass ran and had nothing to write (no stated date, a document type
+#     USALI does not apply to, nothing to critique) -> nothing recorded, and a
+#     failure recorded by an earlier run is removed;
+#   * the pass has not run (still extracting, or the document predates this
+#     record)                                      -> nothing recorded.
+# Absence of a record therefore never means "failed".
+POST_PASS_VERIFICATION = "verification_report"
+POST_PASS_CRITIC = "critic_report"
+POST_PASS_USALI = "usali_score"
+POST_PASS_AS_OF = "report_as_of"
+#: The passes, in the order the pipeline runs them (also the API order).
+POST_EXTRACTION_PASSES: tuple[str, ...] = (
+    POST_PASS_VERIFICATION,
+    POST_PASS_CRITIC,
+    POST_PASS_USALI,
+    POST_PASS_AS_OF,
+)
+POST_PASS_FAILURES_KEY = "post_pass_failures"
+
+
+def _extraction_blob(raw: Any) -> dict[str, Any] | None:
+    """``documents.extraction_data`` as a dict: JSONB arrives as a dict, the
+    SQLite TEXT form is parsed, NULL is an empty blob. ``None`` when the
+    stored value is not a JSON object (never overwrite what we cannot read)."""
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return None
+        return dict(parsed) if isinstance(parsed, dict) else None
+    return None
+
+
+def failed_post_passes(raw_extraction_data: Any) -> list[str]:
+    """Names of the post-extraction passes recorded as FAILED on a document,
+    in pipeline order. Empty for a document with no record (every document
+    processed before FON-77): unknown is not failed."""
+    data = _extraction_blob(raw_extraction_data)
+    recorded = (data or {}).get(POST_PASS_FAILURES_KEY)
+    if not isinstance(recorded, dict):
+        return []
+    return [name for name in POST_EXTRACTION_PASSES if name in recorded]
+
+
+async def _record_post_pass_failure(
+    session: AsyncSession,
+    *,
+    doc_id: str | None,
+    tenant_id: str,
+    pass_name: str,
+    exc: BaseException | None = None,
+) -> None:
+    """Record that ``pass_name`` failed on this document.
+
+    Call it AFTER ``_rollback_after_best_effort``: if the pass died on a
+    database error the transaction is aborted, and on Postgres this write
+    would fail with it. It is itself best-effort and always ends its own
+    transaction (commit, or rollback on failure), so the next pass in the
+    chain gets a clean session whatever happens here.
+    """
+    if not doc_id:
+        return
+    from ..database import is_sqlite_session
+
+    try:
+        lock = "" if is_sqlite_session(session) else " FOR UPDATE"
+        row = (
+            await session.execute(
+                text(
+                    "SELECT extraction_data FROM documents "
+                    f"WHERE id = :id AND tenant_id = :tenant{lock}"
+                ),
+                {"id": str(doc_id), "tenant": str(tenant_id)},
+            )
+        ).first()
+        data = _extraction_blob(row._mapping.get("extraction_data")) if row else None
+        if data is not None:
+            recorded = data.get(POST_PASS_FAILURES_KEY)
+            failures = dict(recorded) if isinstance(recorded, dict) else {}
+            failures[pass_name] = {
+                "failed_at": _now().isoformat(),
+                "error": type(exc).__name__ if exc is not None else None,
+            }
+            data[POST_PASS_FAILURES_KEY] = failures
+            await session.execute(
+                text(
+                    "UPDATE documents SET extraction_data = :d "
+                    "WHERE id = :id AND tenant_id = :tenant"
+                ),
+                {"d": json.dumps(data), "id": str(doc_id), "tenant": str(tenant_id)},
+            )
+        await session.commit()
+    except Exception:  # the record is additive, never a gate
+        await _rollback_after_best_effort(session, f"{pass_name} failure record")
+        logger.exception(
+            "post-pass: could not record the %s failure for doc=%s",
+            pass_name,
+            doc_id,
+        )
+
+
+async def _clear_post_pass_failure(
+    session: AsyncSession,
+    *,
+    doc_id: str | None,
+    tenant_id: str,
+    pass_name: str,
+) -> None:
+    """Remove a recorded ``pass_name`` failure: the pass has now run on this
+    document without failing (it wrote its result, or correctly had nothing
+    to write), so the document is no longer missing it.
+
+    Called at the END of a pass, after its own commit. Best-effort and always
+    ends its own transaction, like the recorder. The first statement is a
+    one-row probe that reads no blob, so a document with nothing recorded (the
+    normal case) costs one cheap query and no write.
+    """
+    if not doc_id:
+        return
+    from ..database import is_sqlite_session
+
+    try:
+        binds = {"id": str(doc_id), "tenant": str(tenant_id)}
+        flagged = (
+            await session.execute(
+                text(
+                    "SELECT 1 FROM documents "
+                    "WHERE id = :id AND tenant_id = :tenant "
+                    "AND extraction_data IS NOT NULL "
+                    "AND CAST(extraction_data AS TEXT) LIKE :needle"
+                ),
+                {**binds, "needle": f"%{POST_PASS_FAILURES_KEY}%"},
+            )
+        ).first()
+        if flagged is not None:
+            lock = "" if is_sqlite_session(session) else " FOR UPDATE"
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT extraction_data FROM documents "
+                        f"WHERE id = :id AND tenant_id = :tenant{lock}"
+                    ),
+                    binds,
+                )
+            ).first()
+            data = _extraction_blob(row._mapping.get("extraction_data")) if row else None
+            recorded = (data or {}).get(POST_PASS_FAILURES_KEY)
+            if data is not None and isinstance(recorded, dict) and pass_name in recorded:
+                failures = {k: v for k, v in recorded.items() if k != pass_name}
+                if failures:
+                    data[POST_PASS_FAILURES_KEY] = failures
+                else:
+                    data.pop(POST_PASS_FAILURES_KEY, None)
+                await session.execute(
+                    text(
+                        "UPDATE documents SET extraction_data = :d "
+                        "WHERE id = :id AND tenant_id = :tenant"
+                    ),
+                    {"d": json.dumps(data), **binds},
+                )
+        await session.commit()
+    except Exception:  # additive, never a gate
+        await _rollback_after_best_effort(session, f"{pass_name} failure clear")
+        logger.exception(
+            "post-pass: could not clear the %s failure for doc=%s",
+            pass_name,
+            doc_id,
+        )
+
+
 async def _persist_verification_report(
     session: AsyncSession,
     *,
@@ -10094,6 +10299,13 @@ async def _persist_verification_report(
                 )
             )
         if not pages:
+            # Nothing to verify against is not a failed verification.
+            await _clear_post_pass_failure(
+                session,
+                doc_id=doc_id,
+                tenant_id=tenant_id,
+                pass_name=POST_PASS_VERIFICATION,
+            )
             return
         parsed_at_raw = extraction_data.get("parsed_at")
         try:
@@ -10183,12 +10395,28 @@ async def _persist_verification_report(
                 doc_id,
                 exc,
             )
+            # The report itself is committed; the promote is a refinement on
+            # top of it. Hand the next pass a clean session either way.
+            await _rollback_after_best_effort(session, "verification confidence promote")
+        await _clear_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_VERIFICATION,
+        )
     except Exception as exc:
         await _rollback_after_best_effort(session, "verification report persist")
         logger.warning(
             "verification: failed to persist report for doc=%s: %s",
             doc_id,
             exc,
+        )
+        await _record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_VERIFICATION,
+            exc=exc,
         )
 
 
@@ -10351,9 +10579,16 @@ async def _persist_usali_score(
       surfaced with ``requires_market_context=True``.
     """
     dt = (doc_type or "").upper()
-    if dt not in _PNL_FAMILY_DOC_TYPES:
-        return
-    if not fields:
+    if dt not in _PNL_FAMILY_DOC_TYPES or not fields:
+        # USALI scoring does not apply to this document. That is not a
+        # failure, and a failure recorded while the document was typed as a
+        # P&L no longer describes it.
+        await _clear_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_USALI,
+        )
         return
     try:
         # Best-effort: pull a few deal-level context fields off the
@@ -10422,50 +10657,46 @@ async def _persist_usali_score(
             len(result.deviations),
             result.inconclusive,
         )
+        await _clear_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_USALI,
+        )
     except Exception as exc:
         # Sam QA 2026-06-29 — replace silent WARN with loud surfacing:
         # 1) Full traceback in logs (not just one-line WARN)
-        # 2) Persist error_kind + error_message on the doc row so the
-        #    UI can show "USALI scoring failed — retry available" and
-        #    operators can find the doc via `WHERE error_kind LIKE 'usali_%'`
+        # 2) Record the failure on the doc row so the UI can show
+        #    "USALI score missing" (FON-77)
         # 3) report_alert at severity=error so Sentry/Slack catches it
         # The OVERALL extraction stays EXTRACTED (this is a post-extraction
         # scoring pass, not the extraction itself) — we just annotate
         # the doc with the additional failure signal.
         #
         # Roll back FIRST. If the crash came from the database the
-        # transaction is already aborted, and the annotation UPDATE below
-        # would fail too — which is precisely what the "also failed to
-        # persist error annotation" branch was catching. The annotation is
-        # the one thing an operator has to find this document by; it must
-        # not be lost to the error it is describing.
+        # transaction is already aborted, and the record below would fail
+        # with it. The record is the one thing an analyst or operator has
+        # to find this document by; it must not be lost to the error it is
+        # describing.
         await _rollback_after_best_effort(session, "usali score persist")
         logger.exception(
             "usali_score: scoring crashed for doc=%s deal=%s",
             doc_id,
             deal_id,
         )
-        try:
-            await session.execute(
-                # tenant_id predicate keeps tenant_middleware / Sentry quiet
-                # — see apps/worker/app/tenant_middleware.py.
-                text(
-                    "UPDATE documents SET "
-                    "error_kind = COALESCE(error_kind, 'usali_scorer_crash'), "
-                    "error_message = COALESCE(error_message, :msg) "
-                    "WHERE id = :id AND tenant_id = :tenant"
-                ),
-                {
-                    "msg": f"USALI scoring failed ({type(exc).__name__}): "
-                           f"{str(exc)[:300]}. "
-                           "Retry via POST /deals/<id>/documents/<doc_id>/rescore-usali",
-                    "id": doc_id,
-                    "tenant": str(tenant_id),
-                },
-            )
-            await session.commit()
-        except Exception:
-            logger.exception("usali_score: also failed to persist error annotation")
+        # FON-77 — this replaces an UPDATE of ``documents.error_kind`` /
+        # ``error_message``. Those columns have never existed (the typed
+        # failure lives inside ``extraction_data``), so that statement failed
+        # on every USALI crash, logged "also failed to persist error
+        # annotation", and on Postgres left the transaction aborted for the
+        # as-of pass that runs next.
+        await _record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_USALI,
+            exc=exc,
+        )
         try:
             from ..alerting import report_alert
 
@@ -10545,13 +10776,28 @@ async def _persist_report_as_of(
             as_of.isoformat() if as_of is not None else "UNSTATED",
             precision or "-",
         )
+        # Written, including the honest ``(None, None)`` of a document that
+        # states no date: the pass did not fail.
+        await _clear_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_AS_OF,
+        )
         return (as_of, precision)
-    except Exception:  # noqa: BLE001 — dating is additive, never a gate
+    except Exception as exc:  # noqa: BLE001 — dating is additive, never a gate
         await _rollback_after_best_effort(session, "report_as_of persist")
         logger.exception(
             "report_as_of: derivation/persist failed for doc=%s deal=%s",
             doc_id,
             deal_id,
+        )
+        await _record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_AS_OF,
+            exc=exc,
         )
         return (None, None)
 
@@ -10876,8 +11122,13 @@ async def _persist_critic_report(
     *,
     deal_id: str,
     tenant_id: str,
+    doc_id: str | None = None,
 ) -> None:
     """Run the Critic agent over the deal and persist findings.
+
+    The critic reads the whole deal, but it runs because ONE document
+    finished extracting: ``doc_id`` is that document, and it is the one that
+    carries the "critic failed" record (FON-77) when this run crashes.
 
     Best-effort: any failure logs and returns silently — the Critic is
     additive; never block the extraction pipeline on it. We re-build
@@ -10905,6 +11156,13 @@ async def _persist_critic_report(
         # to invoke, but we skip the DB write so the UI doesn't show a
         # spurious "no findings yet" entry.
         if broker is None and actuals is None:
+            # Nothing to critique is not a failed critique.
+            await _clear_post_pass_failure(
+                session,
+                doc_id=doc_id,
+                tenant_id=tenant_id,
+                pass_name=POST_PASS_CRITIC,
+            )
             return
 
         run_narrative = current_extraction_backend().critic_narrative_pass
@@ -10923,6 +11181,12 @@ async def _persist_critic_report(
         )
         out = await run_critic(critic_input, run_narrative_pass=run_narrative)
         if out.report is None:
+            await _clear_post_pass_failure(
+                session,
+                doc_id=doc_id,
+                tenant_id=tenant_id,
+                pass_name=POST_PASS_CRITIC,
+            )
             return
 
         report = out.report
@@ -11013,10 +11277,23 @@ async def _persist_critic_report(
             report.warn_count,
             report.info_count,
         )
+        await _clear_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_CRITIC,
+        )
     except Exception as exc:
         await _rollback_after_best_effort(session, "critic report persist")
         logger.warning(
             "critic: failed to persist report for deal=%s: %s", deal_id, exc
+        )
+        await _record_post_pass_failure(
+            session,
+            doc_id=doc_id,
+            tenant_id=tenant_id,
+            pass_name=POST_PASS_CRITIC,
+            exc=exc,
         )
 
 

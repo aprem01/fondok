@@ -20,6 +20,7 @@ import { isClearedForReview } from '@/lib/reviewReasons';
 import { api } from '@/lib/api';
 import { effectiveDocSubtype } from '@/lib/docSubtype';
 import { useToast } from '@/components/ui/Toast';
+import { MissingPassChips } from '@/components/project/validation/MissingPassChips';
 
 const DOC_TYPE_LABEL: Record<string, string> = {
   OM: 'Offering Memorandum', T12: 'T-12', PNL: 'P&L', PNL_MONTHLY: 'Monthly P&L',
@@ -130,6 +131,13 @@ export default function DocumentDetailPage() {
               </span>
             )}
           </div>
+          {/* FON-77 — checks that failed when this document was processed. */}
+          <MissingPassChips
+            failedPasses={doc?.failed_passes}
+            docName={doc?.filename ?? 'this document'}
+            showHelp
+            className="mt-2"
+          />
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {lowCount > 0 && (

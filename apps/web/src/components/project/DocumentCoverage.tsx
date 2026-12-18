@@ -51,6 +51,7 @@ import {
   type DocSubtype,
 } from '@/lib/docSubtype';
 import { planReextractAll, reextractEligibility } from '@/lib/reextract';
+import { MissingPassChips } from './validation/MissingPassChips';
 
 export interface CoverageFile {
   id: string;
@@ -126,6 +127,10 @@ export interface CoverageDocMeta {
    *  the re-run is in flight the stage timer measures from here, not from
    *  the original upload. */
   reextractStartedAt?: string | null;
+  /** FON-77 — the worker's ``failed_passes``: post-extraction checks that
+   *  failed on this document. Empty / absent = nothing known to be missing
+   *  (never inferred from a blank score or date). */
+  failedPasses?: string[] | null;
 }
 
 /** FON-91 — "Timed out after N min — Retry" for a watchdog-failed row.
@@ -761,6 +766,34 @@ function FileActions({
   );
 }
 
+// FON-77 — the row's "… missing" chips. Each chip is the row's own "Re-run
+// extraction" action (same confirm step, same eligibility as the ↻ button);
+// static when the host wires no re-run or the document is still processing.
+function RowMissingPasses({
+  file,
+  meta,
+  onReextract,
+  reextractBusy = false,
+}: {
+  file: CoverageFile;
+  meta?: CoverageDocMeta;
+  onReextract?: (docId: string) => void;
+  reextractBusy?: boolean;
+}) {
+  if (!meta?.failedPasses?.length) return null;
+  const disabledReason = reextractBusy
+    ? 'Sending the re-run request…'
+    : reextractEligibility(file.status).reason;
+  return (
+    <MissingPassChips
+      failedPasses={meta.failedPasses}
+      docName={file.name}
+      onReextract={onReextract ? () => onReextract(file.id) : undefined}
+      reextractDisabledReason={disabledReason}
+    />
+  );
+}
+
 // FON-41 testers (E-002 / R-041 / R-042): "Review Recommended" beside 97%
 // overall confidence never said WHY. The reason is built upstream
 // (lib/reviewReasons) from the SAME flagged list `toReview` counts — never a
@@ -856,6 +889,7 @@ function UnclassifiedRow({
           </option>
         ))}
       </select>
+      <RowMissingPasses file={file} meta={meta} onReextract={onReextract} reextractBusy={reextractBusy} />
       <div className="ml-auto flex items-center gap-3 text-[11px] tabular-nums">
         <StageBadge file={file} meta={meta} now={now} />
         {file.fields > 0 && (
@@ -1141,6 +1175,7 @@ function CoverageFileRow({
           Detected: {detectedReport}
         </span>
       )}
+      <RowMissingPasses file={file} meta={meta} onReextract={onReextract} reextractBusy={reextractBusy} />
 
       <div className="ml-auto flex items-center gap-3 text-[11px] tabular-nums">
         <StageBadge file={file} meta={meta} now={now} />
