@@ -130,8 +130,10 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
     useEngineOutputs: () => ({
       outputs: outputsRef.value, previous: null, loading: false, settled: true, lastRunAt: null,
       error: outputsRef.error,
-      refresh: outputsRef.refresh,
+      refresh: vi.fn(async () => {}),
     }),
+    // FON-132 — the card's Retry is the deal-wide refresh, the banner's own.
+    refreshEngineOutputs: outputsRef.refresh,
   };
 });
 // B1 — the worker's `assumption_sources` tags, per test. Empty = untagged.
@@ -441,6 +443,7 @@ describe('Returns section — no engine run at all', () => {
     expect(screen.queryByTestId('overview-returns-unavailable')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(outputsRef.refresh).toHaveBeenCalledTimes(1);
+    expect(outputsRef.refresh).toHaveBeenCalledWith('deal-1');
   });
 
   it('an engine failed → the banner names the engine and the reason, not "engine unavailable"', () => {

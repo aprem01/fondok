@@ -61,8 +61,20 @@ export async function refreshEngineOutputs(dealId: string): Promise<void> {
 // (`EngineReadFailedBanner`) says so whichever consumer it happened to.
 // ────────────────────────────────────────────────────────────────────
 
+/**
+ * Whether an envelope carries any figure at all. `GET /deals/{id}/engines`
+ * answers 200 with `engines: {}` for a deal whose model has never run, and a
+ * queued / running / failed / not-applicable row has `outputs` null or empty,
+ * so a non-null envelope is not proof that a figure is on screen.
+ */
+export function hasEngineFigures(outputs: EngineOutputsResponse | null | undefined): boolean {
+  return Object.values(outputs?.engines ?? {}).some(
+    (row) => row?.outputs != null && typeof row.outputs === 'object' && Object.keys(row.outputs).length > 0,
+  );
+}
+
 interface ConsumerReadState {
-  /** The last fetch failed AND an earlier good snapshot is still on screen. */
+  /** The last fetch failed AND an earlier snapshot WITH FIGURES is still on screen. */
   failedWithData: boolean;
   lastRunAt: Date | null;
 }
@@ -229,6 +241,13 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   // response for another id (the deal was switched while its fetch was in
   // flight) is dropped, never written over the new deal's state.
   const activeIdRef = useRef<string>(String(dealId));
+  // FON-132 — the number of the most recently STARTED request. Responses can
+  // land out of order (a hung background re-fetch timing out after a Retry
+  // already succeeded; an older success after a newer one), so only the
+  // latest request may write outputs / previous / error. An older response is
+  // ignored: its promise still resolves, and it settles nothing, because the
+  // latest request owns `loading` and `settled`.
+  const requestSeqRef = useRef(0);
 
   // F9 — a deal switch without a remount starts over: `settled` false and no
   // outputs, so no consumer prints the previous deal's figures (the Market
@@ -280,6 +299,9 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
     // re-sync here: a render that never committed never ran the layout effect,
     // so the ref still names the committed id.)
     if (activeIdRef.current !== id) return;
+    const seq = ++requestSeqRef.current;
+    // This request still speaks for the hook: same deal, and nothing newer started.
+    const current = () => activeIdRef.current === id && requestSeqRef.current === seq;
     if (!isWorkerConnected() || !dealId) {
       // F21 — nothing to fetch for this id: nothing is loading either.
       setLoading(false);
@@ -289,7 +311,7 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
     setLoading(true);
     try {
       const data = await api.engines.getAll(id);
-      if (activeIdRef.current !== id) return; // stale: the deal changed meanwhile
+      if (!current()) return; // stale: the deal changed, or a newer request started
       setError(null);
       // Snapshot previous before swapping.
       setPrevious(previousRef.current);
@@ -303,14 +325,14 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
       );
       if (latest > 0) setLastRunAt(new Date(latest));
     } catch (err: unknown) {
-      if (activeIdRef.current !== id) return; // stale failure: not this deal's
+      if (!current()) return; // stale failure: not this deal's, or superseded
       // Keep the last good snapshot on screen, and say the refresh failed —
       // a failed read is never dressed up as "model not run".
       setError(userMessage(err));
     } finally {
-      // A stale request settles nothing: the new id's own refresh owns
-      // `loading` and `settled` from here.
-      if (activeIdRef.current === id) {
+      // A stale request settles nothing: the new id's own refresh — or the
+      // newer request for this id — owns `loading` and `settled` from here.
+      if (current()) {
         setLoading(false);
         setSettled(true);
       }
@@ -329,12 +351,14 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   }, [dealId, refresh]);
 
   // FON-132 — tell the page-level banner when this consumer is showing an
-  // earlier run's figures because its latest read failed. Two effects on
+  // earlier run's figures because its latest read failed. An envelope with no
+  // figures in it (a never-run deal's `engines: {}`) leaves nothing stale on
+  // screen, so it raises nothing. Two effects on
   // purpose: the report has no cleanup, so a state change never passes
   // through "not failing" (which would unmount the banner mid-retry); the
   // entry is withdrawn only on unmount or a deal switch.
   const [readToken] = useState(() => Symbol('engine-outputs-consumer'));
-  const failedWithData = !switching && error != null && outputs != null;
+  const failedWithData = !switching && error != null && hasEngineFigures(outputs);
   const reportedLastRunAt = switching ? null : lastRunAt;
   useEffect(() => {
     if (!currentId) return;

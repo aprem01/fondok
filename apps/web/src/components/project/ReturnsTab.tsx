@@ -41,7 +41,7 @@ interface SensitivityMatrix {
   baseRow: number;
   baseCol: number;
 }
-import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { getEngineField, useEngineOutputs, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { asDealYears } from '@/lib/dealYears';
 import {
   stabilizedYearBlock,
@@ -115,7 +115,7 @@ const awaitingRun = (field: string) => `Awaiting model run — ${field} is not o
 export function ReturnsSection() {
   const params = useParams();
   const dealId = (params?.id as string | undefined) ?? '';
-  const { outputs, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, error: outputsError } = useEngineOutputs(dealId);
   const searchParams = useSearchParams();
   const sectionRef = useRef<HTMLElement | null>(null);
   const internalNav = useRef(false);
@@ -194,7 +194,7 @@ export function ReturnsSection() {
         />
       ) : readFailed ? (
         <SectionCard title="Returns" note="What the deal earns, and what price it can carry">
-          <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the returns" />
+          <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the returns" />
         </SectionCard>
       ) : ownedFailures.length > 0 ? null : (
         <SectionCard title="Returns" note="What the deal earns, and what price it can carry">

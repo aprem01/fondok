@@ -17,7 +17,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, Grid3x3 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { cn, fmtPct, fmtCurrency } from '@/lib/format';
-import { useEngineOutputs, getEngineField } from '@/lib/hooks/useEngineOutputs';
+import { useEngineOutputs, getEngineField, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
 
@@ -74,7 +74,7 @@ function heatBg(v: number, min: number, max: number): string {
 }
 
 export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
-  const { outputs, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, error: outputsError } = useEngineOutputs(dealId);
 
   const matrices = useMemo<SensMatrix[]>(() => {
     const raw = getEngineField<SensMatrix[]>(outputs, 'sensitivity', 'matrices');
@@ -99,7 +99,7 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
       <div className="space-y-4">
         <ScenarioIntroCard />
         {readFailed ? (
-          <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the sensitivity grids" />
+          <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the sensitivity grids" />
         ) : ownedFailures.length > 0 ? (
           <EngineFailuresBanner outputs={outputs} dealId={dealId} engines={TAB_OWNED_ENGINES.scenarios} />
         ) : (

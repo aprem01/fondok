@@ -16,7 +16,11 @@
  * refreshed, and the banner clears once none of them is still failing.
  *
  * Nothing loaded yet is NOT this banner's case: the tabs' own read-failure
- * and empty states cover a first load that failed.
+ * and empty states cover a first load that failed. Neither is an envelope
+ * with no figures in it (a never-run deal answers `engines: {}`): nothing
+ * stale is on screen, so the banner would be claiming figures that are not
+ * there. Those tabs' read-failure cards call the same deal-wide refresh, so
+ * their Retry and this one do the same thing.
  */
 
 import { useState } from 'react';
@@ -25,9 +29,9 @@ import { Card } from '@/components/ui/Card';
 import { fmtDateTime } from '@/lib/format';
 import { refreshEngineOutputs, useEngineReadFailure } from '@/lib/hooks/useEngineOutputs';
 
-export const ENGINE_READ_FAILED_HEADLINE = 'The latest engine read failed.';
+export const ENGINE_READ_FAILED_HEADLINE = 'The latest refresh of this deal’s figures failed.';
 /** No dated engine row in the snapshot: say so, never a made-up time. */
-export const ENGINE_READ_FAILED_UNDATED = 'Figures shown are from the last successful read.';
+export const ENGINE_READ_FAILED_UNDATED = 'Figures shown are from the last successful refresh.';
 export const engineReadFailedDated = (lastRunAt: Date): string =>
   `Figures shown are from ${fmtDateTime(lastRunAt)}.`;
 

@@ -128,7 +128,7 @@ let activeOutputs: EngineOutputsResponse = OUTPUTS;
 /** The hook's read state (walk-fix 9) — the tab reads these only when no
  *  partnership row is in hand. Defaults mirror a settled, healthy read. */
 const hookState: { settled: boolean; error: string | null } = { settled: true, error: null };
-const refreshOutputsSpy = vi.fn(async () => {});
+const refreshOutputsSpy = vi.hoisted(() => vi.fn(async (_dealId: string) => {}));
 function withPartnershipOutputs(patch: Record<string, unknown>): EngineOutputsResponse {
   const base = OUTPUTS as unknown as {
     engines: Record<string, unknown> & { partnership: { outputs: Record<string, unknown> } };
@@ -159,8 +159,10 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
       settled: hookState.settled,
       error: hookState.error,
       lastRunAt: null,
-      refresh: refreshOutputsSpy,
+      refresh: vi.fn(async () => {}),
     }),
+    // FON-132 — the card's Retry is the deal-wide refresh, the banner's own.
+    refreshEngineOutputs: refreshOutputsSpy,
   };
 });
 
@@ -1086,7 +1088,7 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(EMPTY_TABLE_READ_FAILED).not.toMatch(/[—–]/);
   });
 
-  it('FON-132: nothing in hand and the read failed — the tab shows the read-failure card above the tables, and its Retry calls the hook\'s refresh', () => {
+  it('FON-132: nothing in hand and the read failed — the tab shows the read-failure card above the tables, and its Retry is the deal-wide refresh the page banner uses', () => {
     activeOutputs = null as unknown as EngineOutputsResponse;
     hookState.settled = true;
     hookState.error = 'HTTP 500';
@@ -1098,6 +1100,16 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(card).getByRole('button', { name: /Retry/ }));
     expect(refreshOutputsSpy).toHaveBeenCalledTimes(1);
+    expect(refreshOutputsSpy).toHaveBeenCalledWith('deal-uuid-1');
+  });
+
+  it('FON-132: an envelope with no figures in it (a never-run deal answers engines: {}) and a failed read — the page banner stays down, so the tab shows the card and "Use Retry above" still has a Retry', () => {
+    activeOutputs = { deal_id: 'd', engines: {} } as unknown as EngineOutputsResponse;
+    hookState.settled = true;
+    hookState.error = 'HTTP 503';
+    render(<PartnershipTab />);
+    expect(screen.getAllByText(EMPTY_TABLE_READ_FAILED).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('engine-outputs-error')).toBeInTheDocument();
   });
 
   it('FON-132: an envelope in hand never shows the tab\'s own read-failure card, error or not (the page banner owns that case)', () => {

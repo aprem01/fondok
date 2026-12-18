@@ -32,8 +32,10 @@ vi.mock('@/lib/hooks/useEngineOutputs', async (importOriginal) => {
       settled: true,
       error: hoisted.error,
       lastRunAt: null,
-      refresh: hoisted.refresh,
+      refresh: vi.fn(async () => {}),
     }),
+    // FON-132 — the card's Retry is the deal-wide refresh, the banner's own.
+    refreshEngineOutputs: hoisted.refresh,
   };
 });
 vi.mock('@/lib/hooks/useEngineRun', () => ({
@@ -59,6 +61,7 @@ describe('ScenarioAnalysisTab — why there are no grids', () => {
     expect(screen.queryByText('Scenario analysis not computed')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(hoisted.refresh).toHaveBeenCalledTimes(1);
+    expect(hoisted.refresh).toHaveBeenCalledWith('deal-1');
   });
 
   it('an engine failed → the banner names the engine and the reason, not "not computed"', () => {
