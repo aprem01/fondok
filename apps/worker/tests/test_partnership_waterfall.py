@@ -645,7 +645,7 @@ def _assert_convention_independent(out: object, pref_gp: float, pref_lp: float) 
     assert out.lp_cash_flows[:4] == [900000.0, 1350000.0, 1800000.0, 2250000.0]
     assert out.gp.distributions + out.lp.distributions == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
     assert out.total_distributable == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
-    assert sum(g + l for _, g, l in rows) == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
+    assert sum(gp + lp for _, gp, lp in rows) == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
     assert out.reconciles is True
 
 
