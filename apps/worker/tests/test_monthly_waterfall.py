@@ -407,12 +407,14 @@ def test_close_date_never_moves_the_monthly_result():
         assert out.gp_cash_flows == ref.gp_cash_flows
 
 
-def test_first_promote_band_to_the_lp_hurdle_is_the_deal_terms_on_both_paths():
-    """A stack whose first band pays 100% to the LP up to a 10% LP IRR (the
-    Kimpton terms) tops the LP up out of the residual AFTER return of capital
-    and the pro-rata pref — on the annual path and the monthly path alike. So
-    a GP IRR below the LP IRR on such a stack is the band, not an accrual
-    shortfall: the review's 2026-11-29 series shows it on both paths."""
+def test_first_band_without_a_promote_is_shared_by_capital_on_both_paths():
+    """A stack whose first band carries no promote up to a 10% LP IRR (the
+    Kimpton terms) is applied AFTER return of capital and the pro-rata pref —
+    on the annual path and the monthly path alike. FON-146 (pari passu): a
+    band with no promote goes to all capital pro-rata, so the GP's 10%
+    co-invest takes 10% of it and the GP never earns less than the LP. (Until
+    FON-146 the band paid the LP alone and the GP IRR sat below the LP IRR on
+    this series.)"""
     monthly = [-10_000_000.0] + [60_000.0] * 59 + [11_500_000.0]
     annual = [720_000.0] * 4 + [60_000.0 * 11 + 11_500_000.0]
     a = PartnershipEngine().run(_mk(total_equity=10_000_000, cash_flows=annual))
@@ -421,8 +423,9 @@ def test_first_promote_band_to_the_lp_hurdle_is_the_deal_terms_on_both_paths():
     )
     for out in (a, m):
         band = next(t for t in out.tier_allocations if t.label == "Pref")
-        assert band.gp_amount == 0.0 and band.lp_amount > 0.0
-        assert out.gp.irr < out.lp.irr
+        assert band.lp_amount > 0.0
+        assert band.gp_amount == pytest.approx(0.10 * band.total_amount, rel=1e-9)
+        assert out.gp.irr >= out.lp.irr - 1e-9  # equal here: the series never reaches a promote
 
 
 # ─────────────── Review 2026-11-29 (third pass) — the exit's deal year ───────────────

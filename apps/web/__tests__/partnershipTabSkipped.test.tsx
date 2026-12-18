@@ -307,7 +307,7 @@ describe('PartnershipTab — engine Skipped (not_applicable): what the Summary s
   it('no "— preferred return" anywhere: the sentence, the Summary tier table and the Waterfall sub-tab drop the unknown rate (review-2 important B)', () => {
     const { container } = render(<PartnershipTab />);
     const summaryCard = screen.getByTestId('summary-waterfall-tiers').textContent ?? '';
-    expect(summaryCard).toContain('capital back first, then the preferred return, then the promote splits');
+    expect(summaryCard).toContain('capital back first, then the preferred return, then the promote tiers');
     // The structural tier row names the tier without a rate.
     expect(within(screen.getByTestId('summary-waterfall-tiers')).getByText('Preferred return')).toBeInTheDocument();
     expect(container.textContent).not.toContain('— preferred return');

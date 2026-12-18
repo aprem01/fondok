@@ -21,8 +21,11 @@ Sam's own figures:
        Net exit proceeds (the web's name for the after-payoff figure).
     4. Partnership — the tier column "GP Promote" printed ``gp_split``, the GP's
        WHOLE share of the band (co-invest included); the promote is only the
-       share above its pro-rata. The columns are "GP share of tier" / "LP share
-       of tier" with the sentence under the table.
+       share above its pro-rata. The columns were "GP share of tier" / "LP share
+       of tier" until FON-146 made the waterfall pari passu: ``gp_split`` is now
+       the promote itself, off the top, and the rest goes to all capital pro
+       rata. The columns are "GP promote" / "Pro rata to capital" with the
+       sentence under the table.
 """
 
 from __future__ import annotations
@@ -442,7 +445,7 @@ def test_net_sale_proceeds_and_payoff_refuse_when_the_payload_lacks_them(tmp_out
 # ═════════════════ 4. Partnership tier headers ═════════════════
 
 
-def test_partnership_tier_table_says_share_of_tier_not_promote(tmp_out: Path) -> None:
+def test_partnership_tier_table_says_promote_and_pro_rata(tmp_out: Path) -> None:
     # The export payload carries each tier's lp_split since 23a4ce4e (review F4:
     # the sheet no longer derives the complement), so the tiers state it here.
     model = _kimpton()
@@ -455,9 +458,11 @@ def test_partnership_tier_table_says_share_of_tier_not_promote(tmp_out: Path) ->
     rows = _rows(ws)
     hdr = rows["Tier"]
     assert [ws.cell(row=hdr, column=j).value for j in range(1, 5)] == [
-        "Tier", "IRR Hurdle", "GP share of tier", "LP share of tier",
+        "Tier", "IRR Hurdle", "GP promote", "Pro rata to capital",
     ]
-    assert "GP Promote" not in {c.value for row in ws.iter_rows() for c in row}
+    # The class-split headers are gone with the convention they described.
+    cells = {c.value for row in ws.iter_rows() for c in row}
+    assert "GP share of tier" not in cells and "LP share of tier" not in cells
     t1, t2 = hdr + 1, hdr + 2
     assert ws.cell(row=t1, column=1).value == "Tier 1 — Pref + Promote"
     assert ws.cell(row=t1, column=3).value == 0.20 and ws.cell(row=t1, column=4).value == 0.80
@@ -466,7 +471,9 @@ def test_partnership_tier_table_says_share_of_tier_not_promote(tmp_out: Path) ->
     # The sentence under the table, as text, directly after the last tier.
     assert rows[PARTNERSHIP_TIER_SHARE_NOTE] == t2 + 1
     assert PARTNERSHIP_TIER_SHARE_NOTE == (
-        "The GP's tier share includes its co-invest; the promote is the GP share above its pro-rata."
+        "In each tier the GP promote comes off the top and the rest goes to all "
+        "capital pro rata (pari passu), so the GP co-invest earns the same return "
+        "as LP capital."
     )
     assert ws.cell(row=t2 + 1, column=1).data_type == "s"
 
@@ -482,8 +489,8 @@ def test_partnership_lp_share_prefers_the_payloads_own_split(tmp_out: Path) -> N
     ws = _workbook(tmp_out, model)["Partnership"]
     hdr = _rows(ws)["Tier"]
     assert ws.cell(row=hdr + 1, column=3).value == 0.25 and ws.cell(row=hdr + 1, column=4).value == 0.75
-    assert ws.cell(row=hdr + 2, column=3).value == "not available: tier carries no GP split"
-    assert ws.cell(row=hdr + 2, column=4).value == "not available: tier carries no LP split"
+    assert ws.cell(row=hdr + 2, column=3).value == "not available: tier carries no GP promote"
+    assert ws.cell(row=hdr + 2, column=4).value == "not available: tier carries no pro rata share"
 
 
 def test_review_f4_lp_share_is_never_the_complement_of_the_gp_split(tmp_out: Path) -> None:
@@ -498,5 +505,5 @@ def test_review_f4_lp_share_is_never_the_complement_of_the_gp_split(tmp_out: Pat
     hdr = _rows(ws)["Tier"]
     assert ws.cell(row=hdr + 1, column=3).value == 0.25
     lp = ws.cell(row=hdr + 1, column=4)
-    assert lp.data_type == "s" and lp.value == "not available: tier carries no LP split"
+    assert lp.data_type == "s" and lp.value == "not available: tier carries no pro rata share"
     assert 0.75 not in [c.value for row in ws.iter_rows() for c in row]

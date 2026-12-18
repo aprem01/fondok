@@ -159,8 +159,8 @@ const ASSUMPTION_LABEL: Record<string, string> = {
   all_in_rate: 'All-in rate',
   io_months: 'Interest-only period',
   maturity_years: 'Maturity',
-  gp_split: 'GP split',
-  lp_split: 'LP split',
+  gp_split: 'GP promote',
+  lp_split: 'Pro rata to capital',
   pref_rate: 'Preferred return',
   hurdle_rate: 'IRR hurdle',
   catch_up_pct: 'Catch-up',
@@ -197,7 +197,7 @@ const CONTAINER_LABEL: Record<string, string> = {
  * An override key path as the assumption registry labels it:
  *   ``hold_years`` → "Hold period",
  *   ``debt_stack.tranches.1.principal_usd`` → "Debt tranche 2 · Principal",
- *   ``partnership.waterfall.1.gp_split`` → "Partnership tier 2 · GP split".
+ *   ``partnership.waterfall.1.gp_split`` → "Partnership tier 2 · GP promote".
  */
 export function assumptionKeyLabel(key: string): string {
   const segs = key.split('.').filter(Boolean);

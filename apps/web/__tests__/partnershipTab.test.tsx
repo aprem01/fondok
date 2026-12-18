@@ -598,15 +598,20 @@ describe('PartnershipTab — waterfall table polish (FON-66 §2)', () => {
     expect(screen.getByTestId('add-tier-note')).toBeInTheDocument();
   });
 
-  it('keeps GP split and LP split as two independently editable columns', async () => {
+  it('keeps the GP promote and the pro rata share as two columns (FON-146 names)', async () => {
     // FOUNDER DECISION — Sam's optional "consider presenting each economic
     // split together (20% GP / 80% LP)" is DECLINED: two right-aligned numeric
     // columns scan down a table better than a combined string, and both halves
     // are independently editable, so collapsing them would cost an edit target
     // to save a column.
     await openWaterfall();
-    expect(screen.getByText('GP split')).toBeInTheDocument();
-    expect(screen.getByText('LP split')).toBeInTheDocument();
+    // FON-146 (pari passu): the GP figure is the promote, the other is the
+    // share that goes to all capital pro rata. The class-split names are gone.
+    expect(screen.getByText('GP promote')).toBeInTheDocument();
+    expect(screen.getByText('Pro rata to capital')).toBeInTheDocument();
+    expect(screen.queryByText('GP split')).toBeNull();
+    expect(screen.queryByText('LP split')).toBeNull();
+    expect(screen.getByText(/In each promote tier the GP promote comes off the top and the rest goes to all capital pro rata \(pari passu\), so the GP co-invest earns the same return as LP capital\. The pro rata share is always 100% minus the GP promote\./)).toBeInTheDocument();
     expect(screen.queryByText(/\d+%\s*GP\s*\/\s*\d+%\s*LP/)).not.toBeInTheDocument();
   });
 });
@@ -658,7 +663,7 @@ describe('PartnershipTab — promote tier name agrees with its hurdle cell (FON-
     expect(within(tiers).queryByText('Until 12% LP IRR')).toBeNull();
     expect(within(tiers).queryByText(/Promote — above/)).toBeNull();
     // The dollar waterfall keys the same band by the worker's label.
-    expect(within(tiers).getByText('Residual split — a single tier takes all remaining proceeds')).toBeInTheDocument();
+    expect(within(tiers).getByText('GP promote first, then the rest pro rata to all capital. A single tier takes all remaining proceeds')).toBeInTheDocument();
   });
 
   it('every capped band names the hurdle its cell shows; the open-ended top band names the previous one', async () => {
@@ -669,7 +674,7 @@ describe('PartnershipTab — promote tier name agrees with its hurdle cell (FON-
     expect(within(tiers).getByText('Promote — above 13% LP IRR')).toBeInTheDocument();
     expect(within(tiers).getByText('Until 18% LP IRR')).toBeInTheDocument();
     expect(within(tiers).queryByText('Promote — above 18% LP IRR')).toBeNull();
-    expect(within(tiers).getByText('All remaining proceeds above the previous hurdle')).toBeInTheDocument();
+    expect(within(tiers).getByText('All remaining proceeds above the previous hurdle. GP promote first, then the rest pro rata to all capital')).toBeInTheDocument();
   });
 });
 
@@ -829,8 +834,8 @@ describe('PartnershipTab — Summary shows the distribution waterfall (FON-66 / 
 
     // Column heads + the typed structural tiers.
     expect(within(tiers).getByText('Hurdle')).toBeInTheDocument();
-    expect(within(tiers).getByText('GP split')).toBeInTheDocument();
-    expect(within(tiers).getByText('LP split')).toBeInTheDocument();
+    expect(within(tiers).getByText('GP promote')).toBeInTheDocument();
+    expect(within(tiers).getByText('Pro rata to capital')).toBeInTheDocument();
     expect(within(tiers).getByText('Tier I — Return of Capital')).toBeInTheDocument();
     expect(within(tiers).getByText('Tier II — Preferred Return')).toBeInTheDocument();
     expect(within(tiers).getByText('Tier III — GP Catch-Up')).toBeInTheDocument();
@@ -838,8 +843,8 @@ describe('PartnershipTab — Summary shows the distribution waterfall (FON-66 / 
     // hurdle (the worker's "Tier 2 (>13%)"), not above its own entered hurdle.
     expect(within(tiers).getByText('Promote — above 13% LP IRR')).toBeInTheDocument();
     expect(within(tiers).getByText('Until 13% LP IRR')).toBeInTheDocument();
-    expect(within(tiers).getAllByText('35%').length).toBeGreaterThan(0); // GP split
-    expect(within(tiers).getAllByText('65%').length).toBeGreaterThan(0); // LP split = 100% − GP
+    expect(within(tiers).getAllByText('35%').length).toBeGreaterThan(0); // GP promote
+    expect(within(tiers).getAllByText('65%').length).toBeGreaterThan(0); // pro rata to capital = 100% − GP promote
 
     // ABOVE the partner-return KPIs.
     const partnerReturns = screen.getByText('Partner Returns');
@@ -853,7 +858,7 @@ describe('PartnershipTab — Summary shows the distribution waterfall (FON-66 / 
     await within(tiers).findByText('Until 13% LP IRR');
     expect(within(tiers).queryByRole('button', { name: /Add tier/ })).toBeNull();
     expect(within(tiers).queryByRole('button', { name: /Remove promote tier/ })).toBeNull();
-    expect(within(tiers).getByText(/Hurdles and splits are edited on the Waterfall sub-tab/)).toBeInTheDocument();
+    expect(within(tiers).getByText(/Hurdles and promotes are edited on the Waterfall sub-tab/)).toBeInTheDocument();
     // Clicking a hurdle on the Summary opens no editor and PATCHes nothing.
     fireEvent.click(within(tiers).getByText('Until 13% LP IRR'));
     expect(tiers.querySelector('input')).toBeNull();
@@ -976,13 +981,13 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
   });
 
   it('half-entered tiers → the blocked-run notice naming each tier, verbatim', () => {
-    const message = 'partnership terms incomplete on this deal: Tier 2 has a GP split but no hurdle; Tier 4 has a hurdle but no GP / LP split';
+    const message = 'partnership terms incomplete on this deal: Tier 2 has a GP promote but no hurdle; Tier 4 has a hurdle but no GP promote';
     activeOutputs = withPartnershipRow({
       status: 'not_applicable',
       error: null,
       not_applicable: {
         engine: 'partnership', reason: 'awaiting_analyst', message,
-        missing: [], incomplete: ['Tier 2 has a GP split but no hurdle', 'Tier 4 has a hurdle but no GP / LP split'],
+        missing: [], incomplete: ['Tier 2 has a GP promote but no hurdle', 'Tier 4 has a hurdle but no GP promote'],
       },
     });
     render(<PartnershipTab />);
@@ -1133,7 +1138,7 @@ describe('PartnershipTab — one-tier stack: preview name + Initial Promote Spli
     sources.payload = ONE_TIER_PAYLOAD;
     activeOutputs = ONE_TIER_RUN;
     renderWithSources();
-    await waitFor(() => expect(rowFor('Initial Promote Split')).toHaveTextContent('20% GP'));
+    await waitFor(() => expect(rowFor('Initial Promote Split')).toHaveTextContent('20% GP promote, rest pro rata to all capital'));
     expect(rowFor('Initial Promote Split')).not.toHaveTextContent('—');
     expect(rowFor('Additional Hurdles')).toHaveTextContent('None');
     expect(rowFor('Additional Hurdles')).not.toHaveTextContent('12%');
@@ -1240,7 +1245,7 @@ describe('PartnershipTab — Allocation Preview footnote names the catch-up only
   it('with a catch-up tier: the catch-up is named as part of the promote figure, never as an addition (QA round 6)', () => {
     render(<PartnershipTab />);
     expect(footnote()).toHaveTextContent(
-      'Allocation of all projected distributions across the 5-year hold. The promote applies only to residual proceeds above the preferred return; the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
+      'Allocation of all projected distributions across the 5-year hold. The promote applies only to residual proceeds above the preferred return. In a promote tier the GP column is the promote plus the GP co-invest share of the rest. The GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
     );
     expect(footnote()).not.toHaveTextContent('preferred return and catch-up');
   });
@@ -1414,7 +1419,7 @@ describe('PartnershipTab — promote composition + single-tier hurdle (QA round 
     // The GP card note and the preview footnote no longer read as additive.
     expect(screen.getByText(/Co-invest of 10% plus the promote earned through the waterfall — one figure that already includes the GP catch-up\./)).toBeInTheDocument();
     expect(screen.getByText(/Allocation of all projected distributions/)).toHaveTextContent(
-      'the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
+      'The GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.',
     );
     expect(screen.getByText(/Allocation of all projected distributions/)).not.toHaveTextContent('preferred return and catch-up');
   });

@@ -319,10 +319,10 @@ async def test_a_half_entered_tier_blocks_the_waterfall_and_is_named() -> None:
     assert part["status"] == "not_applicable"
     rec = part["not_applicable"]
     assert rec["reason"] == "awaiting_analyst"
-    assert rec["incomplete"] == ["Tier 7 has a GP split but no hurdle"]
+    assert rec["incomplete"] == ["Tier 7 has a GP promote but no hurdle"]
     assert rec["missing"] == []
     assert rec["message"] == (
-        "partnership terms incomplete on this deal: Tier 7 has a GP split but no hurdle"
+        "partnership terms incomplete on this deal: Tier 7 has a GP promote but no hurdle"
     )
 
 
@@ -344,10 +344,10 @@ def test_no_complete_tier_names_every_half_entered_tier() -> None:
     assert terms.missing == ("tiers",)
     assert terms.refusal_message() == (
         "partnership terms incomplete on this deal: no complete promote tier; "
-        "Tier 1 has a hurdle but no GP / LP split; "
-        "Tier 3 has an LP split but no hurdle; "
-        "Tier 4's terms are not valid (the hurdle must be 0–100% and the GP and "
-        "LP splits must sum to 100%)"
+        "Tier 1 has a hurdle but no GP promote; "
+        "Tier 3 has a pro rata share but no hurdle; "
+        "Tier 4's terms are not valid (the hurdle must be 0–100% and the GP "
+        "promote and the pro rata share must sum to 100%)"
     )
 
 

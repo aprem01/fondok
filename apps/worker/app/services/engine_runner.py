@@ -4555,7 +4555,7 @@ class PartnershipTerms:
 
     ``missing`` lists the term groups (``split`` / ``pref_rate`` / ``tiers``)
     the deal does not carry (``tiers`` = no COMPLETE promote tier).
-    ``incomplete`` names each half-entered tier ("Tier 3 has a GP split but no
+    ``incomplete`` names each half-entered tier ("Tier 3 has a GP promote but no
     hurdle"). The engine runs only when both are empty: a half-entered tier
     is never silently dropped from the stack.
     """
@@ -4649,12 +4649,14 @@ def _incomplete_tiers(
             continue
         name = f"Tier {idx + 1}"
         if has_h and not (has_gp or has_lp):
-            out.append(f"{name} has a hurdle but no GP / LP split")
+            out.append(f"{name} has a hurdle but no GP promote")
             continue
         if not has_h:
             split = (
-                "GP and LP splits" if has_gp and has_lp
-                else "a GP split" if has_gp else "an LP split"
+                # FON-146 — a tier's two figures are the GP promote and the
+                # share that goes to all capital pro rata.
+                "a GP promote and a pro rata share" if has_gp and has_lp
+                else "a GP promote" if has_gp else "a pro rata share"
             )
             out.append(f"{name} has {split} but no hurdle")
             continue
@@ -4665,7 +4667,7 @@ def _incomplete_tiers(
         except (ValueError, TypeError):
             out.append(
                 f"{name}'s terms are not valid (the hurdle must be 0–100% and "
-                "the GP and LP splits must sum to 100%)"
+                "the GP promote and the pro rata share must sum to 100%)"
             )
     return out
 

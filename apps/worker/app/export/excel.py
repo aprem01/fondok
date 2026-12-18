@@ -1530,9 +1530,9 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
     ws.cell(row=row, column=1, value="Waterfall Tiers")
     _style_header_row(ws, row, 4)
     row += 1
-    # Sam QA round 6 — the column read "GP Promote" but printed ``gp_split``,
-    # the GP's WHOLE share of the band (co-invest included; see
-    # ``engines.partnership`` — the promote is only the share above pro-rata).
+    # FON-146 (pari passu) — ``gp_split`` is the GP PROMOTE, off the top of the
+    # band; ``lp_split`` is the rest, shared pro rata by all capital (see
+    # ``engines.partnership._pari_passu_split``). The headers say so.
     ws.cell(row=row, column=1, value="Tier")
     ws.cell(row=row, column=2, value="IRR Hurdle")
     ws.cell(row=row, column=3, value=PARTNERSHIP_TIER_GP_SHARE)
@@ -1554,12 +1554,12 @@ def _build_partnership(wb: Workbook, model: dict[str, Any]) -> None:
                      missing="tier carries no IRR hurdle")
         gp_split = _as_float(t.get("gp_split"))
         _write_value(ws, row, 3, gp_split, PCT_FMT, concept="partnership.waterfall.gp_split",
-                     missing="tier carries no GP split")
+                     missing="tier carries no GP promote")
         # The LP share is the payload's own ``lp_split`` (the export payload
         # carries it on every tier since 23a4ce4e). QA round 6 review (F4): no
         # complement is derived here — a tier without one refuses, never 1 - GP.
         _write_value(ws, row, 4, _as_float(t.get("lp_split")), PCT_FMT, concept="partnership.waterfall.lp_split",
-                     missing="tier carries no LP split")
+                     missing="tier carries no pro rata share")
         row += 1
     _write_note(ws, row, 1, PARTNERSHIP_TIER_SHARE_NOTE)
     row += 1

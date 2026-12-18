@@ -1360,7 +1360,7 @@ export function isTerminalEngineStatus(status: string | null | undefined): boole
 /** Why an engine row is `not_applicable` (worker `EngineNotApplicable`).
  *  `reason` is `not_applicable` (the deal carries none of the terms) or
  *  `awaiting_analyst` (some are entered; `incomplete` names each half-entered
- *  item, e.g. "Tier 3 has a GP split but no hurdle"). `message` is the
+ *  item, e.g. "Tier 3 has a GP promote but no hurdle"). `message` is the
  *  sentence the UI prints verbatim. */
 export interface EngineNotApplicable {
   engine: string;

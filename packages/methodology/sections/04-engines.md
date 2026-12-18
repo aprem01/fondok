@@ -32,8 +32,9 @@ reads one consistent snapshot.
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds
   to unreturned capital, and is reported as additional contributions. Return of capital and the
-  preferred return go to all contributed equity pro-rata — the GP's co-invest is paid alongside the
-  LP's capital, not through the promote — and the promote is paid on top. The waterfall runs monthly
+  preferred return go to all contributed equity pro-rata, and each promote tier is pari passu: the
+  GP's promote comes off the top and the rest goes to all capital pro-rata, so the GP's co-invest
+  earns the same return as LP capital. The waterfall runs monthly
   by default, on the same monthly cash flows and the same month grid as the deal IRR, so the partner
   IRRs differ from it by the waterfall alone and an investor can reconcile the two;
   the Partnership and Cash Flow tabs say so beside the figures, and say when a run fell back to
@@ -172,10 +173,10 @@ beside each split part; a run that published no breakdown says so rather than sh
 <!-- source: apps/worker/app/engines/partnership.py (NO_PARTNERSHIP_TERMS_REASON), apps/worker/app/services/engine_runner.py (partnership_terms, _incomplete_tiers, STATUS_NOT_APPLICABLE, _partnership_terms_view, OPTIONAL_WHEN_NOT_APPLICABLE), apps/worker/app/api/deals.py (assumption_sources partnership.*) -->
 The waterfall runs only on partnership terms the deal carries — from an uploaded partnership / JV
 document or entered on the Partnership tab: the GP / LP equity split (one side derives the other),
-the preferred return and at least one promote tier (a hurdle and a split). Without them the
+the preferred return and at least one promote tier (a hurdle and a GP promote). Without them the
 Partnership engine reports **not applicable — “no partnership terms on this deal”** — a neutral
 status, never an engine error. When only some are entered it names what is missing, and a tier
-entered by half blocks the waterfall and is named (“Tier 3 has a GP split but no hurdle”) rather
+entered by half blocks the waterfall and is named (“Tier 3 has a GP promote but no hurdle”) rather
 than being dropped from the stack. The Partnership sheet of the Excel export states the same
 reason, and the Cash Flow statement runs without distribution lines and says why. No benchmark
 waterfall is ever applied in their place.
@@ -194,11 +195,18 @@ capital to all equity pro-rata: the GP's co-invest and the LP's capital are paid
 other (pari passu), by their share of the equity. The preferred return accrues on each partner's
 unreturned capital — the GP's co-invest included — and is paid pro-rata the same way. Only after
 capital and the preferred return are paid does the GP catch-up (when the deal has one) and then
-the promote apply: the promote tiers split what is left by each tier's GP / LP split, stepping up
-a tier as the cumulative LP IRR clears its hurdle. The GP's promote is therefore paid on top of a
-co-invest that earns the same return as the LP's capital; it is never the only way the co-invest is
-paid. This is the one rule for both the monthly and the yearly waterfall (decided 2026-11-27; it
-replaces a source-model convention that paid the GP co-invest only through the promote bands).
+the promote apply, stepping up a tier as the cumulative LP IRR clears its hurdle. The promote tiers
+are **pari passu**: in each tier the GP takes the tier's promote share off the top, and the rest
+goes to all capital pro-rata, the GP's co-invest included. On an 80 / 20 tier with a 10% GP
+co-invest the GP receives 28% of the tier (the 20% promote plus 10% of the remaining 80%) and the
+LP 72%. A tier's split, whether read from a partnership document or entered on the Partnership tab,
+is always the promote split: the GP figure is the promote and the other figure is the share that
+goes to all capital. With no GP co-invest the two readings are the same. A tier with no promote
+goes to all capital pro-rata. The catch-up, when the deal has one, is unchanged: it pays the GP until
+its catch-up equals the promote share measured against the LP's preferred return. Hurdles are tested on the LP IRR, which is also the return the GP's co-invest earns before
+promote. This is the one rule for both the monthly and the yearly waterfall (pro-rata capital and
+preferred return decided 2026-11-27; pari passu promote tiers decided 2026-12-17, replacing a
+class split in which a tier's GP share was the GP's whole take, co-invest included).
 
 <!-- source: apps/worker/app/engines/partnership.py (PartnershipEngine._walk, _run_monthly, _monthly_pref_accrual, _rollup_by_year), apps/worker/app/services/engine_runner.py (partnership input: period, waterfall_period) -->
 **Timing.** The waterfall runs monthly by default: on the same monthly cash flows as the deal IRR
@@ -220,10 +228,9 @@ schedule marks that year as the exit). Those sums can differ from the statement'
 Equity, which is the annual series, on a deal with an off-cycle exit, a dated equity draw
 schedule, deferred capital, or a stored acquisition month offset on a deal without a close date
 (calendar-stub years), and the row says so. Rows that do not add up to the levered cash flow the
-waterfall ran on are withheld with the reason rather than shown wrong. A first promote band that pays
-the LP alone up to its hurdle (a "preferred to 10%" band) is applied after return of capital and
-the pro-rata preferred return, on both paths alike, so on such terms the GP's co-invest can earn
-less than the LP: that is the band, not the accrual. The Partner Cash Flows schedule and the Cash
+waterfall ran on are withheld with the reason rather than shown wrong. A first band with no promote
+up to its hurdle (a "preferred to 10%" band) is applied after return of capital and the pro-rata
+preferred return, on both paths alike, and goes to all capital pro-rata. The Partner Cash Flows schedule and the Cash
 Flow statement show the partner flows by deal year, on the same year boundaries as the Returns
 engine's annual series, and the statement withholds its distribution rows — with the reason —
 when no waterfall ran, or when LP + GP does not add up to the series the waterfall ran on (the
@@ -301,7 +308,11 @@ web app reads them via /deals/\{id\}/engine_outputs.
   unreturned capital (the GP co-invest pari passu with the LP), the pref accrued on each partner's
   unreturned capital and paid pro-rata on the accrued balances, the opt-in catch-up, then the
   promote bands by cumulative LP IRR (Sam, 2026-11-27: pro-rata, promote on top; the Kimpton
-  source model's promote-only GP co-invest is not the convention). The runner sets
+  source model's promote-only GP co-invest is not the convention). Promote bands are pari passu
+  (`_pari_passu_split`): `gp_split` is the promote off the top, `lp_split` the remainder shared by
+  `_capital_shares` (ownership), so GP = `gp_split + lp_split × gp_pct` of a band; the catch-up
+  target stays `carry / (1 − carry)` × LP pref paid; `promote_amount` = catch-up + Σ band
+  cash × `gp_split`. The runner sets
   `period="monthly"` whenever `returns.levered_monthly` is present (annual is the fallback;
   `waterfall_period` forces either) and feeds `cash_flows_monthly` / `capital_calls_monthly` /
   `close_date` (provenance only) and `acquisition_month_offset` (the Returns input's). The

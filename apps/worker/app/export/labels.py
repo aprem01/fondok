@@ -354,13 +354,15 @@ EXIT_COSTS_NOTE = (
     "Net proceeds = gross sale − exit costs − loan payoff."  # noqa: RUF001 — typographic minus, as on the web
 )
 #: Excel Partnership sheet (Sam QA round 6) — the tier table's share columns
-#: and the sentence under it. ``gp_split`` is the GP's WHOLE share of a band,
-#: co-invest included; the promote is only the part above its pro-rata.
-PARTNERSHIP_TIER_GP_SHARE = "GP share of tier"
-PARTNERSHIP_TIER_LP_SHARE = "LP share of tier"
+#: and the sentence under it. FON-146 (pari passu): ``gp_split`` is the GP
+#: PROMOTE, taken off the top of the band; ``lp_split`` is the rest, which goes
+#: to all capital pro rata, the GP co-invest included.
+PARTNERSHIP_TIER_GP_SHARE = "GP promote"
+PARTNERSHIP_TIER_LP_SHARE = "Pro rata to capital"
 PARTNERSHIP_TIER_SHARE_NOTE = (
-    "The GP's tier share includes its co-invest; "
-    "the promote is the GP share above its pro-rata."
+    "In each tier the GP promote comes off the top and the rest goes to all "
+    "capital pro rata (pari passu), so the GP co-invest earns the same return "
+    "as LP capital."
 )
 #: Excel Returns / Assumptions (Sam QA round 6) — the web's two names for the
 #: two sale figures: "Net Sale Proceeds" is gross sale - selling costs (before

@@ -146,9 +146,10 @@ const money = (v: number | undefined): string => (has(v) ? fmtCurrency(v) : '—
 
 /**
  * QA round 6 (Sam, 2026-12-11, deal 8ca17093) — what is INSIDE the "Promote /
- * carry earned" figure. The engine's `promote_amount` is the GP's share above
- * its pro-rata across every tier PLUS the full GP catch-up (partnership.py:
- * promote = Σ max(0, GP tier share − GP pro-rata) + catch-up), and
+ * carry earned" figure. The engine's `promote_amount` is the promote the GP
+ * takes off the top of every tier PLUS the full GP catch-up (partnership.py,
+ * FON-146 pari passu: promote = Σ tier cash × tier GP promote + catch-up; the
+ * GP co-invest's pro rata share of a tier is NOT in it), and
  * `catch_up_amount` is the catch-up alone — so $2,796,301 already includes the
  * $1,755,877 catch-up, and the old note read as if the two were additive.
  * Printed under the figure whenever the run has a catch-up: the catch-up, and
@@ -1129,7 +1130,7 @@ export default function PartnershipTab() {
                       ? 'None configured'
                       : tierGpAt(initialPromoteIdx) == null
                         ? '—'
-                        : `${pctv(tierGpAt(initialPromoteIdx), 0)} GP`}
+                        : `${pctv(tierGpAt(initialPromoteIdx), 0)} GP promote, ${PRO_RATA_REMAINDER}`}
                     valueColor={initialPromoteIdx == null ? prov.muted : prov.blue}
                     note="Edit in the Waterfall tab"
                   />
@@ -1168,8 +1169,8 @@ export default function PartnershipTab() {
                 <div style={{ fontSize: 11.5, color: palette.textSecondary, lineHeight: 1.5, marginBottom: 6 }}>
                   Each distribution is allocated tier by tier between the LP investors and the GP / sponsor:
                   {/* QA round 5 — no rate until terms exist: "the preferred return", never "the — preferred return". */}
-                  capital back first, then the {has(prefRate) ? `${pctv(prefRate, 0)} ` : ''}preferred return, then the promote splits
-                  below as LP IRR clears each hurdle.
+                  capital back first, then the {has(prefRate) ? `${pctv(prefRate, 0)} ` : ''}preferred return, then the promote tiers
+                  below as LP IRR clears each hurdle. {PARI_PASSU_RULE}
                 </div>
                 <PromoteWaterfall
                   readOnly
@@ -1271,7 +1272,7 @@ export default function PartnershipTab() {
                   // Sam QA 2026-11-27 — name a catch-up only when the
                   // waterfall has one (deal b67bfdee has none).
                   // QA round 6 — with a catch-up, say it is part of the promote figure, not added to it.
-                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return${hasCatchUp ? '; the GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it' : ''}.`}
+                  footnote={`Allocation of all projected distributions${has(holdYears) ? ` across the ${holdYears}-year hold` : ''}. The promote applies only to residual proceeds above the preferred return. ${ALLOCATION_GP_COLUMN_NOTE}${hasCatchUp ? ' The GP catch-up is the first tier of that promote and is counted inside the promote figure, not added to it.' : ''}`}
                 />
               </SectionCard>
             </div>
@@ -1770,7 +1771,7 @@ function AllocationTable({
   );
   const caption = (status: AllocationPreviewRow['status']): ReactNode => {
     if (status === 'reached') return null;
-    const text = status === 'incomplete' ? 'incomplete — set hurdle and split' : 'not reached';
+    const text = status === 'incomplete' ? 'incomplete: set hurdle and GP promote' : 'not reached';
     return (
       <span style={{ fontSize: 10.5, color: status === 'incomplete' ? prov.amber : palette.textFaint, whiteSpace: 'nowrap' }}>
         {text}
@@ -1862,6 +1863,23 @@ function AllocationTable({
 // columns scan down a table better than a combined string, and both halves are
 // independently editable; collapsing them would cost an edit target to save a
 // column. Recorded here so the decision is visible where the table is.
+// FON-146 — pari passu is the waterfall convention: a tier's GP figure is the
+// PROMOTE, taken off the top; the rest of the tier goes to all capital pro
+// rata, the GP co-invest included. Every string that describes a tier split
+// lives here so the table, its footnote and the Summary say the same thing.
+export const TIER_GP_PROMOTE_HEADER = 'GP promote';
+export const TIER_PRO_RATA_HEADER = 'Pro rata to capital';
+export const PRO_RATA_REMAINDER = 'rest pro rata to all capital';
+export const PARI_PASSU_RULE =
+  'In each promote tier the GP promote comes off the top and the rest goes to all capital pro rata (pari passu), so the GP co-invest earns the same return as LP capital.';
+export const TIER_SHARES_SUM_NOTE = 'The pro rata share is always 100% minus the GP promote.';
+export const TIER_SPLIT_DESC = 'GP promote first, then the rest pro rata to all capital';
+export const ALLOCATION_GP_COLUMN_NOTE =
+  'In a promote tier the GP column is the promote plus the GP co-invest share of the rest.';
+export const NEW_TIER_HINT = 'starts with no GP promote, all pro rata to capital. Set the GP promote to create one';
+export const NEW_TIER_TITLE = 'New tiers start with no GP promote, all pro rata to capital. Set the GP promote to create one.';
+export const NEW_TIER_NOTE_PROMPT =
+  'A new tier seeds a hurdle and no GP promote (all pro rata to capital). Say why it belongs in the waterfall.';
 const TIER_GRID = '38px minmax(180px,1.5fr) minmax(120px,1fr) 90px 90px minmax(150px,1fr)';
 
 function PromoteWaterfall({
@@ -1922,7 +1940,7 @@ function PromoteWaterfall({
     {
       // QA round 5 (review B) — no rate until terms exist: "Preferred return", never "— preferred return".
       name: STRUCTURAL_TIER_NAME.preferred, hurdle: has(prefRate) ? `${pctv(prefRate, 0)} preferred return` : 'Preferred return', gp: '—', lp: '—',
-      desc: 'LP preferred return on unreturned capital', dot: 'calculated',
+      desc: 'Preferred return on unreturned capital, paid pro rata to all capital', dot: 'calculated',
     },
   ];
   if (hasCatchUp) {
@@ -2067,7 +2085,7 @@ function PromoteWaterfall({
                 cursor: liveMode ? 'pointer' : 'default', fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {gpComplete ? fmtPct(gpFrac, 0) : 'Set split'}
+              {gpComplete ? fmtPct(gpFrac, 0) : 'Set promote'}
             </span>
           )}
         </span>
@@ -2077,12 +2095,12 @@ function PromoteWaterfall({
         <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
           <span style={{ color: incomplete ? prov.amber : palette.textFaint, lineHeight: 1.4, fontSize: 11, minWidth: 0 }}>
             {incomplete
-              ? 'Set the hurdle and GP split to activate this tier'
+              ? 'Set the hurdle and GP promote to activate this tier'
               : openEnded
-                ? 'All remaining proceeds above the previous hurdle'
+                ? `All remaining proceeds above the previous hurdle. ${TIER_SPLIT_DESC}`
                 : last
-                  ? 'Residual split — a single tier takes all remaining proceeds'
-                  : 'Residual split until LP IRR reaches the hurdle'}
+                  ? `${TIER_SPLIT_DESC}. A single tier takes all remaining proceeds`
+                  : `${TIER_SPLIT_DESC}, until LP IRR reaches the hurdle`}
           </span>
           {removable && (
             <button
@@ -2118,8 +2136,8 @@ function PromoteWaterfall({
         <span>Tier</span>
         <span>Name</span>
         <span style={{ textAlign: 'right' }}>Hurdle</span>
-        <span style={{ textAlign: 'right' }}>GP split</span>
-        <span style={{ textAlign: 'right', paddingRight: 16 }}>LP split</span>
+        <span style={{ textAlign: 'right' }}>{TIER_GP_PROMOTE_HEADER}</span>
+        <span style={{ textAlign: 'right', paddingRight: 16 }}>{TIER_PRO_RATA_HEADER}</span>
         <span style={{ fontWeight: 600, opacity: 0.7 }}>Description</span>
       </div>
       {structuralRows}
@@ -2148,7 +2166,7 @@ function PromoteWaterfall({
               noteTestId="add-tier-note"
             />
             <span style={{ fontSize: 11, color: palette.textMuted, maxWidth: 320, lineHeight: 1.45 }}>
-              A new tier seeds a hurdle and a 100% LP / 0% GP split — say why it belongs in the waterfall.
+              {NEW_TIER_NOTE_PROMPT}
             </span>
           </span>
         </div>
@@ -2160,7 +2178,7 @@ function PromoteWaterfall({
           disabled={tierCount >= MAX_TIERS}
           title={tierCount >= MAX_TIERS
             ? `Maximum ${MAX_TIERS} tiers`
-            : 'New tiers start at 100% LP / 0% GP — set the GP split to create a promote.'}
+            : NEW_TIER_TITLE}
           style={{
             display: 'grid', gridTemplateColumns: TIER_GRID, width: '100%', textAlign: 'left',
             alignItems: 'center', gap: 0, padding: '9px 0', fontFamily: 'inherit',
@@ -2180,18 +2198,18 @@ function PromoteWaterfall({
             <span style={{ fontWeight: 400, color: palette.textMuted, marginLeft: 8 }}>
               {tierCount >= MAX_TIERS
                 ? `Maximum ${MAX_TIERS} tiers`
-                : 'starts at 100% LP / 0% GP — set the GP split to create a promote'}
+                : NEW_TIER_HINT}
             </span>
           </span>
         </button>
       )}
       <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 9, lineHeight: 1.5 }}>
-        LP split is always 100% − GP split. Hurdles are LP IRR thresholds between tiers; the final tier takes
+        {PARI_PASSU_RULE} {TIER_SHARES_SUM_NOTE} Hurdles are LP IRR thresholds between tiers; the final tier takes
         everything left above the tier below it, so on a single-tier stack that tier takes all residual above the
         preferred return and its hurdle has no effect. Any tier can be removed; the remaining tiers keep their own
-        hurdles and splits.
+        hurdles and promotes.
         {readOnly
-          ? ' Hurdles and splits are edited on the Waterfall sub-tab.'
+          ? ' Hurdles and promotes are edited on the Waterfall sub-tab.'
           : !liveMode && ' Waterfall editing is available on live deals.'}
       </div>
     </>

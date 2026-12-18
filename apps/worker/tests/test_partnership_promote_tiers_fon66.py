@@ -34,9 +34,9 @@ def _sam_tiers() -> list[WaterfallTier]:
     hurdles sit BELOW the deal IRR, then an open-ended top band."""
     return [
         WaterfallTier(label="Preferred (to 8%)", hurdle_rate=0.08, gp_split=0.0, lp_split=1.0),
-        # The first promote band at the 20 / 80 ownership ratio — exactly
-        # Sam's configuration, so a waterfall stuck in this band pays NO
-        # promote and GP IRR == LP IRR.
+        # The first promote band: a 20% promote off the top, the rest pro-rata
+        # to capital (FON-146). Until pari passu this band's 20 / 80 matched
+        # the 20 / 80 ownership ratio and so paid no promote at all.
         WaterfallTier(label="Tier 2 (to 12%)", hurdle_rate=0.12, gp_split=0.20, lp_split=0.80),
         WaterfallTier(label="Tier 3 (to 15%)", hurdle_rate=0.15, gp_split=0.30, lp_split=0.70),
         WaterfallTier(label="Tier 4 (>15%)", hurdle_rate=0.20, gp_split=0.40, lp_split=0.60),
@@ -84,12 +84,18 @@ def test_residual_climbs_every_cleared_band() -> None:
         assert lbl in labels, (lbl, labels)
     by_label = {t.label: t for t in out.tier_allocations}
     assert by_label["Tier 4 (>15%)"].total_amount > 0.0
-    # The GP's promote is the GP dollars above its 20% pro-rata share of each band.
-    expected_promote = sum(
-        max(0.0, t.gp_amount - 0.20 * t.total_amount)
-        for t in out.tier_allocations
-        if t.kind == "promote"
-    )
+    # FON-146 (pari passu): the promote is each band's promote share of the
+    # band's dollars, off the top; the rest of the band is shared 20 / 80 by
+    # capital, so the GP row is promote + 20% of the remainder.
+    promote_by_label = {t.label: t.gp_split for t in _sam_tiers()}
+    expected_promote = 0.0
+    for t in out.tier_allocations:
+        if t.kind != "promote":
+            continue
+        p = promote_by_label[t.label]
+        expected_promote += p * t.total_amount
+        assert t.gp_amount == pytest.approx((p + 0.20 * (1.0 - p)) * t.total_amount, abs=0.01)
+        assert t.lp_amount == pytest.approx(0.80 * (1.0 - p) * t.total_amount, abs=0.01)
     assert out.promote_amount == pytest.approx(expected_promote, abs=1.0)
 
 

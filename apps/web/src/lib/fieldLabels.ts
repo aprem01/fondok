@@ -61,8 +61,8 @@ const LEAF_LABELS: Record<string, string> = {
   lp_equity: 'LP / Investor Ownership',
   pref_rate: 'Preferred Return',
   hurdle_rate: 'IRR Hurdle',
-  gp_split: 'GP Split',
-  lp_split: 'LP Split',
+  gp_split: 'GP Promote',
+  lp_split: 'Pro Rata to Capital',
 };
 
 // Word-level acronym / casing fixes for the generic fallback. Empty string

@@ -4,9 +4,11 @@ Implements an annual European-style waterfall:
 
     Tier 0  Return of contributed capital, pro-rata
     Tier 1  Preferred return (e.g. 8%) on unreturned capital, pro-rata
-    Tier 2+ Promote tiers — distribute residual at GP/LP split until
-            cumulative LP IRR meets the next hurdle, then move to the
-            next tier
+    Tier 2+ Promote tiers — pari passu (FON-146): the GP takes the tier's
+            promote share off the top and the rest goes to every member
+            pro-rata to capital (the GP's co-invest earns what LP capital
+            earns), until cumulative LP IRR meets the next hurdle, then
+            move to the next tier
 
 Annual cash flows are walked year-by-year so cumulative LP IRR controls
 which tier the residual lands in.
@@ -331,8 +333,12 @@ def _partnership_provenance(
         ),
         "promote_earned": ValueTrace(
             value=promote,
-            formula="promote_earned = Σ (GP tier share − GP pro-rata share)",
-            note="GP carried interest above its pro-rata equity share.",
+            formula="promote_earned = GP catch-up + Σ (tier cash x tier GP promote share)",
+            note=(
+                "GP carried interest, taken off the top of each promote tier "
+                "before the rest is shared pro-rata to capital (pari passu). "
+                "The GP's co-invest share of a tier is not promote."
+            ),
         ),
         "total_distributable": ValueTrace(
             value=total_distributed,
@@ -384,12 +390,20 @@ def _partnership_provenance(
     for i, tier in enumerate(tier_allocations):
         prov[f"tier_allocations[{i}].gp_amount"] = ValueTrace(
             value=tier.gp_amount,
-            formula=f"gp_amount = GP split of the '{tier.label}' tier's distributed cash",
+            formula=(
+                f"gp_amount = GP promote + GP co-invest share of the '{tier.label}' tier's distributed cash"
+                if tier.kind == "promote"
+                else f"gp_amount = GP share of the '{tier.label}' tier's distributed cash"
+            ),
             note=f"{tier.kind} tier.",
         )
         prov[f"tier_allocations[{i}].lp_amount"] = ValueTrace(
             value=tier.lp_amount,
-            formula=f"lp_amount = LP split of the '{tier.label}' tier's distributed cash",
+            formula=(
+                f"lp_amount = LP pro-rata share of the '{tier.label}' tier's cash after the GP promote"
+                if tier.kind == "promote"
+                else f"lp_amount = LP share of the '{tier.label}' tier's distributed cash"
+            ),
             note=f"{tier.kind} tier.",
         )
         prov[f"tier_allocations[{i}].total_amount"] = ValueTrace(
@@ -401,6 +415,38 @@ def _partnership_provenance(
             ],
         )
     return prov
+
+
+def _capital_shares(gp_pct: float, lp_pct: float) -> tuple[float, float]:
+    """Each class's share of the members' capital (FON-146): the ownership
+    split, normalised so the two sum to one. ``(0, 1)`` — all LP — when the
+    split is empty, so a degenerate input still distributes every dollar."""
+    total = gp_pct + lp_pct
+    if total <= 0.0:
+        return 0.0, 1.0
+    if total == 1.0:
+        return gp_pct, lp_pct
+    return gp_pct / total, lp_pct / total
+
+
+def _pari_passu_split(
+    dist: float, tier: WaterfallTier, gp_cap: float, lp_cap: float
+) -> tuple[float, float, float]:
+    """``(promote, gp_total, lp_total)`` of ``dist`` dollars run through a
+    promote tier, pari passu (FON-146).
+
+    The GP takes the tier's promote (``gp_split``) off the top; the remainder
+    (``lp_split``) goes to all members pro-rata to capital, so the GP's
+    co-invest earns exactly what LP capital earns. On an 80 / 20 tier with a
+    10% co-invest the GP receives 20% + 10% of 80% = 28% and the LP 72%.
+    ``gp_total`` already includes the promote; the three satisfy
+    ``gp_total + lp_total == dist``.
+    """
+    promote = dist * tier.gp_split
+    to_capital = dist * tier.lp_split
+    lp_share = to_capital * lp_cap
+    gp_share = promote + to_capital * gp_cap
+    return promote, gp_share, lp_share
 
 
 def _monthly_pref_accrual(pref_rate: float, n: int) -> list[float]:
@@ -510,6 +556,12 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         """
         gp_pct = payload.gp_equity_pct
         lp_pct = payload.lp_equity_pct
+        # FON-146 — pari passu. A tier's ``gp_split`` is the PROMOTE: it comes
+        # off the top of the band, and the remainder (``lp_split``) goes to
+        # every member pro-rata to capital, the GP's co-invest included. With
+        # no GP co-invest the capital share is 100% LP and every figure equals
+        # the class-split result exactly.
+        gp_cap, lp_cap = _capital_shares(gp_pct, lp_pct)
 
         gp_unreturned = 0.0
         lp_unreturned = 0.0
@@ -540,9 +592,9 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         gp_catchup_paid = 0.0
         lp_pref_paid_cum = 0.0
         # Full GP catch-up target ratio = carry / (1 − carry), where carry is the
-        # GP's promote share — the first tier that actually carries a GP split
-        # (the lowest hurdle is usually 100% LP preferred). Only used when
-        # ``catch_up`` is set.
+        # GP's promote share — the first tier that actually carries a promote
+        # (the lowest hurdle is usually a 0% promote preferred band). Only used
+        # when ``catch_up`` is set.
         _carry = next((t.gp_split for t in tiers_sorted if t.gp_split > 0.0), 0.0)
 
         gp_dist_total = 0.0
@@ -631,6 +683,11 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             # GP catch-up (FON-72) — only when the input opts in. 100% to the GP
             # until it has caught up to its carry share of the profit distributed
             # above return of capital: target = carry/(1−carry) × LP pref paid.
+            # FON-146 left this target unchanged: the pari passu decision covers
+            # the promote tiers, and the catch-up is still measured against the
+            # LP's preferred return alone. (Measuring it against the pref paid
+            # to ALL capital, the GP co-invest's included, would make the promote
+            # exactly ``carry`` of all profit; that is a separate decision.)
             # No-op unless the deal sets ``catch_up``.
             if payload.catch_up and remaining > 0 and 0.0 < _carry < 1.0:
                 target = _carry / (1.0 - _carry) * lp_pref_paid_cum
@@ -657,7 +714,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                     """Cumulative LP IRR to date if ``dist`` more dollars run
                     through this band this period (net of this period's capital
                     call, which the LP funded)."""
-                    in_progress = _lp_take + dist * _tier.lp_split
+                    in_progress = _lp_take + dist * _tier.lp_split * lp_cap
                     if lp_call:
                         in_progress -= lp_call
                     return lp_irr_to_date(list(lp_cf) + [in_progress])
@@ -683,9 +740,10 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                         if hi - lo <= 0.005:
                             break
                     dist = hi
-                gp_share = dist * tier.gp_split
-                lp_share = dist * tier.lp_split
-                promote_total += max(0.0, gp_share - dist * gp_pct)
+                tier_promote, gp_share, lp_share = _pari_passu_split(
+                    dist, tier, gp_cap, lp_cap
+                )
+                promote_total += tier_promote
                 gp_take += gp_share
                 lp_take += lp_share
                 remaining -= dist
@@ -699,9 +757,10 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             # If we still have residual, it goes to the highest tier
             if remaining > 0:
                 top = tiers_sorted[-1]
-                gp_share = remaining * top.gp_split
-                lp_share = remaining * top.lp_split
-                promote_total += max(0.0, gp_share - remaining * gp_pct)
+                tier_promote, gp_share, lp_share = _pari_passu_split(
+                    remaining, top, gp_cap, lp_cap
+                )
+                promote_total += tier_promote
                 gp_take += gp_share
                 lp_take += lp_share
                 remaining = 0.0

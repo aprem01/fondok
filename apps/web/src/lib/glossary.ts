@@ -41,7 +41,7 @@ export const GLOSSARY: Record<string, string> = {
   GP: 'General Partner — the sponsor who runs the deal. Typically puts in 5–10% of equity, gets a promote on outsized returns.',
   LP: 'Limited Partner — outside investors who put in most of the equity. Gets a preferred return first, then splits profits with the GP per the waterfall.',
   Waterfall:
-    'The rule for splitting cash distributions between GP and LPs. Usually paid in tiers: pref first, then promoted splits as returns climb.',
+    'The rule for splitting cash distributions between GP and LPs. Paid in tiers: capital back and the pref first, then promote tiers as returns climb. In each promote tier the GP promote comes off the top and the rest goes to all capital pro rata.',
   'Debt Yield':
     'Year-1 NOI divided by the loan amount. A floor metric lenders use — typically 8–10% — to make sure the hotel can service the loan even if values fall.',
   'Debt Service':
