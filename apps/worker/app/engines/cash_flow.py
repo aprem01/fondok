@@ -78,8 +78,9 @@ class CashFlowStatementInput(BaseModel):
     # unlevered disposition line must too (0 unless the analyst set it).
     transfer_tax_pct: Annotated[float, Field(ge=0.0, le=0.20)] = 0.0
     # FON-67 phased capital deployment — the returns engine shifts this outflow
-    # from close (Year 0) to ``deferred_capital_year``; mirror it so the
-    # unlevered stream ties out. 0 keeps the single-close view.
+    # from close (Year 0) to model Year ``deferred_capital_year`` (1..hold, on
+    # the annual and the monthly streams alike); mirror it so the unlevered
+    # stream ties out. 0 keeps the single-close view.
     deferred_capital: Annotated[float, Field(ge=0)] = 0.0
     deferred_capital_year: Annotated[int, Field(ge=0)] | None = None
     # Brand key money funded at close (a levered source). The returns engine
@@ -99,9 +100,8 @@ MONTHLY_DISTRIBUTIONS_BASIS_NOTE = (
     "On a monthly waterfall these rows are deal-year sums of the monthly levered "
     "cash flows the waterfall ran on, with the sale in the deal year it closes in. "
     "They can differ from Net Cash Flow to Equity, which is the annual series, on a "
-    "deal with an off-cycle exit, a dated equity draw schedule, deferred capital, or "
-    "a stored acquisition month offset on a deal without a close date (calendar-stub "
-    "years)."
+    "deal with an off-cycle exit, a dated equity draw schedule, or a stored "
+    "acquisition month offset on a deal without a close date (calendar-stub years)."
 )
 
 _TIE_TOLERANCE_USD = 1.0

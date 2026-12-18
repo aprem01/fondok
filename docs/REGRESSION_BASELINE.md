@@ -603,6 +603,7 @@ Pinned open, out of this branch: returns.py deferred-capital monthly window off 
 two strict xfails — `deferred_capital_year=2` lands in Year 3 of the monthly stream, and
 `deferred_capital_year == hold_years` never reaches it). Fixing it moves Returns goldens;
 `_capital_deploying_through` (returns.py, the deferred-equity flag on the same end month) must move with the window.
+**Closed 2026-12-17 (FON-128)** — see "2026-12-17: FON-128 deferred capital deploys in its own model year" below.
 
 **Headline fields moved: Partnership only**, in both fixtures and both modes
 (compared against the 2026-11-03 FON-121 files with `--full`). Nothing in
@@ -651,3 +652,55 @@ the gate carries them without a headline move):
   `ramp_state` leaves and the per-year `adr` / `occupancy` / `rooms_revenue`
   provenance notes — the FON-117 ramp fields, already live.
 - `generated_from_commit`, `generated_on` — the file stamp.
+
+## 2026-12-17: FON-128 deferred capital deploys in its own model year (no baseline file re-cut)
+
+**What was wrong.** The annual Returns streams book `deferred_capital` at index
+`deferred_capital_year` (Year `dy`). The monthly model was handed the window
+`dy*12 - offset + 1 .. (dy+1)*12 - offset`, one model year later, so the
+deal-year roll-up of `levered_monthly` (what the partnership waterfall runs on)
+and the annual series (Net Cash Flow to Equity) sat apart by the deferred amount
+in two years. With `deferred_capital_year >= hold_years` the window was empty
+while the amount had already been taken out of the close equity, so the monthly
+stream never deployed it and the IRR ran on less equity than the deal has.
+
+**The fix.** `returns._deferred_capital_window` is the one definition of the
+window: months `(dy-1)*12 - offset + 1 .. dy*12 - offset`, i.e. model Year `dy`
+on the same year boundaries `partnership._rollup_by_year` uses, and `None`
+(capital stays in the close on every stream) when there is no amount, no year,
+or a year outside `1..hold_years` — the annual streams' own condition. The
+monthly model and `_capital_deploying_through` both read it.
+
+**`deferred_capital_year` is now a 1-based model year everywhere.** Before, the
+monthly side read it as "calendar years after the acquisition year" (0-based)
+and the annual side as Year `dy`. A stored value that was chosen for the monthly
+reading now deploys twelve months earlier on the monthly stream: the FON-67
+shape (9/30 close, offset 9, renovation across the next calendar year, months
+4-15) is `deferred_capital_year = 2`, not `1`. `tests/test_exit_schedule.py`
+(`_fon67_input`) was updated to say so; on that shape `1` now means the
+three-month stub and gives a levered IRR of 37.66% against 40.05% for `2`.
+**Any live deal that stores `deferred_capital_year` should be checked before
+this deploys** (the value is an analyst override; neither Kimpton fixture has
+one).
+
+**Goldens.** Neither Kimpton fixture carries deferred capital, so no figure
+moved: `scripts/check_golden_gate.py --base b80ae197` reports 0 headline
+differences in `growth_only` and in `benchmark`, on both fixtures. One raw leaf
+moved, in both fixtures and both modes: `cash_flow.distributions[2].note` —
+`MONTHLY_DISTRIBUTIONS_BASIS_NOTE` no longer lists deferred capital among the
+reasons the monthly distribution rows can differ from Net Cash Flow to Equity
+(it deploys in the same year on both now; an off-cycle exit, a dated equity draw
+schedule and a stored month offset without a close date remain). The baseline
+files were not rewritten for it.
+
+**Tests.** `apps/worker/tests/test_deferred_capital_monthly_window.py` — the two
+strict xfails are now plain tests, with Year 1, every middle year, the hold
+year, years outside the hold, zero / year-less amounts, non-zero month offsets
+and the capital-deploying flag.
+
+**Still open, not changed here (both predate this fix).** (1) A selected
+off-cycle exit that lands before the window's last month deploys only the months
+up to the sale on the monthly stream, so part of the deferred amount is never
+drawn there. (2) With a dated equity draw schedule AND deferred capital, the
+unlevered monthly stream takes the deferred amount out of the close and never
+deploys it (the levered stream follows the draws).

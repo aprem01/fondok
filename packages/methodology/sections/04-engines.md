@@ -218,8 +218,9 @@ flows on the Returns engine's own year boundaries, one row per year of its annua
 sale in the deal year it closes in (an off-cycle exit leaves the later years at zero, and the
 schedule marks that year as the exit). Those sums can differ from the statement's Net Cash Flow to
 Equity, which is the annual series, on a deal with an off-cycle exit, a dated equity draw
-schedule, deferred capital, or a stored acquisition month offset on a deal without a close date
-(calendar-stub years), and the row says so. Rows that do not add up to the levered cash flow the
+schedule, or a stored acquisition month offset on a deal without a close date (calendar-stub
+years), and the row says so. Deferred capital is not such a case: it is drawn across the months of
+the model year it is assigned to, the year the annual series books it in. Rows that do not add up to the levered cash flow the
 waterfall ran on are withheld with the reason rather than shown wrong. A first promote band that pays
 the LP alone up to its hurdle (a "preferred to 10%" band) is applied after return of capital and
 the pro-rata preferred return, on both paths alike, so on such terms the GP's co-invest can earn

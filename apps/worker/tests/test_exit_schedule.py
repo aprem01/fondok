@@ -207,8 +207,8 @@ def test_development_construction_window_dashes_only_the_rows_inside_it() -> Non
 
 
 def test_capital_still_deploying_refuses_a_sale_before_completion() -> None:
-    # Deferred capital deploys across calendar year 1 → months 13-24 (offset 0).
-    out = _run(deferred_capital=2_000_000.0, deferred_capital_year=1)
+    # Deferred capital deploys across model Year 2 → months 13-24 (offset 0).
+    out = _run(deferred_capital=2_000_000.0, deferred_capital_year=2)
     y1, y2 = out.exit_schedule[0], out.exit_schedule[1]
     assert y1.status == "not_available" and y1.reason == ReasonCode.CAPITAL_DEPLOYING
     assert "through month 24" in (y1.reason_detail or "")
@@ -367,7 +367,9 @@ def _fon67_input() -> ReturnsEngineInputExt:
         refi_year=3,
         refi_time_years=2.5,  # month 30
         deferred_capital=reno,
-        deferred_capital_year=1,  # calendar 2026 → months 4-15 at offset 9
+        # Calendar 2026 → months 4-15 at offset 9: model Year 2 (Year 1 is the
+        # three-month stub to the first calendar year-end).
+        deferred_capital_year=2,
         acquisition_month_offset=9,
         exit_month_override=52,
         terminal_noi_override=4_440_841.0,
