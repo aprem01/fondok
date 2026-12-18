@@ -369,6 +369,31 @@ describe('PartnershipTab — one predicate gates every Skipped fallback; awaitin
     expect(within(reconRow(invested, 'Initial equity required')).getByText('$20,622,900')).toBeInTheDocument();
   });
 
+  it('ownership that does not add up to 100%: the worker\'s sentence is printed in the terms notice', () => {
+    const base = AWAITING_ANALYST as unknown as { engines: Record<string, Record<string, unknown>> };
+    fx.outputs = {
+      ...base,
+      engines: {
+        ...base.engines,
+        partnership: {
+          ...base.engines.partnership,
+          not_applicable: {
+            engine: 'partnership',
+            reason: 'awaiting_analyst',
+            message: 'GP and LP ownership must add up to 100%. They add up to 90%.',
+            missing: [],
+            incomplete: [],
+          },
+        },
+      },
+    } as unknown as EngineOutputsResponse;
+    render(<PartnershipTab />);
+    expect(screen.getByTestId('partnership-terms-incomplete')).toHaveTextContent(
+      'GP and LP ownership must add up to 100%. They add up to 90%.',
+    );
+    expect(screen.queryByTestId('partnership-not-applicable')).not.toBeInTheDocument();
+  });
+
   it('a not_applicable row WITHOUT a payload still shows the empty-state card, in generic words, and takes the fallbacks (review-4 nit E)', () => {
     fx.outputs = SKIPPED_NO_PAYLOAD;
     render(<PartnershipTab />);
