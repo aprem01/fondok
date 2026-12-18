@@ -244,6 +244,8 @@ import PartnershipTab, {
   DEAL_MOIC_BASIS_NOTE,
   dealMoicBasisNote,
   LEGACY_WATERFALL_NOTICE,
+  INITIAL_EQUITY_IS_SOURCES_AND_USES,
+  initialEquityNote,
   PARI_PASSU_RULE,
   ALLOCATION_GP_COLUMN_NOTE,
   isLegacyWaterfallRun,
@@ -1636,7 +1638,7 @@ describe('PartnershipTab — deal-level MOIC ties to the totals on the page (FON
     expect(within(dealCard()).getByText('1.94x')).toBeInTheDocument();
     expect(within(dealCard()).queryByText('1.97x')).toBeNull();
     expect(within(dealCard()).getByText(
-      'Total distributions divided by total invested equity (equity at close plus capital calls). The Equity Multiple on Returns is 1.97x: it divides net cash flow to equity, with deficit periods netted against distributions, by the equity funded at close.',
+      "Total distributions divided by total contributions, the two totals on this tab. The Equity Multiple on Returns is 1.97x. It is struck on the deal's cash flow to equity before the partnership split, so it can differ when the hold has capital calls.",
     )).toBeInTheDocument();
   });
 
@@ -1665,6 +1667,67 @@ describe('PartnershipTab — deal-level MOIC ties to the totals on the page (FON
     expect(dealMoicBasisNote(1.94, undefined)).toBe(DEAL_MOIC_BASIS_NOTE);
     expect(dealMoicBasisNote(1.9364, 1.9401)).toBe(DEAL_MOIC_BASIS_NOTE); // both print 1.94x
     expect(dealMoicBasisNote(1.94, 1.97)).toContain('The Equity Multiple on Returns is 1.97x');
+  });
+
+  it('the copy names the two totals on the tab and claims no Returns formula', () => {
+    expect(DEAL_MOIC_BASIS_NOTE).toBe('Total distributions divided by total contributions, the two totals on this tab.');
+    const differs = dealMoicBasisNote(1.94, 1.97) as string;
+    expect(differs).toBe(
+      "Total distributions divided by total contributions, the two totals on this tab. The Equity Multiple on Returns is 1.97x. It is struck on the deal's cash flow to equity before the partnership split, so it can differ when the hold has capital calls.",
+    );
+    expect(differs).not.toMatch(/equity funded at close|equity at close plus capital calls|netted/);
+  });
+
+  it('the card divides the two totals printed on the tab: Total Invested Equity is the denominator', () => {
+    // Engine totals: $30,600,000 distributed on $16,440,000 contributed = 1.86x.
+    activeOutputs = withReturnsMultiple({
+      total_distributable: 30_600_000,
+      total_contributions: 16_440_000,
+      deal_equity_multiple: 30_600_000 / 16_440_000,
+      gp_additional_contributions: 240_000,
+      lp_additional_contributions: 2_160_000,
+    }, 1.796);
+    render(<PartnershipTab />);
+    expect(within(dealCard()).getByText('1.86x')).toBeInTheDocument();
+    const invested = screen.getByText('Total Invested Equity').closest('div[style*="grid"]') ?? screen.getByText('Total Invested Equity').parentElement!.parentElement!;
+    expect(invested.textContent).toContain('$16,440,000');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// Deferred capital: the run draws less at close than the deal's equity in
+// Sources & Uses. The Initial Equity row used to say it WAS that line.
+// ─────────────────────────────────────────────────────────────────────────
+describe('PartnershipTab — Initial Equity Required never claims a Sources & Uses line it does not match', () => {
+  it('initialEquityNote: the claim only when the two figures agree', () => {
+    expect(initialEquityNote(17_040_000, 17_040_000)).toBe(INITIAL_EQUITY_IS_SOURCES_AND_USES);
+    expect(initialEquityNote(17_040_000, 17_040_000.4)).toBe(INITIAL_EQUITY_IS_SOURCES_AND_USES);
+    expect(initialEquityNote(undefined, 17_040_000)).toBe(INITIAL_EQUITY_IS_SOURCES_AND_USES);
+    expect(initialEquityNote(14_040_000, 17_040_000)).toBe(
+      "Drawn at close. The equity line in CAPEX › Sources & Uses is $17,040,000. The rest is drawn after close. A later draw is counted on this tab only in a month when the property's cash does not cover it.",
+    );
+    expect(initialEquityNote(18_000_000, 17_040_000)).toBe(
+      'Drawn at close. The equity line in CAPEX › Sources & Uses is $17,040,000.',
+    );
+  });
+
+  it('a run that drew $14.04M at close on $17.84M of deal equity prints the Sources & Uses figure, not the claim', () => {
+    activeOutputs = withPartnershipOutputs({
+      total_contributions: 16_440_000,
+      gp_additional_contributions: 240_000,
+      lp_additional_contributions: 2_160_000,
+    });
+    render(<PartnershipTab />);
+    expect(screen.queryByText(INITIAL_EQUITY_IS_SOURCES_AND_USES)).toBeNull();
+    expect(screen.getByText(/Drawn at close\. The equity line in CAPEX › Sources & Uses is \$17,836,676\. The rest is drawn after close\./)).toBeInTheDocument();
+  });
+
+  it('a deal whose close draw equals the Sources & Uses equity ($17,836,676) keeps the claim', () => {
+    activeOutputs = withPartnershipOutputs({
+      gp: { partner: 'GP', contributed_equity: 883_668, distributions: 4_583_668, irr: 0.284, equity_multiple: 2.43 },
+    });
+    render(<PartnershipTab />);
+    expect(screen.getByText(INITIAL_EQUITY_IS_SOURCES_AND_USES)).toBeInTheDocument();
   });
 });
 

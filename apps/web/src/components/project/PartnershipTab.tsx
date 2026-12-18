@@ -281,17 +281,34 @@ export const PARTNER_CASH_FLOWS_NET_ONLY_NOTE =
   'This run was saved before contributions and distributions were reported separately by year. A year with both a distribution and a capital call shows the net amount, so the distribution columns may not add up to the Total row. Re-run the model to see both.';
 /**
  * FON-141 — the deal-level MOIC on this tab is the partnership engine's
- * `deal_equity_multiple`: total distributions over total invested equity, the
+ * `deal_equity_multiple`: total distributions over total contributions, the
  * two totals printed on this same tab. The sub-line states that basis, and
  * when the Returns equity multiple (shown on Overview, Returns, Cash Flow and
  * the IC Memo) prints a different figure it says why the two differ.
  */
 export const DEAL_MOIC_BASIS_NOTE =
-  'Total distributions divided by total invested equity (equity at close plus capital calls).';
+  'Total distributions divided by total contributions, the two totals on this tab.';
 export function dealMoicBasisNote(partnershipMoic: number | undefined, returnsMoic: number | undefined): string | null {
   if (!has(partnershipMoic)) return null;
   if (!has(returnsMoic) || multv(returnsMoic) === multv(partnershipMoic)) return DEAL_MOIC_BASIS_NOTE;
-  return `${DEAL_MOIC_BASIS_NOTE} The Equity Multiple on Returns is ${multv(returnsMoic)}: it divides net cash flow to equity, with deficit periods netted against distributions, by the equity funded at close.`;
+  return `${DEAL_MOIC_BASIS_NOTE} The Equity Multiple on Returns is ${multv(returnsMoic)}. It is struck on the deal's cash flow to equity before the partnership split, so it can differ when the hold has capital calls.`;
+}
+/**
+ * Under "Initial Equity Required". The close draw is the equity line in
+ * CAPEX > Sources & Uses on most deals. When the run drew less at close than
+ * the deal's equity (capital deferred past the close, or a draw schedule) the
+ * note prints the Sources & Uses figure and says the rest comes later, so the
+ * row never claims to be a line it does not match.
+ */
+export const INITIAL_EQUITY_IS_SOURCES_AND_USES = 'Drawn at close. This is the equity line in CAPEX › Sources & Uses';
+export function initialEquityNote(initialEquity: number | undefined, capitalEquity: number | undefined): string {
+  if (!has(initialEquity) || !has(capitalEquity) || Math.abs(initialEquity - capitalEquity) < 1) {
+    return INITIAL_EQUITY_IS_SOURCES_AND_USES;
+  }
+  const line = `Drawn at close. The equity line in CAPEX › Sources & Uses is ${money(capitalEquity)}.`;
+  return initialEquity < capitalEquity
+    ? `${line} The rest is drawn after close. A later draw is counted on this tab only in a month when the property's cash does not cover it.`
+    : line;
 }
 const sumAll = (flows: number[]): number => flows.reduce((acc, v) => acc + v, 0);
 /** Distributions only — a negative entry in the same stream is a capital
@@ -813,7 +830,7 @@ export default function PartnershipTab() {
         : Math.abs(sumFlows(wGpFlows) - gpDist) < 1 && Math.abs(sumFlows(wLpFlows) - lpDist) < 1))
   );
   // FON-141 — the partnership engine's own deal-level multiple (gross
-  // distributions ÷ total invested equity) ties to the totals on this tab. A
+  // distributions ÷ total contributions) ties to the totals on this tab. A
   // run from before the field falls back to what the card showed then.
   const dealMoicPartnership = getEngineField<number>(outputs, 'partnership', 'deal_equity_multiple');
   const dealMoic = has(dealMoicPartnership)
@@ -1103,7 +1120,7 @@ export default function PartnershipTab() {
                     value={money(initialEquity)}
                     valueColor={prov.green}
                     link={{ label: '→ CAPEX', tab: 'investment', sub: 'sources-and-uses' }}
-                    note="Drawn at close — this is the equity line in CAPEX › Sources & Uses"
+                    note={initialEquityNote(engineComplete ? initialEquity : undefined, capitalEquity)}
                   />
                   <KeyRow
                     label="Additional Contributions"

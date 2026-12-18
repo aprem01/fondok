@@ -4,8 +4,8 @@ On the QA deal the Partnership summary printed the Returns engine's multiple
 (1.97x) beside $41,283,285 of distributions and $21,319,269 of total invested
 equity (initial $20,622,900 + $696,369 of capital calls). Neither
 $41,283,285 / $21,319,269 (1.94x) nor $41,283,285 / $20,622,900 (2.00x) is
-1.97x: the Returns multiple is net cash flow to equity ($40,586,916, deficit
-periods netted) over the equity funded at close.
+1.97x: the Returns multiple is struck on the deal's cash flow to equity before
+the partnership split, on its own basis.
 
 The partnership engine now publishes ``deal_equity_multiple`` =
 ``total_distributable / total_contributions``, the figure that ties to the
@@ -114,6 +114,45 @@ def test_deal_multiple_carries_a_provenance_trace_to_the_two_totals() -> None:
         "total_distributable": out.total_distributable,
         "total_contributions": out.total_contributions,
     }
+
+
+def test_the_provenance_note_names_the_two_totals_and_claims_no_returns_formula() -> None:
+    """Review follow-up: the note said the Returns multiple "divides net cash
+    flow to equity by the equity funded at close", which is not what every
+    Returns path does. It now says only what this figure is."""
+    note = _run([-_CALL, _DISTRIBUTED]).provenance["deal_equity_multiple"].note
+    assert note == (
+        "Total distributions divided by total contributions, the two totals of this "
+        "waterfall. The Returns equity multiple is struck on the deal's cash flow to "
+        "equity before the partnership split, so it can differ when the hold has "
+        "capital calls."
+    )
+    assert "funded at close" not in note and "equity at close plus" not in note
+
+
+def test_deferred_capital_the_multiple_divides_by_the_contributions_the_engine_reports() -> None:
+    """Capital deferred past the close. The deal's equity is $17,040,000, of
+    which $3,000,000 is spent over the first twelve months. The monthly series
+    draws $14,040,000 at close; each of those months nets $50,000 of operating
+    cash against a $250,000 spend, so the waterfall books a $200,000 draw.
+
+      total contributions = 14,040,000 + 12 x 200,000 = 16,440,000
+      (not 17,040,000: the $600,000 the property's own cash covered is no draw)
+
+    The published multiple divides by that same 16,440,000, the figure the tab
+    prints as Total Invested Equity, so card, label and division agree.
+    """
+    monthly = [-14_040_000.0] + [-200_000.0] * 12 + [100_000.0] * 47 + [25_900_000.0]
+    out = _run(
+        [1.0] * 5, total_equity=17_040_000.0, period="monthly",
+        cash_flows_monthly=monthly, hold_years=5,
+    )
+    assert out.total_contributions == pytest.approx(16_440_000.0)
+    assert out.gp.contributed_equity + out.lp.contributed_equity == pytest.approx(16_440_000.0)
+    assert out.gp_additional_contributions + out.lp_additional_contributions == pytest.approx(2_400_000.0)
+    assert out.total_distributable == pytest.approx(47 * 100_000.0 + 25_900_000.0)
+    assert out.deal_equity_multiple == pytest.approx(30_600_000.0 / 16_440_000.0)
+    assert out.deal_equity_multiple == pytest.approx(out.total_distributable / out.total_contributions)
 
 
 def test_an_envelope_from_before_the_change_reports_the_field_missing() -> None:

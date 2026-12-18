@@ -244,13 +244,11 @@ class PartnershipOutputExt(PartnershipOutput):
     lp_additional_contributions: Annotated[float, Field(ge=0)] = 0.0
     total_contributions: Annotated[float, Field(ge=0)] = 0.0
     # FON-141 — the deal-level equity multiple that TIES to this output's own
-    # totals: ``total_distributable ÷ total_contributions`` (gross
-    # distributions over total invested equity, capital calls included). It is
-    # the Partnership tab's deal-level multiple. It is NOT the Returns
-    # engine's headline ``equity_multiple``, which divides net cash flow to
-    # equity (deficit periods netted against distributions) by the equity
-    # funded at close; the two agree on a deal with no capital call. None when
-    # nothing was contributed (no ratio to state).
+    # totals: ``total_distributable ÷ total_contributions``. It is the
+    # Partnership tab's deal-level multiple. It is NOT the Returns engine's
+    # headline ``equity_multiple``, which is struck on the deal's cash flow to
+    # equity before the partnership split and can differ when the hold has
+    # capital calls. None when nothing was contributed (no ratio to state).
     deal_equity_multiple: float | None = None
     # The rule this run split the promote tiers by, stamped by the engine on
     # every run. ``None`` only on an envelope saved before the stamp existed:
@@ -434,10 +432,10 @@ def _partnership_provenance(
                 ValueInput(name="total_contributions", value=total_contributions, traces_to="total_contributions"),
             ],
             note=(
-                "Gross distributions over total invested equity (equity at close plus "
-                "capital calls). The Returns equity multiple divides net cash flow to "
-                "equity by the equity funded at close, so the two differ when a deficit "
-                "period is funded by a capital call."
+                "Total distributions divided by total contributions, the two totals "
+                "of this waterfall. The Returns equity multiple is struck on the deal's "
+                "cash flow to equity before the partnership split, so it can differ "
+                "when the hold has capital calls."
             ),
         )
 
@@ -1107,7 +1105,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         total_distributed = gp_distributions_total + lp_distributions_total
         reconciles = _reconciles(tier_allocations, total_distributed)
         promote_total = w["promote_total"]
-        # FON-141 — gross distributions over total invested equity, so the
+        # FON-141 — total distributions over total contributions, so the
         # Partnership tab's deal-level multiple ties to the totals beside it.
         total_contributed = gp_contributed + lp_contributed
         deal_equity_multiple = (
