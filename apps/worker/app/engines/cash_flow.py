@@ -43,7 +43,7 @@ from .capital import CapitalEngineOutput
 from .debt import DebtEngineOutputExt
 from .expense import ExpenseEngineOutput
 from .partnership import NO_WATERFALL_REASON, PartnershipOutputExt, _rollup_by_year
-from .returns import ReturnsEngineOutputExt
+from .returns import ReturnsEngineOutputExt, deferred_capital_by_year
 
 # Reconciliation tolerance — the composed statement must tie out to the
 # returns engine within one cent (float roll-up noise only).
@@ -78,9 +78,10 @@ class CashFlowStatementInput(BaseModel):
     # unlevered disposition line must too (0 unless the analyst set it).
     transfer_tax_pct: Annotated[float, Field(ge=0.0, le=0.20)] = 0.0
     # FON-67 phased capital deployment — the returns engine shifts this outflow
-    # from close (Year 0) to model Year ``deferred_capital_year`` (1..hold, on
-    # the annual and the monthly streams alike); mirror it so the unlevered
-    # stream ties out. 0 keeps the single-close view.
+    # from close (Year 0) to the model year(s) its months fall in
+    # (``returns.deferred_capital_by_year``, the same call the returns engine
+    # makes); mirror it so the unlevered stream ties out. 0 keeps the
+    # single-close view.
     deferred_capital: Annotated[float, Field(ge=0)] = 0.0
     deferred_capital_year: Annotated[int, Field(ge=0)] | None = None
     # Brand key money funded at close (a levered source). The returns engine
@@ -201,8 +202,20 @@ class CashFlowStatementEngine(
         def _sched(y: int):
             return debt.schedule[y - 1] if 0 <= y - 1 < len(debt.schedule) else None
 
-        dc = float(payload.deferred_capital or 0.0)
-        dy = payload.deferred_capital_year
+        # The returns engine's own split of the deferred capital: [0] = taken
+        # out of the close, [y] = deployed in Year y.
+        deferred_by_year = deferred_capital_by_year(
+            amount=float(payload.deferred_capital or 0.0),
+            year=payload.deferred_capital_year,
+            offset=payload.acquisition_month_offset,
+            hold=hold,
+            exit_month=(
+                int(ret.selected_exit_month)
+                if ret.selected_exit_month is not None
+                else hold * 12
+            ),
+        )
+        dc = deferred_by_year[0]
         transfer_tax = float(ret.gross_sale_price) * float(payload.transfer_tax_pct)
 
         # ─────────────────────────── Unlevered ────────────────────────────
@@ -274,13 +287,28 @@ class CashFlowStatementEngine(
             )
         )
 
-        if dc > 0 and dy is not None and 1 <= dy <= hold:
+        if dc > 0:
             dep = _blank()
-            dep[dy] = -dc
+            funded_years = []
+            for y in range(1, hold + 1):
+                if deferred_by_year[y] > 0:
+                    dep[y] = -deferred_by_year[y]
+                    funded_years.append(str(y))
             unlev_lines.append(
                 CashFlowStatementLine(
                     label="Deferred Capital Deployed", values=dep, kind="linked",
-                    note=f"Deferred capital funded in year {dy}.",
+                    note=(
+                        "Deferred capital funded in "
+                        + ("year " if len(funded_years) == 1 else "years ")
+                        + (
+                            " and ".join(
+                                [", ".join(funded_years[:-1]), funded_years[-1]]
+                            )
+                            if len(funded_years) > 1
+                            else funded_years[0]
+                        )
+                        + "."
+                    ),
                 )
             )
 
