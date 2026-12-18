@@ -40,14 +40,28 @@ DRAW_SCHEDULE_UNAVAILABLE_MESSAGE: str = (
     "schedule's dollar amounts do not re-size with price."
 )
 
+#: The same deal on the Loan Amount x Loan Rate grids: the fixed draws stay
+#: put while debt service and the payoff move, so the cells would not be a
+#: deal financed with that loan.
+DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE: str = (
+    "Not available: this deal uses a dated equity draw schedule, and the "
+    "schedule's dollar amounts do not re-size with the loan."
+)
+
 SIZING_INPUTS_UNAVAILABLE_MESSAGE: str = (
-    "Not available: the deal's capital and debt inputs are needed to re-size "
-    "it at another price, and this run did not carry them."
+    "Not available: this run has no capital and debt inputs saved. "
+    "Re-run the model."
 )
 
 NOT_FINANCEABLE_UNAVAILABLE_MESSAGE: str = (
-    "Not available: under the deal's own loan terms it cannot be capitalized "
-    "at one of the prices this grid covers."
+    "Not available: at one of this grid's prices the loan would exceed the "
+    "total cost, so the deal cannot be sized."
+)
+
+#: Asking-vs-bid: the asking price itself is one the deal cannot be sized at.
+ASKING_NOT_FINANCEABLE_MESSAGE: str = (
+    "Not available: at this asking price the loan would exceed the total "
+    "cost, so the deal cannot be sized."
 )
 
 
@@ -183,6 +197,8 @@ class PriceSizing:
 
 
 __all__ = [
+    "ASKING_NOT_FINANCEABLE_MESSAGE",
+    "DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE",
     "DRAW_SCHEDULE_UNAVAILABLE_MESSAGE",
     "NOT_FINANCEABLE_UNAVAILABLE_MESSAGE",
     "SIZING_INPUTS_UNAVAILABLE_MESSAGE",

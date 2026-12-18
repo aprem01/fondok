@@ -160,6 +160,17 @@ def _metric_at(
     return value
 
 
+def _sizable_at(
+    base: ReturnsEngineInputExt, sizing: PriceSizing, price: float
+) -> bool:
+    """Whether the deal can be capitalized at ``price`` under its own terms."""
+    try:
+        _flex_price(base, price, sizing)
+    except PriceNotFinanceableError:
+        return False
+    return True
+
+
 def _bisect(
     base: ReturnsEngineInputExt,
     *,
@@ -192,8 +203,17 @@ def _bisect(
     metric_hi = _metric_at(engine, base, sizing, hi, metric)
 
     if (metric_lo - target) * (metric_hi - target) > 0:
-        # Same sign on both ends — target lies outside the bracket.
-        if abs(metric_lo - target) < abs(metric_hi - target):
+        # Same sign on both ends — target lies outside the bracket. Which side
+        # is decided by the sign, never by distance: a metric pinned at the
+        # same value on both ends (the IRR floor of a deal that loses its
+        # equity, an equity multiple of zero) is a hurdle met NOWHERE, not one
+        # that "clears at the ceiling".
+        if metric_lo < target:
+            return lo, 1, False
+        # Above the hurdle at both ends. That is only "clears even at the
+        # ceiling" when the ceiling price is one the deal can be sized at; if
+        # it is not, no price in the bracket was ever priced.
+        if not _sizable_at(base, sizing, hi):
             return lo, 1, False
         return hi, 1, False
 
@@ -228,9 +248,9 @@ def _status(price: float, converged: bool, *, lo: float, hi: float) -> SolveStat
     """Classify one bisection outcome.
 
     ``_bisect`` only fails to converge when the target lies outside the
-    bracket, in which case it hands back the closer bracket end: the
-    floor (hurdle unreachable at any price ≥ 50% of base) or the ceiling
-    (hurdle clears even at 200% of base).
+    bracket, in which case it hands back a bracket end: the floor (the
+    hurdle is met at no price in the bracket, or no price in it can be
+    sized) or the ceiling (hurdle clears even at 200% of base).
     """
     if converged:
         return "converged"

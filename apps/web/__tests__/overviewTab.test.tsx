@@ -2599,4 +2599,24 @@ describe('OverviewTab — a deal that cannot be re-priced (dated equity draw sch
     expect(within(asking).getByTestId('overview-kpi-levered-irr')).toHaveTextContent('—');
     expect(within(asking).getByTestId('overview-kpi-levered-irr').textContent).not.toMatch(/\d%/);
   });
+
+  it('an asking price the deal cannot be sized at shows that reason, not "re-priced ... all else held"', async () => {
+    const SIZING_REASON =
+      'Not available: at this asking price the loan would exceed the total cost, so the deal cannot be sized.';
+    mockDealRef.deal = { ...mockDealRef.deal, target_irr: 0.15 };
+    askBidRef.value = {
+      ...ASK_BID_BASE,
+      om_asking_price: 25_000_000,
+      asking_price_source: 'om_asking_price',
+      asking_price_label: 'OM asking price',
+      asking_is_model_price: false,
+      asking: { ...EMPTY, purchase_price: 25_000_000, price_per_key: 189_394 },
+      asking_message: SIZING_REASON,
+    };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const asking = await screen.findByTestId('overview-asking-set');
+    await waitFor(() => expect(asking).toHaveTextContent(SIZING_REASON));
+    expect(asking).not.toHaveTextContent('all else held');
+    expect(within(asking).getByTestId('overview-kpi-levered-irr').textContent).not.toMatch(/\d%/);
+  });
 });

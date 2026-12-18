@@ -19,6 +19,7 @@ from .base import BaseEngine
 from .capital import CapitalEngineInput
 from .debt import DebtEngine, DebtEngineInputExt, returns_debt_inputs
 from .price_sizing import (
+    DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE,
     NOT_FINANCEABLE_UNAVAILABLE_MESSAGE,
     SIZING_INPUTS_UNAVAILABLE_MESSAGE,
     PriceNotFinanceableError,
@@ -406,6 +407,18 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
                 # Skip if the caller didn't supply the debt basis needed to
                 # re-size the loan — better an omitted grid than a wrong one.
                 if payload.base_debt_input is None or payload.total_capital is None:
+                    continue
+                # A dated equity draw schedule is absolute dollars: the cell's
+                # loan would move debt service and the payoff while the draws
+                # stayed put, which is not a deal financed with that loan.
+                if payload.base_returns_input.equity_draw_schedule:
+                    unavailable.append(
+                        SensitivityUnavailable(
+                            key=spec.key,
+                            label=spec.label,
+                            reason=DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE,
+                        )
+                    )
                     continue
                 cells = self._compute_financing_cells(
                     returns_engine, debt_engine, payload.base_returns_input,

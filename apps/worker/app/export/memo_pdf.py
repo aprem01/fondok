@@ -1039,7 +1039,7 @@ def _render_max_price_callout(
         if unavailable:
             return (
                 "<h2>Max-Price Findings</h2>"
-                "<div class='callout warn'><strong>Max price:</strong> — "
+                "<div class='callout warn'><strong>Max price:</strong> "
                 f"{html.escape(unavailable)}</div>"
             )
         return ""

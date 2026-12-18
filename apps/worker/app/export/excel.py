@@ -2129,8 +2129,8 @@ def _build_sensitivity_grid(
         )
         row += 1
     elif max_price_unavailable:
+        # The label, then the reason: no dash placeholder in front of it.
         ws.cell(row=row, column=1, value="Max Price").font = Font(bold=True)
-        ws.cell(row=row, column=2, value="—")
         row += 1
         _write_note(ws, row, 1, max_price_unavailable)
         row += 1

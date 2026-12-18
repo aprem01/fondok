@@ -139,11 +139,11 @@ describe('StaleRunBanner', () => {
     const missing = { sensitivity: ['price_basis', 'unavailable_matrices'] };
     const headline = staleRunHeadline(missing) ?? '';
     expect(headline).toBe(
-      'This deal’s saved model is older than the current version — the Purchase-price sensitivity on Scenario Analysis needs a re-run.',
+      'This deal’s saved model is older than the current version — the Purchase-price and loan sensitivity on Scenario Analysis needs a re-run.',
     );
     expect(headline).not.toContain('“—”');
     expect(headline).not.toMatch(DEVELOPER_TOKEN);
-    expect(staleSections(missing)).toEqual(['Purchase-price sensitivity']);
+    expect(staleSections(missing)).toEqual(['Purchase-price and loan sensitivity']);
     render(<StaleRunBanner outputs={outputs({ reason: 'stale_run', missing_blocks: missing })} dealId="deal-uuid-1" />);
     expect(screen.getByTestId('stale-run-headline').textContent).toBe(headline);
   });
