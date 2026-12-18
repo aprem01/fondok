@@ -697,6 +697,16 @@ funded at close because that is the model's no-deferral baseline: it keeps the
 whole equity in the IRR and the multiple, and invents no draw at a date nobody
 scheduled.
 
+**The annual partnership waterfall (`waterfall_period = "annual"`) charged
+deferred capital twice.** Its series was the full sized equity at close followed
+by the Returns annual rows, which already carry the deferred draws, so partner
+profit sat below deal profit by the deferred amount (for years 1..hold before
+this change; year 0 and no year would have joined them). The runner now hands the
+walk the annual stream's own Year 0 as `close_equity` (`-returns.cash_flows[0]`,
+equal to the sized equity on a deal with no deferred capital, where the run and
+its provenance are unchanged). The monthly walk was never affected. Pinned in
+`apps/worker/tests/test_deferred_capital_annual_waterfall.py`.
+
 **Goldens.** Neither Kimpton fixture carries deferred capital, so no figure
 moved: `scripts/check_golden_gate.py --base b80ae197` reports 0 headline
 differences in `growth_only` and in `benchmark`, on both fixtures. One raw leaf
