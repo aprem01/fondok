@@ -108,7 +108,21 @@ def test_kimpton_source_model_reconciles():
     replace them. The deal-level IRR / EM / peak equity are convention-free and
     still reconcile to the source model.
 
-    Pinned pro-rata figures (engine output on these flows, 2026-11-29, to six
+    FON-146 (2026-12-18): the promote bands are pari passu. In each band the
+    GP promote comes off the top and the rest goes to all capital by
+    ownership, so the GP's 10% co-invest also takes 10% of each band's
+    remainder. Hurdles are still tested on the LP IRR. On these flows the
+    bands now split (GP / LP, per band total):
+      Pref to 10%  (0% promote)   31,483 / 283,351   GP 10.0%  (was 0%)
+      T2 to 15%    (20% promote)  871,661 / 2,241,414  GP 28.0%  (was 20%)
+      T3, T4, T5   (25% promote)  GP 32.5% of each band (was 25%)
+      T6           (50% promote)  3,610,190 / 2,953,792  GP 55.0%  (was 50%)
+    Return of capital ($19,852,216) and the preferred return ($4,197,674)
+    are split 10 / 90 as before. The four partner figures moved to
+    LP IRR 0.328305 / 2.086497x and GP IRR 0.782805 / 5.948068x (from the
+    2026-11-29 pins below). Every deal-level assertion is unchanged.
+
+    Earlier pro-rata figures (engine output on these flows, 2026-11-29, to six
     decimals): LP IRR 0.342411 / 2.149027x, GP IRR 0.714665 / 5.385292x. The
     GP's co-invest shares the ROC and the pref (LP ~2 pts below the source
     split) while its promote dollars are unchanged (GP ~14 pts above). A move
@@ -145,12 +159,18 @@ def test_kimpton_source_model_reconciles():
     )
     assert out.period == "monthly"
 
-    # The pro-rata convention, pinned to four decimals (replaces the source
-    # model's LP 36.2362% / 2.192x, GP 57.6714% / 5.00x — see the docstring).
-    assert out.lp.irr == pytest.approx(0.3424, abs=5e-5), out.lp.irr
-    assert out.lp.equity_multiple == pytest.approx(2.1490, abs=5e-5), out.lp.equity_multiple
-    assert out.gp.irr == pytest.approx(0.7147, abs=5e-5), out.gp.irr
-    assert out.gp.equity_multiple == pytest.approx(5.3853, abs=5e-5), out.gp.equity_multiple
+    # Pari passu promote bands (FON-146), pinned to four decimals. Re-pinned
+    # 2026-12-18 from the pro-rata / class-split figures LP 0.3424 / 2.1490x,
+    # GP 0.7147 / 5.3853x (see the docstring for the band-by-band derivation).
+    assert out.lp.irr == pytest.approx(0.3283, abs=5e-5), out.lp.irr
+    assert out.lp.equity_multiple == pytest.approx(2.0865, abs=5e-5), out.lp.equity_multiple
+    assert out.gp.irr == pytest.approx(0.7828, abs=5e-5), out.gp.irr
+    assert out.gp.equity_multiple == pytest.approx(5.9481, abs=5e-5), out.gp.equity_multiple
+    # Each promote band: GP = promote + 10% of the rest (the pari passu rule).
+    for row, promote in zip(out.tier_allocations[2:], (0.0, 0.20, 0.25, 0.25, 0.25, 0.50), strict=True):
+        assert row.gp_amount == pytest.approx(
+            (promote + 0.10 * (1.0 - promote)) * row.total_amount, rel=1e-9
+        ), row.label
 
     # Ordering the convention implies: the LP sits below the deal, the GP above.
     assert out.lp.irr < deal_irr < out.gp.irr, (out.lp.irr, deal_irr, out.gp.irr)

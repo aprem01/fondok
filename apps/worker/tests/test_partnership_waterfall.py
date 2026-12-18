@@ -540,43 +540,113 @@ def test_tombstone_path_not_parsed_as_numeric_field() -> None:
 # → Tier 3 (to 20%), where the LP IRR (19.7%) lands. Years 1–4 (all return
 # of capital) and the structural rows are unchanged from the old pins.
 
+# Re-pinned 2026-12-18 for FON-146 (pari passu promote tiers). Convention-
+# independent values are UNCHANGED and are asserted against literals in
+# ``_assert_convention_independent`` below: contributions (1.0M / 9.0M), the
+# Return of Capital and Preferred Return rows, Years 1-4 of both partner
+# streams (all return of capital), and GP + LP distributions = $22,000,000
+# (the sum of the series). Only the promote-band split between the partners
+# moved, and with it the partner IRRs / multiples and the Year-5 flows.
+#
+# Derivation, pref 8% (class split -> pari passu; GP owns 10%):
+#   Preferred (to 10%), no promote. The band runs until the LP IRR reaches
+#     10%, so the LP dollars are the same (1,507,050.00). Under the class
+#     split the LP took the whole band; pari passu shares it by capital, so
+#     the band is 1,507,050.00 / 0.90 = 1,674,500.00 and the GP co-invest
+#     takes 10% of it: 167,450.00 (was 0).
+#   Tier 2 (to 15%), 20% promote. LP dollars to the hurdle are the same
+#     (2,779,877.81). The LP now keeps 0.80 x 0.90 = 72% of the band (was
+#     80%), so the band is 2,779,877.81 / 0.72 = 3,860,941.40 and the GP
+#     takes 20% promote + 10% of the other 80% = 28%: 1,081,063.59
+#     (was 694,969.45 = 20% of a 3,474,847.27 band).
+#   Tier 3 (to 20%), 25% promote. What is left of the $22M:
+#     22,000,000 - 10,000,000 - 2,800,000 - 1,674,500.00 - 3,860,941.40
+#     = 3,664,558.59 (was 4,218,102.73). GP 25% + 10% x 75% = 32.5%:
+#     1,190,981.54 (was 1,054,525.68); LP 67.5%: 2,473,577.05 (was
+#     3,163,577.05).
+#   Promote = the off-the-top share only: 0 + 20% x 3,860,941.40
+#     + 25% x 3,664,558.59 = 1,688,327.93. (Was 980,200.14, defined then as
+#     the GP's tier take above its 10% pro rata.)
+#   GP distributions 1,000,000 + 280,000 + 167,450.00 + 1,081,063.59
+#     + 1,190,981.54 = 3,719,495.14 (was 3,029,495.14); LP 22,000,000 less
+#     that = 18,280,504.86 (was 18,970,504.86).
+
 _PIN_ALL_POSITIVE_PREF_08 = {
-    "gp_irr": 0.2909951246245746,
-    "lp_irr": 0.19685731394332207,
-    "gp_em": 3.0294951361782654,
-    "lp_em": 2.1078338737579703,
-    "gp_dist": 3029495.1361782653,
-    "lp_dist": 18970504.863821734,
-    "promote": 980200.136377643,
-    "gp_cf": [100000.0, 150000.0, 200000.0, 250000.0, 2329495.1361782653],
-    "lp_cf": [900000.0, 1350000.0, 1800000.0, 2250000.0, 12670504.863821734],
+    "gp_irr": 0.34559195522819947,  # was 0.2909951246245746
+    "lp_irr": 0.18733814427336462,  # was 0.19685731394332207
+    "gp_em": 3.7194951360784794,  # was 3.0294951361782654
+    "lp_em": 2.0311672071023916,  # was 2.1078338737579703
+    "gp_dist": 3719495.1360784792,  # was 3029495.1361782653
+    "lp_dist": 18280504.863921523,  # was 18970504.863821734
+    "promote": 1688327.928976088,  # was 980200.136377643
+    # Years 1-4 unchanged; Year 5 was 2329495.1361782653 / 12670504.863821734.
+    "gp_cf": [100000.0, 150000.0, 200000.0, 250000.0, 3019495.1360784792],
+    "lp_cf": [900000.0, 1350000.0, 1800000.0, 2250000.0, 11980504.863921521],
     "tiers": [
-        ("Return of Capital", 1000000.0, 9000000.0),
-        ("Preferred Return", 280000.0, 2520000.0),
-        ("Preferred (to 10%)", 0.0, 1507050.0019937754),
-        ("Tier 2 (to 15%)", 694969.4532931626, 2779877.8131726505),
-        ("Tier 3 (to 20%)", 1054525.682885103, 3163577.048655309),
+        ("Return of Capital", 1000000.0, 9000000.0),  # unchanged
+        ("Preferred Return", 280000.0, 2520000.0),  # unchanged
+        ("Preferred (to 10%)", 167450.0003643334, 1507050.0032790005),  # was (0.0, 1507050.0019937754)
+        ("Tier 2 (to 15%)", 1081063.5926332397, 2779877.8096283306),  # was (694969.4532931626, 2779877.8131726505)
+        ("Tier 3 (to 20%)", 1190981.5430809062, 2473577.05101419),  # was (1054525.682885103, 3163577.048655309)
     ],
 }
 
+# Derivation, pref 10% (same series, same tiers). The preferred return row is
+# 350,000 / 3,150,000 (unchanged), so less is left for the bands:
+#   Preferred (to 10%): LP 877,050.00 (same); band 877,050.00 / 0.90
+#     = 974,500.00; GP 10% = 97,450.00 (was 0).
+#   Tier 2 (to 15%): identical to the 8% case, LP 2,779,877.81, GP
+#     1,081,063.59 (was 694,969.45).
+#   Tier 3 (to 20%): 22,000,000 - 10,000,000 - 3,500,000 - 974,500.00
+#     - 3,860,941.40 = 3,664,558.59; GP 32.5% = 1,190,981.54 (was
+#     1,037,025.68), LP 67.5% = 2,473,577.05 (was 3,111,077.05).
+#   The band to 10% plus the preferred return is the same $4,474,500 in both
+#   cases (2,800,000 + 1,674,500 = 3,500,000 + 974,500), which is why the two
+#   pins now end on the same partner totals to the cent.
+#   Promote = 20% x 3,860,941.40 + 25% x 3,664,558.59 = 1,688,327.93
+#     (was 969,700.14). GP distributions 3,719,495.14 (was 3,081,995.14); LP
+#     18,280,504.86 (was 18,918,004.86).
+
 _PIN_KIMPTON_REF_PREF_10 = {
-    "gp_irr": 0.2955204044917759,
-    "lp_irr": 0.19614502941165612,
-    "gp_em": 3.0819951363837634,
-    "lp_em": 2.102000540401804,
-    "gp_dist": 3081995.1363837635,
-    "lp_dist": 18918004.863616236,
-    "promote": 969700.1365011849,
-    "gp_cf": [100000.0, 150000.0, 200000.0, 250000.0, 2381995.1363837635],
-    "lp_cf": [900000.0, 1350000.0, 1800000.0, 2250000.0, 12618004.863616236],
+    "gp_irr": 0.34559195523024117,  # was 0.2955204044917759
+    "lp_irr": 0.18733814427296838,  # was 0.19614502941165612
+    "gp_em": 3.719495136106686,  # was 3.0819951363837634
+    "lp_em": 2.0311672070992572,  # was 2.102000540401804
+    "gp_dist": 3719495.136106686,  # was 3081995.1363837635
+    "lp_dist": 18280504.863893315,  # was 18918004.863616236
+    "promote": 1688327.9290074292,  # was 969700.1365011849
+    # Years 1-4 unchanged; Year 5 was 2381995.1363837635 / 12618004.863616236.
+    "gp_cf": [100000.0, 150000.0, 200000.0, 250000.0, 3019495.136106686],
+    "lp_cf": [900000.0, 1350000.0, 1800000.0, 2250000.0, 11980504.863893315],
     "tiers": [
-        ("Return of Capital", 1000000.0, 9000000.0),
-        ("Preferred Return", 350000.0, 3150000.0),
-        ("Preferred (to 10%)", 0.0, 877050.0011742115),
-        ("Tier 2 (to 15%)", 694969.453290734, 2779877.813162936),
-        ("Tier 3 (to 20%)", 1037025.6830930298, 3111077.049279089),
+        ("Return of Capital", 1000000.0, 9000000.0),  # unchanged
+        ("Preferred Return", 350000.0, 3150000.0),  # unchanged
+        ("Preferred (to 10%)", 97450.00035036355, 877050.003153272),  # was (0.0, 877050.0011742115)
+        ("Tier 2 (to 15%)", 1081063.5926533078, 2779877.8096799343),  # was (694969.453290734, 2779877.813162936)
+        ("Tier 3 (to 20%)", 1190981.5431030148, 2473577.0510601075),  # was (1037025.6830930298, 3111077.049279089)
     ],
 }
+
+
+def _assert_convention_independent(out: object, pref_gp: float, pref_lp: float) -> None:
+    """What no promote convention may move, against literals that predate
+    FON-146: contributions, return of capital, the preferred return, the
+    all-return-of-capital years, and every distributed dollar landing with
+    exactly one partner."""
+    assert out.gp.contributed_equity == 1_000_000.0
+    assert out.lp.contributed_equity == 9_000_000.0
+    assert out.total_contributions == 10_000_000.0
+    assert out.gp_additional_contributions == 0.0
+    assert out.lp_additional_contributions == 0.0
+    rows = [(t.label, t.gp_amount, t.lp_amount) for t in out.tier_allocations]
+    assert rows[0] == ("Return of Capital", 1000000.0, 9000000.0)
+    assert rows[1] == ("Preferred Return", pref_gp, pref_lp)
+    assert out.gp_cash_flows[:4] == [100000.0, 150000.0, 200000.0, 250000.0]
+    assert out.lp_cash_flows[:4] == [900000.0, 1350000.0, 1800000.0, 2250000.0]
+    assert out.gp.distributions + out.lp.distributions == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
+    assert out.total_distributable == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
+    assert sum(g + l for _, g, l in rows) == pytest.approx(float(sum(_CASH_FLOWS)), abs=0.01)
+    assert out.reconciles is True
 
 
 def _assert_pinned(out: object, pin: dict) -> None:
@@ -600,16 +670,22 @@ def _assert_pinned(out: object, pin: dict) -> None:
     assert out.reconciles is True
 
 
-def test_all_positive_series_is_byte_identical_to_pre_deficit_fix() -> None:
-    """(1) Exact-equality pin of the pre-change outputs on an all-positive
-    annual series (pref 8%) — the default deal path is unchanged."""
-    _assert_pinned(PartnershipEngine().run(_annual_input()), _PIN_ALL_POSITIVE_PREF_08)
+def test_all_positive_series_exact_pin_under_pari_passu() -> None:
+    """(1) Exact-equality pin on an all-positive annual series (pref 8%).
+
+    Formerly ``test_all_positive_series_is_byte_identical_to_pre_deficit_fix``:
+    the partner split is no longer the pre-FON-146 output, so the name was
+    false. The convention-independent values are still the earlier literals."""
+    out = PartnershipEngine().run(_annual_input())
+    _assert_convention_independent(out, 280000.0, 2520000.0)
+    _assert_pinned(out, _PIN_ALL_POSITIVE_PREF_08)
 
 
-def test_kimpton_reference_all_positive_annual_unchanged() -> None:
+def test_kimpton_reference_all_positive_annual_exact_pin_under_pari_passu() -> None:
     """(3) Kimpton benchmark stack + 10% pref on an all-positive annual series
-    — exact pre-change pin (the FON-67 reference deal is all-positive on the
-    annual path)."""
+    (the FON-67 reference deal is all-positive on the annual path). Formerly
+    ``test_kimpton_reference_all_positive_annual_unchanged``; the partner split
+    moved with FON-146, the rest did not."""
     out = PartnershipEngine().run(
         PartnershipInputExt(
             deal_id=uuid4(),
@@ -621,6 +697,7 @@ def test_kimpton_reference_all_positive_annual_unchanged() -> None:
             cash_flows=list(_CASH_FLOWS),
         )
     )
+    _assert_convention_independent(out, 350000.0, 3150000.0)
     _assert_pinned(out, _PIN_KIMPTON_REF_PREF_10)
 
 
