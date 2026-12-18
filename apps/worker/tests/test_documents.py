@@ -621,6 +621,86 @@ async def test_extraction_flow_end_to_end(
         assert body["confidence_report"]["overall"] >= 0.9
 
 
+@pytest.mark.asyncio
+async def test_failed_post_extraction_passes_reach_the_api_and_clear_on_rerun(
+    sample_pdf_bytes: bytes, deal_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FON-77, through the real pipeline: all four post-extraction passes
+    crash on an upload. The upload still lands EXTRACTED (they are additive),
+    but the document says which passes it is missing; a re-run of extraction
+    in which they succeed removes every marker."""
+    from httpx import ASGITransport, AsyncClient
+
+    import app.services.as_of as as_of_mod
+    import app.services.usali_scorer as scorer_mod
+    import app.verification as verification_mod
+    from app.api import documents as docs
+    from app.main import app
+    from app.storage import reset_raw_store_cache
+
+    reset_raw_store_cache()
+
+    def _boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("simulated post-extraction pass failure")
+
+    async def _aboom(*_a: object, **_k: object) -> None:
+        _boom()
+
+    monkeypatch.setattr(verification_mod, "verify_citations", _boom)
+    monkeypatch.setattr(docs, "_load_critic_inputs", _aboom)
+    monkeypatch.setattr(scorer_mod, "score_extraction", _boom)
+    monkeypatch.setattr(as_of_mod, "derive_report_as_of", _boom)
+
+    async def _doc(client: AsyncClient, doc_id: str) -> dict:
+        r = await client.get(f"/deals/{deal_id}/documents")
+        assert r.status_code == 200, r.text
+        return next(d for d in r.json() if d["id"] == doc_id)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        r = await client.post(
+            f"/deals/{deal_id}/documents/upload",
+            files={"files": ("sample_t12.pdf", sample_pdf_bytes, "application/pdf")},
+        )
+        assert r.status_code == 201, r.text
+        doc_id = r.json()[0]["id"]
+        # Not run yet is not failed.
+        assert r.json()[0]["failed_passes"] == []
+
+        # The passes run after the row is EXTRACTED; the as-of pass is last.
+        rec: dict = {}
+        for _ in range(150):
+            rec = await _doc(client, doc_id)
+            if "report_as_of" in rec["failed_passes"]:
+                break
+            assert rec["status"] not in ("FAILED", "PARSE_FAILED"), rec
+            await asyncio.sleep(0.1)
+        assert rec["status"] == "EXTRACTED", rec
+        assert rec["error_kind"] is None, "a failed pass is not a failed extraction"
+        # USALI scoring only applies to the P&L family: on any other type it
+        # never ran, so it cannot have failed and must not be listed.
+        usali_applies = (rec["doc_type"] or "").upper() in docs._PNL_FAMILY_DOC_TYPES
+        assert rec["failed_passes"] == [
+            "verification_report",
+            "critic_report",
+            *(["usali_score"] if usali_applies else []),
+            "report_as_of",
+        ]
+
+        # Re-run extraction with the passes healthy again.
+        monkeypatch.undo()
+        r = await client.post(f"/deals/{deal_id}/documents/{doc_id}/extract")
+        assert r.status_code == 202, r.text
+        for _ in range(150):
+            rec = await _doc(client, doc_id)
+            if rec["status"] == "EXTRACTED" and not rec["failed_passes"]:
+                break
+            await asyncio.sleep(0.1)
+        assert rec["status"] == "EXTRACTED", rec
+        assert rec["failed_passes"] == []
+
+
 # ─────────────────────────── graph ───────────────────────────
 
 

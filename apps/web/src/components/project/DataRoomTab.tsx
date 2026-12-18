@@ -58,6 +58,7 @@ import { humanizeFieldName } from '@/lib/fieldLabels';
 import { ProvenanceDot, SectionCard, palette, radius } from '@/components/design';
 import { CoachMark } from '@/components/help/CoachMark';
 import { UsaliBadge } from './validation/UsaliBadge';
+import { MissingPassChips } from './validation/MissingPassChips';
 import { UsaliDeviationsAccordion } from './validation/UsaliDeviationsAccordion';
 import { GapChipsStrip } from './validation/GapChipsStrip';
 import { MisclassificationBanner } from './wizard/MisclassificationBanner';
@@ -509,6 +510,8 @@ export default function DataRoomTab({ projectId }: { projectId: number | string 
         errorMessage: d.error_message ?? null,
         // #18 — the stage timer of a re-run measures from the request.
         reextractStartedAt: reextractStartedAt[d.id] ?? null,
+        // FON-77 — checks that failed on this document (worker-recorded).
+        failedPasses: d.failed_passes ?? null,
       };
     }
     return m;
@@ -534,6 +537,8 @@ export default function DataRoomTab({ projectId }: { projectId: number | string 
      *  documents whose worker scoring has completed. */
     usaliScore?: number | null;
     usaliPayload?: WorkerUsaliPayload | WorkerUsaliDeviation[] | null;
+    /** FON-77 — post-extraction checks that failed on this document. */
+    failedPasses?: string[] | null;
     /** Wizard ROADMAP #1 signals — surfaced on live docs only.
      *  When ``misclassified`` is true, the row renders a
      *  ``MisclassificationBanner`` between the row card and the
@@ -582,6 +587,7 @@ export default function DataRoomTab({ projectId }: { projectId: number | string 
           errorMessage: d.error_message,
           usaliScore: d.usali_score ?? null,
           usaliPayload: d.usali_deviations ?? null,
+          failedPasses: d.failed_passes ?? null,
           userProvidedDocType: d.user_provided_doc_type ?? null,
           fiscalYear: d.fiscal_year ?? null,
           misclassified: d.misclassified ?? false,
@@ -1627,7 +1633,14 @@ function InlineDocumentReview({
   onBack,
   onReview,
 }: {
-  doc: { id: string; name: string; type: string; confidence: number; fieldList?: ExtractionField[] };
+  doc: {
+    id: string;
+    name: string;
+    type: string;
+    confidence: number;
+    fieldList?: ExtractionField[];
+    failedPasses?: string[] | null;
+  };
   liveMode: boolean;
   highlightField?: string | null;
   /** The document's flagged list from the SAME rule as its "N to review" and
@@ -1819,6 +1832,14 @@ function InlineDocumentReview({
           {reviewTotal} need review
         </span>
       </div>
+
+      {/* FON-77 — checks that failed when this document was processed. */}
+      <MissingPassChips
+        failedPasses={doc.failedPasses}
+        docName={doc.name}
+        showHelp
+        className="mb-3.5"
+      />
 
       {/* Filter pills + search + facet dropdown */}
       <div
