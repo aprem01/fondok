@@ -44,9 +44,15 @@ interface SensUnavailable {
   reason: string;
 }
 
-/** Shown over a purchase-price grid stored by a run that predates re-sizing. */
+/** Shown IN PLACE OF a purchase-price grid stored by a run that predates
+ *  re-sizing: its flat cells are never drawn. */
 export const STALE_PRICE_GRID_NOTE =
   'This grid was saved before price changes re-sized the loan and equity. Re-run the model to refresh it.';
+/** Shown in place of a loan grid stored by a run that predates the marker:
+ *  the saved cells may have been computed against a dated equity draw
+ *  schedule the loan did not re-size. */
+export const STALE_LOAN_GRID_NOTE =
+  'This grid was saved by an earlier version of the model. Re-run the model to refresh it.';
 /** Shown over a purchase-price grid the engine computed on the re-sized basis. */
 export const RESIZED_PRICE_GRID_NOTE =
   'Each purchase price is a re-sized deal: closing costs, the loan (by this deal\u2019s own sizing rule) and the equity move with the price; NOI, renovation and the sale value do not.';
@@ -148,6 +154,17 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
   const max = Math.max(...values);
   const onPriceAxis =
     selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price';
+  const onLoanAxis =
+    selected.row_variable === 'loan_amount' || selected.col_variable === 'loan_amount';
+  // A price or loan grid from a run saved before the engine published its
+  // marker is not drawn at all: the re-run note stands in its place.
+  const staleGridNote = priceBasisResized
+    ? null
+    : onPriceAxis
+      ? STALE_PRICE_GRID_NOTE
+      : onLoanAxis
+        ? STALE_LOAN_GRID_NOTE
+        : null;
   const cellAt = (r: number, c: number) =>
     selected.cells.find((x) => x.row_value === r && x.col_value === c) ?? null;
 
@@ -186,94 +203,97 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
           </div>
         </div>
 
-        {/* Axis legend */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-ink-500 mt-3 mb-4">
-          <span>
-            Rows: <span className="font-medium text-ink-700">{VAR_LABEL[selected.row_variable] ?? selected.row_variable}</span>
-          </span>
-          <span>
-            Columns: <span className="font-medium text-ink-700">{VAR_LABEL[selected.col_variable] ?? selected.col_variable}</span>
-          </span>
-          <span>
-            Cell: <span className="font-medium text-ink-700">{selected.label.split('—')[0].trim()}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 ml-auto">
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(0 62% 86%)' }} /> worse
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(60 62% 86%)' }} />
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(120 62% 86%)' }} /> better
-          </span>
-        </div>
-
-        {/* The grid — 1 corner + N columns; fits without horizontal scroll. */}
-        <div className="w-full">
-          <table className="w-full border-separate border-spacing-1 text-center">
-            <thead>
-              <tr>
-                <th className="w-[15%]">
-                  <span className="block text-[9.5px] uppercase tracking-wide text-ink-400 font-medium text-right pr-1">
-                    {VAR_LABEL[selected.row_variable] ?? selected.row_variable}
-                    {'  ↓'}
-                  </span>
-                </th>
-                {selected.cols.map((c) => (
-                  <th
-                    key={c}
-                    className="text-[11px] font-semibold text-ink-700 tabular-nums pb-0.5"
-                  >
-                    {fmtAxis(selected.col_variable, c)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {selected.rows.map((r) => (
-                <tr key={r}>
-                  <th className="text-[11px] font-semibold text-ink-700 tabular-nums text-right pr-1">
-                    {fmtAxis(selected.row_variable, r)}
-                  </th>
-                  {selected.cols.map((c) => {
-                    const cell = cellAt(r, c);
-                    if (!cell) return <td key={c} />;
-                    return (
-                      <td
-                        key={c}
-                        className={cn(
-                          'rounded-md py-2 text-[12px] font-semibold text-ink-900 tabular-nums transition-shadow',
-                          cell.is_base && 'ring-2 ring-ink-900 ring-offset-1',
-                        )}
-                        style={{ background: heatBg(cell.value, min, max) }}
-                        title={cell.is_base ? 'Base case' : undefined}
-                      >
-                        {fmtMetric(selected.metric, cell.value)}
-                        {cell.is_base && (
-                          <span className="block text-[8.5px] font-medium uppercase tracking-wide text-ink-500 leading-none mt-0.5">
-                            base
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
-          Each cell re-runs the full underwriting model — operating, financing, exit and equity —
-          holding every other Base assumption constant. Nothing here changes the canonical underwriting.
-          {onPriceAxis && priceBasisResized && (
-            <span data-testid="price-grid-resized-note"> {RESIZED_PRICE_GRID_NOTE}</span>
-          )}
-        </p>
-        {onPriceAxis && !priceBasisResized && (
+        {staleGridNote ? (
           <p
             role="status"
             data-testid="price-grid-stale-note"
-            className="text-[11.5px] text-warn-700 mt-2 leading-relaxed"
+            className="text-[12px] text-warn-700 mt-4 leading-relaxed"
           >
-            {STALE_PRICE_GRID_NOTE}
+            {staleGridNote}
           </p>
+        ) : (
+          <>
+          {/* Axis legend */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-ink-500 mt-3 mb-4">
+            <span>
+              Rows: <span className="font-medium text-ink-700">{VAR_LABEL[selected.row_variable] ?? selected.row_variable}</span>
+            </span>
+            <span>
+              Columns: <span className="font-medium text-ink-700">{VAR_LABEL[selected.col_variable] ?? selected.col_variable}</span>
+            </span>
+            <span>
+              Cell: <span className="font-medium text-ink-700">{selected.label.split('—')[0].trim()}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 ml-auto">
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(0 62% 86%)' }} /> worse
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(60 62% 86%)' }} />
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(120 62% 86%)' }} /> better
+            </span>
+          </div>
+
+          {/* The grid — 1 corner + N columns; fits without horizontal scroll. */}
+          <div className="w-full">
+            <table className="w-full border-separate border-spacing-1 text-center">
+              <thead>
+                <tr>
+                  <th className="w-[15%]">
+                    <span className="block text-[9.5px] uppercase tracking-wide text-ink-400 font-medium text-right pr-1">
+                      {VAR_LABEL[selected.row_variable] ?? selected.row_variable}
+                      {'  ↓'}
+                    </span>
+                  </th>
+                  {selected.cols.map((c) => (
+                    <th
+                      key={c}
+                      className="text-[11px] font-semibold text-ink-700 tabular-nums pb-0.5"
+                    >
+                      {fmtAxis(selected.col_variable, c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {selected.rows.map((r) => (
+                  <tr key={r}>
+                    <th className="text-[11px] font-semibold text-ink-700 tabular-nums text-right pr-1">
+                      {fmtAxis(selected.row_variable, r)}
+                    </th>
+                    {selected.cols.map((c) => {
+                      const cell = cellAt(r, c);
+                      if (!cell) return <td key={c} />;
+                      return (
+                        <td
+                          key={c}
+                          className={cn(
+                            'rounded-md py-2 text-[12px] font-semibold text-ink-900 tabular-nums transition-shadow',
+                            cell.is_base && 'ring-2 ring-ink-900 ring-offset-1',
+                          )}
+                          style={{ background: heatBg(cell.value, min, max) }}
+                          title={cell.is_base ? 'Base case' : undefined}
+                        >
+                          {fmtMetric(selected.metric, cell.value)}
+                          {cell.is_base && (
+                            <span className="block text-[8.5px] font-medium uppercase tracking-wide text-ink-500 leading-none mt-0.5">
+                              base
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
+            Each cell re-runs the full underwriting model — operating, financing, exit and equity —
+            holding every other Base assumption constant. Nothing here changes the canonical underwriting.
+            {onPriceAxis && priceBasisResized && (
+              <span data-testid="price-grid-resized-note"> {RESIZED_PRICE_GRID_NOTE}</span>
+            )}
+          </p>
+          </>
         )}
         {unavailable.length > 0 && (
           <div data-testid="sensitivity-unavailable" className="mt-3 pt-3 border-t border-border">
@@ -283,7 +303,7 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
             <ul className="space-y-1">
               {unavailable.map((u) => (
                 <li key={u.key} className="text-[11.5px] text-ink-500 leading-relaxed">
-                  <span className="font-medium text-ink-700">{u.label}:</span> — {u.reason}
+                  <span className="font-medium text-ink-700">{u.label}:</span> {u.reason}
                 </li>
               ))}
             </ul>

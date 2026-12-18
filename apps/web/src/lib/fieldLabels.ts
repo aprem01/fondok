@@ -229,8 +229,8 @@ export const ENGINE_SECTION_LABEL: Record<string, string> = {
   'sensitivity.grids': 'Sensitivity grids',
   'sensitivity.matrix': 'Sensitivity grids',
   // Markers on how the purchase-price grids were computed (re-sized per price).
-  'sensitivity.price_basis': 'Purchase-price sensitivity',
-  'sensitivity.unavailable_matrices': 'Purchase-price sensitivity',
+  'sensitivity.price_basis': 'Purchase-price and loan sensitivity',
+  'sensitivity.unavailable_matrices': 'Purchase-price and loan sensitivity',
   // cash flow
   'cash_flow.levered': 'Levered cash flow',
   'cash_flow.unlevered': 'Unlevered cash flow',

@@ -364,6 +364,8 @@ describe('Pricing — a deal that cannot be re-priced (dated equity draw schedul
     const { container } = render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
     expect(await screen.findByRole('status')).toHaveTextContent(REASON);
     expect(container.textContent).not.toMatch(/\$/);
+    // No target change would fix this: no link to the Investment Profile.
+    expect(screen.queryByRole('button', { name: '→ Investment Profile' })).toBeNull();
   });
 
   it('the max-price grid shows the reason, no table and no number', async () => {
@@ -372,5 +374,6 @@ describe('Pricing — a deal that cannot be re-priced (dated equity draw schedul
     expect(await screen.findByRole('status')).toHaveTextContent(REASON);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\$/);
+    expect(screen.queryByRole('button', { name: '→ Investment Profile' })).toBeNull();
   });
 });

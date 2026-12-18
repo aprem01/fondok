@@ -45,10 +45,11 @@ them from the deal — there is no hidden default hurdle anywhere in the pricing
   the payoff at sale follow from those. The NOI projection, the renovation budget and the sale value
   do not move with the price. The purchase-price sensitivity grids use the same re-sizing, so a grid
   row and the solver agree at the same price.
-- **Dated equity draw schedules are not re-priced.** When a deal's equity is called on a dated draw
-  schedule, the schedule's dollar amounts do not re-size with price, so the Max Price Solver, the
-  pricing grid, the bidding price, the LOI price and the purchase-price sensitivity grids read “Not
-  available” with that reason instead of a number.
+- **Dated equity draw schedules are not re-priced or re-levered.** When a deal's equity is called on
+  a dated draw schedule, the schedule's dollar amounts do not re-size with the price or the loan, so
+  the Max Price Solver, the pricing grid, the bidding price, the LOI price, the purchase-price
+  sensitivity grids and the Loan Amount by Loan Rate grids read “Not available” with that reason
+  instead of a number.
 - **Unreachable hurdles stay unreachable.** A hurdle no price down to half the basis can clear reports
   “no price clears the hurdles”; one that clears even at twice the basis reports that instead. The
   search boundary is never shown as a price.

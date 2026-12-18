@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .price_sizing import (
+    ASKING_NOT_FINANCEABLE_MESSAGE,
     PriceNotFinanceableError,
     PriceResizeUnavailableError,
     PriceSizing,
@@ -124,7 +125,11 @@ def solve_asking_and_bid(
         unavailable: str | None = None
     except PriceResizeUnavailableError as exc:
         unavailable = str(exc)
-    asking_message = unavailable if asking.levered_irr is None else None
+    # An asking price the deal cannot be sized at (e.g. a pinned loan larger
+    # than the cost at that price) is a different reason, said just as plainly.
+    asking_message: str | None = None
+    if asking.total_capitalization is None:
+        asking_message = unavailable or ASKING_NOT_FINANCEABLE_MESSAGE
 
     status: BidStatus
     message: str | None

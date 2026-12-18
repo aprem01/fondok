@@ -4,10 +4,11 @@
  *  1. A run whose sensitivity output carries `price_basis: "resized"` shows the
  *     "each purchase price is a re-sized deal" sentence over a price grid.
  *  2. A STORED run without that marker predates the re-sizing (fixed-loan
- *     flex, flat rows): the tab must NOT claim the grid is re-sized; it says
- *     the grid was saved before the change and asks for a re-run.
+ *     flex, flat rows): the tab must NOT claim the grid is re-sized and must
+ *     NOT draw the saved cells; the re-run note stands in place of the grid.
+ *     The same holds for a loan grid from such a run.
  *  3. Grids the engine did not compute (a deal with a dated equity draw
- *     schedule) are listed with the reason and a dash; never drawn, never a
+ *     schedule) are listed as label then reason; never drawn, never a
  *     number, never a crash, including when no price grid exists at all.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -41,6 +42,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async (importOriginal) => {
 
 import ScenarioAnalysisTab, {
   RESIZED_PRICE_GRID_NOTE,
+  STALE_LOAN_GRID_NOTE,
   STALE_PRICE_GRID_NOTE,
 } from '@/components/project/ScenarioAnalysisTab';
 
@@ -53,6 +55,10 @@ const grid = (key: string, label: string, rowVar: string, rows: number[], value:
 });
 const EXIT = grid('irr_exit_revpar', 'Levered IRR — Exit Cap × RevPAR Growth', 'revpar_growth', [0.02, 0.03], () => 0.1);
 const PRICE = grid('irr_price_exit', 'Levered IRR — Purchase Price × Exit Cap', 'purchase_price', [38e6, 40e6], (r) => 0.2 - r / 4e8);
+const LOAN = {
+  ...grid('irr_loan_rate', 'Levered IRR — Loan Amount × Loan Rate', 'loan_amount', [20e6, 24e6], (r) => 0.3 - r / 2e8),
+  col_variable: 'interest_rate',
+};
 const REASON =
   "Not available: this deal uses a dated equity draw schedule, and the schedule's dollar amounts do not re-size with price.";
 
@@ -90,7 +96,41 @@ describe('Scenario Analysis — purchase-price grids', () => {
     expect(document.body.textContent).not.toContain('Each purchase price is a re-sized deal');
   });
 
-  it('grids the engine did not compute are listed with a dash and the reason, and are not selectable', () => {
+  it('a stored run WITHOUT the marker does not draw the saved price cells: the note replaces the grid', () => {
+    fx.sensitivity = { matrices: [EXIT, PRICE] };
+    render(<ScenarioAnalysisTab dealId="deal-1" />);
+    expect(screen.getByRole('table')).toBeInTheDocument(); // the exit-cap grid is drawn
+    pick('irr_price_exit');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByTestId('price-grid-stale-note')).toHaveTextContent(STALE_PRICE_GRID_NOTE);
+    // None of the saved cell values (10.50%, 10.00%, ...) is on the page.
+    expect(document.body.textContent).not.toMatch(/\d+\.\d+%/);
+    // The same grid from a current run IS drawn.
+    cleanup();
+    fx.sensitivity = { matrices: [EXIT, PRICE], price_basis: 'resized' };
+    render(<ScenarioAnalysisTab dealId="deal-1" />);
+    pick('irr_price_exit');
+    expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+
+  it('a stored run WITHOUT the marker does not draw a saved loan grid either', () => {
+    expect(STALE_LOAN_GRID_NOTE).toBe(
+      'This grid was saved by an earlier version of the model. Re-run the model to refresh it.',
+    );
+    fx.sensitivity = { matrices: [EXIT, LOAN] };
+    render(<ScenarioAnalysisTab dealId="deal-1" />);
+    pick('irr_loan_rate');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByTestId('price-grid-stale-note')).toHaveTextContent(STALE_LOAN_GRID_NOTE);
+    cleanup();
+    fx.sensitivity = { matrices: [EXIT, LOAN], price_basis: 'resized' };
+    render(<ScenarioAnalysisTab dealId="deal-1" />);
+    pick('irr_loan_rate');
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByTestId('price-grid-stale-note')).toBeNull();
+  });
+
+  it('grids the engine did not compute are listed as label then reason, and are not selectable', () => {
     fx.sensitivity = {
       matrices: [EXIT],
       price_basis: 'resized',
@@ -104,7 +144,8 @@ describe('Scenario Analysis — purchase-price grids', () => {
     expect(options.map((o) => o.textContent)).toEqual([EXIT.label]);
     const items = within(screen.getByTestId('sensitivity-unavailable')).getAllByRole('listitem');
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent(`Levered IRR — Purchase Price × Exit Cap: — ${REASON}`);
+    // Label, then the reason: no dash placeholder in front of a reason.
+    expect(items[0].textContent).toBe(`Levered IRR — Purchase Price × Exit Cap: ${REASON}`);
     for (const li of items) expect(li.textContent).not.toMatch(/\d+(\.\d+)?%|\d\.\d+x|\$\d/);
   });
 });

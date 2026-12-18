@@ -61,6 +61,16 @@ export function pricingErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Failed to solve max price';
 }
 
+/**
+ * A refusal that no return target would change: the worker states that the
+ * tool is not available for this deal (e.g. a dated equity draw schedule).
+ * It renders as the reason alone, without the "→ Investment Profile" link,
+ * because editing a hurdle there would not make the number appear.
+ */
+export function isNotAvailableReason(message: string | null | undefined): boolean {
+  return typeof message === 'string' && message.trimStart().startsWith('Not available');
+}
+
 interface Props {
   dealId: string;
   /** The deal record — its `target_irr` / `target_moic` are the hurdles. */
@@ -136,7 +146,9 @@ export default function MaxPricePanel({
         <NoTarget message={NO_TARGET_MESSAGE} link={profileLink} />
       )}
 
-      {deal && hasTarget && error && <NoTarget message={error} link={profileLink} />}
+      {deal && hasTarget && error && (
+        <NoTarget message={error} link={isNotAvailableReason(error) ? null : profileLink} />
+      )}
 
       {deal && hasTarget && !error && loading && !data && (
         <div style={{ fontSize: 12, color: palette.textMuted }}>Bisecting on purchase price…</div>
