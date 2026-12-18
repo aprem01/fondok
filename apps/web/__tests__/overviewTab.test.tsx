@@ -2564,3 +2564,39 @@ describe('OverviewTab — Trailing-12 Occupancy / ADR names its basis', () => {
     }
   });
 });
+
+describe('OverviewTab — a deal that cannot be re-priced (dated equity draw schedule)', () => {
+  const REASON =
+    "Not available: this deal uses a dated equity draw schedule, and the schedule's dollar amounts do not re-size with price.";
+  const EMPTY = { purchase_price: null, price_per_key: null, total_capitalization: null, equity: null, renovation: null, levered_irr: null, unlevered_irr: null, equity_multiple: null };
+
+  it('the Bidding set shows the reason and no number; the off-model Asking set shows its price, dashes and the reason', async () => {
+    mockDealRef.deal = { ...mockDealRef.deal, target_irr: 0.15 };
+    askBidRef.value = {
+      ...ASK_BID_BASE,
+      om_asking_price: 38_000_000,
+      asking_price_source: 'om_asking_price',
+      asking_price_label: 'OM asking price',
+      asking_is_model_price: false,
+      asking: { ...EMPTY, purchase_price: 38_000_000, price_per_key: 287_879 },
+      asking_message: REASON,
+      bidding: EMPTY,
+      bid_status: 'not_available',
+      bid_message: REASON,
+      bid_vs_asking: null,
+    };
+    render(<OverviewTab projectId="deal-uuid-1" />);
+    const pending = await screen.findByTestId('overview-bid-pending');
+    await waitFor(() => expect(pending).toHaveTextContent(REASON));
+    expect(pending.textContent).not.toMatch(/\$|%/);
+    expect(screen.queryByTestId('overview-kpis-bid')).toBeNull();
+    const bidding = screen.getByTestId('overview-bidding-set');
+    expect(bidding).not.toHaveTextContent('re-sized at the bid');
+    expect(bidding).toHaveTextContent('no bid solved');
+    const asking = screen.getByTestId('overview-asking-set');
+    expect(asking).toHaveTextContent(REASON);
+    expect(within(asking).getByTestId('overview-kpi-purchase-price')).toHaveTextContent('$38.00M');
+    expect(within(asking).getByTestId('overview-kpi-levered-irr')).toHaveTextContent('—');
+    expect(within(asking).getByTestId('overview-kpi-levered-irr').textContent).not.toMatch(/\d%/);
+  });
+});

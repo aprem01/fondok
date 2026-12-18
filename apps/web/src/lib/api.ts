@@ -4178,8 +4178,10 @@ export interface AskingVsBidResponse {
   asking_is_model_price: boolean;
   asking: PriceScenario;
   bidding: PriceScenario;
-  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling';
+  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling' | 'not_available';
   bid_message: string | null;
+  /** Why the asking set carries no returns (the deal cannot be re-priced). */
+  asking_message?: string | null;
   bid_vs_asking: number | null;
   rooms: number | null;
 }

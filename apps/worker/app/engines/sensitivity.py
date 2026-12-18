@@ -18,7 +18,13 @@ from fondok_schemas.provenance import ValueInput, ValueTrace, apply_states
 from .base import BaseEngine
 from .capital import CapitalEngineInput
 from .debt import DebtEngine, DebtEngineInputExt, returns_debt_inputs
-from .price_sizing import PriceNotFinanceableError, PriceSizing
+from .price_sizing import (
+    NOT_FINANCEABLE_UNAVAILABLE_MESSAGE,
+    SIZING_INPUTS_UNAVAILABLE_MESSAGE,
+    PriceNotFinanceableError,
+    PriceResizeUnavailableError,
+    PriceSizing,
+)
 from .returns import ReturnsEngine, ReturnsEngineInputExt
 
 
@@ -116,6 +122,27 @@ class SensitivityMatrix(BaseModel):
     cells: list[SensitivityCell]
 
 
+class SensitivityUnavailable(BaseModel):
+    """A requested grid the engine did not compute, with the plain reason.
+
+    The grid is absent from ``matrices`` (never flat, never guessed); this
+    entry is what lets a reader see that it was asked for and why it is not
+    there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    label: str
+    reason: str
+
+
+#: The basis every purchase-price grid in this output was computed on: each
+#: price is a re-sized deal (``price_sizing``). A stored run WITHOUT this key
+#: predates the re-sizing — its price grids swapped the price on the returns
+#: input alone (flat rows) — and ``run_freshness`` reports it as stale.
+PRICE_BASIS_RESIZED: Literal["resized"] = "resized"
+
+
 class SensitivityOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -128,6 +155,11 @@ class SensitivityOutput(BaseModel):
     cells: list[SensitivityCell]
     # FON-53 — the full set of named sensitivities (includes the primary one).
     matrices: list[SensitivityMatrix] = Field(default_factory=list)
+    # How this run's purchase-price grids were computed. Always "resized" on a
+    # run of this engine; ABSENT from a stored run that predates re-sizing.
+    price_basis: Literal["resized"] = PRICE_BASIS_RESIZED
+    # Requested grids that were not computed, each with its reason.
+    unavailable_matrices: list[SensitivityUnavailable] = Field(default_factory=list)
     # FON-25/65 — per-value provenance sidecar (see provenance.py). Keyed by
     # dotted output path (e.g. "cells[0].value", "matrices[0].cells[3].value").
     # Every grid cell is a re-run of the Returns engine over a flexed
@@ -366,6 +398,7 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
 
         # FON-53 — full set of named matrices for the Scenario Analysis dropdown.
         matrices: list[SensitivityMatrix] = []
+        unavailable: list[SensitivityUnavailable] = []
         specs = payload.specs or []
         debt_engine = DebtEngine()
         for spec in specs:
@@ -387,12 +420,29 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
                         spec.col_variable, spec.col_values, spec.metric,
                         sizing,
                     )
-                except (PriceSizingUnavailableError, PriceNotFinanceableError):
+                except (
+                    PriceSizingUnavailableError,
+                    PriceNotFinanceableError,
+                    PriceResizeUnavailableError,
+                ) as exc:
                     # Same rule as the financing grids: a purchase-price grid
-                    # that cannot be re-sized (no capital / debt basis, or the
-                    # stack does not close at one of its prices) is omitted —
-                    # the UI shows it as unavailable. Never a flat or guessed
-                    # grid.
+                    # that cannot be re-sized (no capital / debt basis, the
+                    # stack does not close at one of its prices, or the deal's
+                    # equity is on a dated draw schedule) is omitted and
+                    # listed with its reason. Never a flat or guessed grid.
+                    unavailable.append(
+                        SensitivityUnavailable(
+                            key=spec.key,
+                            label=spec.label,
+                            reason=(
+                                str(exc)
+                                if isinstance(exc, PriceResizeUnavailableError)
+                                else NOT_FINANCEABLE_UNAVAILABLE_MESSAGE
+                                if isinstance(exc, PriceNotFinanceableError)
+                                else SIZING_INPUTS_UNAVAILABLE_MESSAGE
+                            ),
+                        )
+                    )
                     continue
             matrices.append(
                 SensitivityMatrix(
@@ -445,6 +495,7 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
             cols=list(payload.col_values),
             cells=primary_cells,
             matrices=matrices,
+            unavailable_matrices=unavailable,
             provenance=apply_states(prov),
         )
 
@@ -455,6 +506,7 @@ __all__ = [
     "SensitivityOutput",
     "SensitivityCell",
     "SensitivityMatrix",
+    "SensitivityUnavailable",
     "SensitivitySpec",
     "SensitivityVariable",
     "SensitivityMetric",

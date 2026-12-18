@@ -28,9 +28,9 @@ reads one consistent snapshot.
   cap rate and exit NOI, and the returns schedule by exit year. A loss-making deal is reported
   honestly — a negative IRR or a multiple below one is never floored.
 - **Sensitivity** IRR and equity multiple across exit cap, hold, growth and other pairs. A
-  purchase-price row re-sizes the deal at that price — closing costs, the loan under the deal's own
-  sizing rule and the equity all move — so each cell equals a full model run at that price. A grid
-  that cannot be re-sized is left out rather than guessed.
+  purchase-price row re-sizes the deal at that price: closing costs, the loan under the deal's own
+  sizing rule and the equity all move, so each cell equals a full model run at that price. A grid
+  that cannot be re-sized is left out, with the reason, rather than guessed.
 - **Partnership** The GP / LP waterfall with preferred return, catch-up and promote tiers. It runs
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds

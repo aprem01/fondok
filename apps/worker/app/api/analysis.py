@@ -40,6 +40,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import end_transaction_before_external_call, get_session
+from ..engines.price_sizing import PriceResizeUnavailableError
 from .deals import _assert_deal_belongs_to_tenant, get_tenant_id
 
 logger = logging.getLogger(__name__)
@@ -2873,13 +2874,20 @@ async def get_pricing_max_price(
     _name, _address, rooms = await _load_asset_facts(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
-    res = solve_max_price(
-        base_input,
-        sizing=sizing,
-        target_irr=target_irr,
-        target_em=target_em,
-        rooms=rooms or None,
-    )
+    try:
+        res = solve_max_price(
+            base_input,
+            sizing=sizing,
+            target_irr=target_irr,
+            target_em=target_em,
+            rooms=rooms or None,
+        )
+    except PriceResizeUnavailableError as exc:
+        # The deal cannot be re-priced (dated equity draw schedule): the
+        # sentence, no numbers — same shape as the no-target refusal.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     a = base_input.assumptions
     return _MaxPriceOut(
         deal_id=deal_id,
@@ -2950,8 +2958,13 @@ class _AskingBidOut(BaseModel):
     asking_is_model_price: bool
     asking: _PriceScenarioOut
     bidding: _PriceScenarioOut
-    bid_status: Literal["converged", "no_target", "unreachable", "above_ceiling"]
+    bid_status: Literal[
+        "converged", "no_target", "unreachable", "above_ceiling", "not_available"
+    ]
     bid_message: str | None
+    # Why the asking set carries no returns (a deal that cannot be re-priced
+    # at an asking price off the modeled one). None when it was priced.
+    asking_message: str | None = None
     bid_vs_asking: float | None
     rooms: int | None
 
@@ -3059,6 +3072,7 @@ async def get_pricing_asking_vs_bid(
         bidding=_out(res.bidding),
         bid_status=res.bid_status,
         bid_message=res.bid_message,
+        asking_message=res.asking_message,
         bid_vs_asking=res.bid_vs_asking,
         rooms=rooms or None,
     )
@@ -3077,6 +3091,8 @@ def _max_price_grid_422_detail(exc: ValueError) -> str:
     msg = str(exc)
     if msg == NO_TARGET_MESSAGE:
         return NO_TARGET_MESSAGE
+    if isinstance(exc, PriceResizeUnavailableError):
+        return msg
     if msg == TOO_MANY_CELLS_MESSAGE:
         return (
             f"The pricing grid is limited to {MAX_CELLS} cells. Use at most "
@@ -3225,13 +3241,19 @@ async def get_pricing_loi(
     base_input, sizing = await _build_priced_input_for_deal(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
-    mpr = solve_max_price(
-        base_input,
-        sizing=sizing,
-        target_irr=target_irr,
-        target_em=target_em,
-        rooms=rooms,
-    )
+    try:
+        mpr = solve_max_price(
+            base_input,
+            sizing=sizing,
+            target_irr=target_irr,
+            target_em=target_em,
+            rooms=rooms,
+        )
+    except PriceResizeUnavailableError as exc:
+        # No solved price to offer at: refuse the draft with the reason.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     try:
         draft = draft_loi(
             asset_name=asset_name,

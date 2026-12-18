@@ -31,11 +31,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .price_sizing import PriceNotFinanceableError, PriceSizing
+from .price_sizing import (
+    PriceNotFinanceableError,
+    PriceResizeUnavailableError,
+    PriceSizing,
+    ensure_resizable,
+)
 from .price_solver import _flex_price, solve_max_price
 from .returns import ReturnsEngine, ReturnsEngineInputExt
 
-BidStatus = Literal["converged", "no_target", "unreachable", "above_ceiling"]
+BidStatus = Literal[
+    "converged", "no_target", "unreachable", "above_ceiling", "not_available"
+]
 
 NO_TARGET_COPY = "Set Target LIRR to solve"
 
@@ -67,6 +74,8 @@ class AskingBidResult:
     bid_message: str | None
     # Bid - asking (negative = the bid is below the ask). None without a bid.
     bid_vs_asking: float | None
+    # Why the asking scenario carries no returns; None when it was priced.
+    asking_message: str | None = None
 
 
 def _scenario_at(
@@ -79,7 +88,7 @@ def _scenario_at(
             if abs(price - base.assumptions.purchase_price) < 0.5
             else _flex_price(base, price, sizing)
         )
-    except PriceNotFinanceableError:
+    except (PriceNotFinanceableError, PriceResizeUnavailableError):
         return PriceScenario(price, per_key, None, None, None, None, None)
     out = ReturnsEngine().run(flexed)
     return PriceScenario(
@@ -107,12 +116,23 @@ def solve_asking_and_bid(
     """Price the deal at ``asking_price`` and at the Target-LIRR bid."""
     base_price = base_input.assumptions.purchase_price
     asking = _scenario_at(base_input, asking_price, rooms, sizing)
+    # A deal that cannot be re-priced (dated equity draw schedule): the asking
+    # set at an off-model price shows its price and no returns, and no bid is
+    # solved — each with the reason, never a number.
+    try:
+        ensure_resizable(base_input)
+        unavailable: str | None = None
+    except PriceResizeUnavailableError as exc:
+        unavailable = str(exc)
+    asking_message = unavailable if asking.levered_irr is None else None
 
     status: BidStatus
     message: str | None
     bidding = _EMPTY
     if target_irr is None:
         status, message = "no_target", NO_TARGET_COPY
+    elif unavailable is not None:
+        status, message = "not_available", unavailable
     else:
         res = solve_max_price(
             base_input, sizing=sizing, target_irr=target_irr, target_em=None,
@@ -139,6 +159,7 @@ def solve_asking_and_bid(
         bidding=bidding,
         bid_status=status,
         bid_message=message,
+        asking_message=asking_message,
         bid_vs_asking=(
             bidding.purchase_price - asking_price
             if bidding.purchase_price is not None

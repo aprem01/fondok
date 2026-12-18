@@ -32,8 +32,15 @@ if _TMP_DB.exists():
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TMP_DB}"
 
 from app.engines.asking_bid import solve_asking_and_bid  # noqa: E402
-from app.engines.price_sizing import PriceNotFinanceableError, PriceSizing  # noqa: E402
+from app.engines.max_price_grid import run_max_price_grid  # noqa: E402
+from app.engines.price_sizing import (  # noqa: E402
+    DRAW_SCHEDULE_UNAVAILABLE_MESSAGE,
+    PriceNotFinanceableError,
+    PriceResizeUnavailableError,
+    PriceSizing,
+)
 from app.engines.price_solver import (  # noqa: E402
+    IRR_CAP,
     IRR_TOLERANCE_PCT,
     _flex_price,
     solve_max_price,
@@ -449,3 +456,309 @@ async def test_kimpton_pricing_tool_agrees_with_the_grid_and_the_pipeline() -> N
     above = min(p for v, p in column if v < target)
     below = max(p for v, p in column if v > target)
     assert below < res.max_price_for_irr < above
+
+
+# ───────── a dated equity draw schedule: unavailable, never a guess ────
+#
+# The schedule is absolute dollars per month and drives the levered cash
+# flows in place of the equity cheque. Re-sizing the cheque at another price
+# would not reach the returns (a pinned loan gave the same IRR at every price;
+# an LTV loan "converged" at an absurd price), and nothing says how the draws
+# should scale. So every purchase-price tool is unavailable for such a deal.
+
+
+_DRAW_RULES = {
+    "ltv_on_price": {},
+    "pinned_principal": {"senior_loan_amount": 23_000_000.0},
+}
+
+
+def _with_draws(deal: SizedDeal) -> SizedDeal:
+    equity = deal.returns_input.equity
+    draws = [0.6 * equity, 0.0, 0.0, 0.25 * equity, 0.0, 0.15 * equity]
+    return deal._replace(
+        returns_input=deal.returns_input.model_copy(update={"equity_draw_schedule": draws})
+    )
+
+
+@pytest.mark.parametrize("rule", sorted(_DRAW_RULES))
+def test_draw_schedule_price_grid_is_omitted_with_the_reason(rule: str) -> None:
+    deal = _with_draws(sized_deal(**_DRAW_RULES[rule]))
+    out = SensitivityEngine().run(
+        SensitivityInput(
+            deal_id=deal.returns_input.deal_id,
+            base_returns_input=deal.returns_input,
+            row_variable="exit_cap_rate", row_values=CAPS,
+            col_variable="revpar_growth", col_values=[0.02, 0.03],
+            metric="levered_irr",
+            specs=[
+                _spec("levered_irr", "irr_price"),
+                _spec("equity_multiple", "em_price"),
+                SensitivitySpec(
+                    key="kept", label="kept",
+                    row_variable="exit_cap_rate", row_values=CAPS,
+                    col_variable="revpar_growth", col_values=[0.02, 0.03],
+                ),
+            ],
+            base_capital_input=deal.capital_input,
+            base_debt_input=deal.debt_input,
+        )
+    )
+    # Not a flat grid, not a grid at all: the price grids are gone…
+    assert [m.key for m in out.matrices] == ["kept"]
+    # …and each is listed with the plain reason.
+    assert [(u.key, u.reason) for u in out.unavailable_matrices] == [
+        ("irr_price", DRAW_SCHEDULE_UNAVAILABLE_MESSAGE),
+        ("em_price", DRAW_SCHEDULE_UNAVAILABLE_MESSAGE),
+    ]
+    assert out.price_basis == "resized"
+
+
+def test_the_draw_schedule_reason_is_the_agreed_sentence() -> None:
+    assert DRAW_SCHEDULE_UNAVAILABLE_MESSAGE == (
+        "Not available: this deal uses a dated equity draw schedule, and the "
+        "schedule's dollar amounts do not re-size with price."
+    )
+
+
+@pytest.mark.parametrize("rule", sorted(_DRAW_RULES))
+def test_draw_schedule_solver_grid_and_flex_refuse(rule: str) -> None:
+    deal = _with_draws(sized_deal(**_DRAW_RULES[rule]))
+    with pytest.raises(PriceResizeUnavailableError) as exc:
+        solve_max_price(
+            deal.returns_input, sizing=deal.sizing, target_irr=0.12, target_em=1.5
+        )
+    assert str(exc.value) == DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    with pytest.raises(PriceResizeUnavailableError):
+        run_max_price_grid(
+            deal.returns_input, sizing=deal.sizing, target_irr=0.12, target_em=None
+        )
+    with pytest.raises(PriceResizeUnavailableError):
+        _flex_price(deal.returns_input, 42_000_000.0, deal.sizing)
+
+
+@pytest.mark.parametrize("rule", sorted(_DRAW_RULES))
+def test_draw_schedule_asking_vs_bid_shows_no_number(rule: str) -> None:
+    deal = _with_draws(sized_deal(**_DRAW_RULES[rule]))
+    res = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=42_000_000.0,
+        target_irr=0.12, rooms=200,
+    )
+    # Asking off the modeled price: its price, and no returns.
+    assert res.asking.purchase_price == 42_000_000.0
+    assert res.asking.levered_irr is None and res.asking.unlevered_irr is None
+    assert res.asking.equity is None and res.asking.total_capitalization is None
+    assert res.asking_message == DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    # No bid.
+    assert res.bid_status == "not_available"
+    assert res.bid_message == DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    assert res.bidding.purchase_price is None and res.bid_vs_asking is None
+
+    # Asking AT the modeled price is the base case itself: still shown.
+    at_model = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=BASE_PRICE,
+        target_irr=0.12, rooms=200,
+    )
+    assert at_model.asking.levered_irr == pytest.approx(
+        ReturnsEngine().run(deal.returns_input).levered_irr
+    )
+    assert at_model.asking_message is None
+    assert at_model.bid_status == "not_available"
+
+
+def test_a_deal_without_a_draw_schedule_is_not_refused() -> None:
+    deal = sized_deal()
+    res = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=42_000_000.0,
+        target_irr=0.12, rooms=200,
+    )
+    assert res.bid_status == "converged" and res.asking_message is None
+
+
+@pytest.mark.asyncio
+async def test_kimpton_with_a_draw_schedule_publishes_no_price_grid() -> None:
+    base = await _run_kimpton()
+    equity = base["capital"]["outputs"]["equity_amount"]
+    rows = await _run_kimpton(
+        equity_draw_schedule=[0.7 * equity, 0.0, 0.0, 0.3 * equity]
+    )
+    sens = rows["sensitivity"]["outputs"]
+    keys = [m["key"] for m in sens["matrices"]]
+    assert not any(k in keys for k in _PRICE_GRIDS)
+    assert "irr_exit_revpar" in keys and "irr_loan_rate" in keys
+    assert {u["key"]: u["reason"] for u in sens["unavailable_matrices"]} == {
+        k: DRAW_SCHEDULE_UNAVAILABLE_MESSAGE for k in _PRICE_GRIDS
+    }
+    # The base deal publishes all four, and lists nothing as unavailable.
+    base_sens = base["sensitivity"]["outputs"]
+    assert set(_PRICE_GRIDS) <= {m["key"] for m in base_sens["matrices"]}
+    assert base_sens["unavailable_matrices"] == []
+    assert base_sens["price_basis"] == "resized"
+
+
+# ── the pricing routes and the exports say the sentence, with no number ──
+
+
+@pytest.fixture
+def _draw_schedule_chain(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.api.analysis as analysis
+
+    async def _fake(session, *, deal_id, tenant_id):
+        deal = _with_draws(sized_deal())
+        return deal.returns_input, deal.sizing
+
+    monkeypatch.setattr(analysis, "_build_priced_input_for_deal", _fake)
+
+
+def _client():
+    from httpx import ASGITransport, AsyncClient
+
+    from app.main import app
+
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_draw_schedule_chain")
+@pytest.mark.parametrize("route", ["max-price", "max-price-grid", "loi"])
+async def test_pricing_routes_refuse_a_draw_schedule_deal_with_the_reason(route: str) -> None:
+    from app.migrations import run_startup_migrations
+
+    await run_startup_migrations()
+    tenant = str(uuid4())
+    async with _client() as client:
+        r = await client.post(
+            "/deals",
+            json={"name": "Draws", "city": "Miami", "keys": 200,
+                  "target_irr": 0.12, "target_moic": 1.5},
+            headers={"X-Tenant-Id": tenant},
+        )
+        assert r.status_code == 201, r.text
+        r = await client.post(
+            f"/analysis/{r.json()['id']}/pricing/{route}",
+            json={}, headers={"X-Tenant-Id": tenant},
+        )
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    assert "max_price" not in r.text  # no numbers ride along
+
+
+@pytest.mark.asyncio
+async def test_export_pricing_block_states_the_reason_and_keeps_the_irr_grid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.api.analysis as analysis
+    from app.export.live_payload import _pricing_sheets
+
+    async def _fake(session, *, deal_id, tenant_id):
+        deal = _with_draws(sized_deal())
+        return deal.returns_input, deal.sizing
+
+    async def _targets(session, *, deal_id, tenant_id):
+        return 0.12, 1.5
+
+    monkeypatch.setattr(analysis, "_build_priced_input_for_deal", _fake)
+    monkeypatch.setattr(analysis, "_deal_return_targets", _targets)
+    grid, max_price, pricing_unavailable, grid_unavailable, mp_unavailable = (
+        await _pricing_sheets(None, str(uuid4()), str(uuid4()), rooms=200)  # type: ignore[arg-type]
+    )
+    assert max_price is None
+    assert mp_unavailable == DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    # The exit-cap by NOI grid does not flex the price: it still prints.
+    assert grid is not None and grid["cells"]
+    assert pricing_unavailable is None and grid_unavailable is None
+
+
+def test_workbook_pricing_sheet_prints_the_reason_not_a_price() -> None:
+    from openpyxl import Workbook
+
+    from app.export.excel import _build_sensitivity_grid
+
+    wb = Workbook()
+    assert _build_sensitivity_grid(
+        wb, None, None, None, "no IRR grid here", DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    )
+    ws = wb["Pricing Sensitivity"]
+    text = [str(c.value) for row in ws.iter_rows() for c in row if c.value is not None]
+    assert any(DRAW_SCHEDULE_UNAVAILABLE_MESSAGE in t for t in text)
+    assert not any(isinstance(c.value, (int, float)) for row in ws.iter_rows() for c in row)
+
+    # With an IRR grid present the max-price block reads "—" plus the reason.
+    wb = Workbook()
+    cells = [
+        {"exit_cap_pct": cap, "noi_multiplier": nm, "levered_irr": 0.1,
+         "equity_multiple": 1.5, "going_in_cap_rate": 0.08, "dscr_y1": 1.4,
+         "breaches_dscr_floor": False}
+        for nm in (1.1, 1.0, 0.9) for cap in (0.07, 0.075, 0.08)
+    ]
+    grid = {"cells": cells, "target_irr": 0.12, "base_exit_cap_pct": 0.075,
+            "base_stabilized_noi": 3_500_000.0, "breakeven_exit_cap_pct": None,
+            "breakeven_noi_multiplier": None}
+    assert _build_sensitivity_grid(
+        wb, grid, None, None, None, DRAW_SCHEDULE_UNAVAILABLE_MESSAGE
+    )
+    ws = wb["Pricing Sensitivity"]
+    head = [[c.value for c in row] for row in ws.iter_rows(min_row=1, max_row=3)]
+    assert head[1][0] == "Max Price" and head[1][1] == "—"
+    assert DRAW_SCHEDULE_UNAVAILABLE_MESSAGE in str(head[2][0])
+
+
+def test_memo_max_price_section_prints_the_reason_not_a_price() -> None:
+    from app.export.memo_pdf import _render_max_price_callout
+
+    html = _render_max_price_callout(None, DRAW_SCHEDULE_UNAVAILABLE_MESSAGE)
+    assert "Max-Price Findings" in html and "—" in html
+    assert "dated equity draw schedule" in html
+    assert "$" not in html
+    assert _render_max_price_callout(None, None) == ""
+
+
+# ───────────── stored runs from before the re-sizing are stale ─────────
+
+
+@pytest.mark.asyncio
+async def test_a_stored_sensitivity_run_without_the_price_basis_is_stale() -> None:
+    from app.services.run_freshness import stale_engines
+
+    rows = await _run_kimpton()
+    assert "sensitivity" not in stale_engines(rows)
+    old = {**rows["sensitivity"], "outputs": dict(rows["sensitivity"]["outputs"])}
+    del old["outputs"]["price_basis"]
+    del old["outputs"]["unavailable_matrices"]
+    assert stale_engines({**rows, "sensitivity": old})["sensitivity"] == [
+        "price_basis", "unavailable_matrices",
+    ]
+
+
+# ───────────── the IRR ceiling is not a return to converge on ──────────
+
+
+@pytest.mark.parametrize("target", [IRR_CAP, IRR_CAP + 2.0])
+def test_a_target_at_or_beyond_the_irr_ceiling_is_unreachable(target: float) -> None:
+    # Pinned $30M loan on a $40M deal: as the price falls toward the loan the
+    # equity cheque vanishes and the engine's IRR saturates at its ceiling, so
+    # a naive search "meets" a 1000% hurdle at the saturation boundary.
+    deal = sized_deal(senior_loan_amount=30_000_000.0)
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing, target_irr=target, target_em=None
+    )
+    assert res.irr_status == "unreachable"
+    assert res.max_price is None
+    bid = solve_asking_and_bid(
+        deal.returns_input, sizing=deal.sizing, asking_price=BASE_PRICE,
+        target_irr=target,
+    )
+    assert bid.bid_status == "unreachable" and bid.bidding.purchase_price is None
+
+
+def test_a_saturated_irr_is_never_the_converged_answer() -> None:
+    deal = sized_deal(senior_loan_amount=30_000_000.0)
+    just_under = IRR_CAP - IRR_TOLERANCE_PCT / 2
+    res = solve_max_price(
+        deal.returns_input, sizing=deal.sizing, target_irr=just_under, target_em=None
+    )
+    if res.irr_status == "converged":
+        solved = ReturnsEngine().run(
+            _flex_price(deal.returns_input, res.max_price_for_irr, deal.sizing)
+        )
+        assert solved.levered_irr < IRR_CAP

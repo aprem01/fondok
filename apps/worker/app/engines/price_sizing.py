@@ -30,6 +30,43 @@ from .capital import CapitalEngine, CapitalEngineInput
 from .debt import DebtEngine, DebtEngineInputExt, returns_debt_inputs
 from .returns import ReturnsEngineInputExt
 
+#: The one sentence every purchase-price tool shows for a deal whose equity is
+#: called on a dated draw schedule. The schedule is absolute dollars per month
+#: and drives the levered cash flows in place of the equity cheque, so a price
+#: change that re-sizes the cheque would not reach the returns — and nothing
+#: in the deal says how the draws themselves should scale. No tool guesses.
+DRAW_SCHEDULE_UNAVAILABLE_MESSAGE: str = (
+    "Not available: this deal uses a dated equity draw schedule, and the "
+    "schedule's dollar amounts do not re-size with price."
+)
+
+SIZING_INPUTS_UNAVAILABLE_MESSAGE: str = (
+    "Not available: the deal's capital and debt inputs are needed to re-size "
+    "it at another price, and this run did not carry them."
+)
+
+NOT_FINANCEABLE_UNAVAILABLE_MESSAGE: str = (
+    "Not available: under the deal's own loan terms it cannot be capitalized "
+    "at one of the prices this grid covers."
+)
+
+
+class PriceResizeUnavailableError(ValueError):
+    """The deal cannot be honestly re-priced at all (not just at one price).
+
+    ``str(exc)`` is the client sentence. Every purchase-price consumer turns
+    it into its own unavailable state: an omitted grid with the reason, a 422
+    from the pricing routes, a status + message on asking-vs-bid, a stated
+    reason in the exports. Never a number.
+    """
+
+
+def ensure_resizable(returns_input: ReturnsEngineInputExt) -> None:
+    """Raise ``PriceResizeUnavailableError`` when ``returns_input`` cannot be
+    re-priced. Call before any purchase-price flex, grid or solve."""
+    if returns_input.equity_draw_schedule:
+        raise PriceResizeUnavailableError(DRAW_SCHEDULE_UNAVAILABLE_MESSAGE)
+
 
 class PriceNotFinanceableError(ValueError):
     """The deal cannot be capitalized at this price under its own terms —
@@ -127,8 +164,11 @@ class PriceSizing:
 
         Only the financing fields and the price itself are replaced; whatever
         else the caller already flexed on ``returns_input`` (exit cap, NOI
-        path) is kept. Raises :class:`PriceNotFinanceableError`.
+        path) is kept. Raises :class:`PriceNotFinanceableError`, and
+        :class:`PriceResizeUnavailableError` for a deal that cannot be
+        re-priced at all (a dated equity draw schedule).
         """
+        ensure_resizable(returns_input)
         fields = self.financing_at(price)
         return returns_input.model_copy(
             update={
@@ -143,8 +183,13 @@ class PriceSizing:
 
 
 __all__ = [
+    "DRAW_SCHEDULE_UNAVAILABLE_MESSAGE",
+    "NOT_FINANCEABLE_UNAVAILABLE_MESSAGE",
+    "SIZING_INPUTS_UNAVAILABLE_MESSAGE",
     "PriceNotFinanceableError",
+    "PriceResizeUnavailableError",
     "PriceSizing",
     "debt_sizing_inputs",
+    "ensure_resizable",
     "returns_financing_inputs",
 ]

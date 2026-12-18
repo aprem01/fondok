@@ -37,6 +37,19 @@ interface SensMatrix {
   cols: number[];
   cells: SensCell[];
 }
+/** A grid the engine was asked for and did not compute, with the reason. */
+interface SensUnavailable {
+  key: string;
+  label: string;
+  reason: string;
+}
+
+/** Shown over a purchase-price grid stored by a run that predates re-sizing. */
+export const STALE_PRICE_GRID_NOTE =
+  'This grid was saved before price changes re-sized the loan and equity. Re-run the model to refresh it.';
+/** Shown over a purchase-price grid the engine computed on the re-sized basis. */
+export const RESIZED_PRICE_GRID_NOTE =
+  'Each purchase price is a re-sized deal: closing costs, the loan (by this deal\u2019s own sizing rule) and the equity move with the price; NOI, renovation and the sale value do not.';
 
 const VAR_LABEL: Record<string, string> = {
   exit_cap_rate: 'Exit Cap',
@@ -81,6 +94,17 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
     return Array.isArray(raw) ? raw : [];
   }, [outputs]);
 
+  // Grids the engine could not compute (e.g. purchase-price grids on a deal
+  // with a dated equity draw schedule): listed with the reason, never drawn.
+  const unavailable = useMemo<SensUnavailable[]>(() => {
+    const raw = getEngineField<SensUnavailable[]>(outputs, 'sensitivity', 'unavailable_matrices');
+    return Array.isArray(raw) ? raw.filter((u) => u && typeof u.reason === 'string') : [];
+  }, [outputs]);
+  // The engine's marker that its purchase-price grids are re-sized deals. A
+  // stored run without it predates the re-sizing (fixed-loan flex, flat rows).
+  const priceBasisResized =
+    getEngineField<string>(outputs, 'sensitivity', 'price_basis') === 'resized';
+
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = useMemo(
     () => matrices.find((m) => m.key === selectedKey) ?? matrices[0] ?? null,
@@ -122,6 +146,8 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
   const values = selected.cells.map((c) => c.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
+  const onPriceAxis =
+    selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price';
   const cellAt = (r: number, c: number) =>
     selected.cells.find((x) => x.row_value === r && x.col_value === c) ?? null;
 
@@ -236,14 +262,33 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
         <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
           Each cell re-runs the full underwriting model — operating, financing, exit and equity —
           holding every other Base assumption constant. Nothing here changes the canonical underwriting.
-          {(selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price') && (
-            <>
-              {' '}
-              Each purchase price is a re-sized deal: closing costs, the loan (by this deal&apos;s own
-              sizing rule) and the equity move with the price; NOI, renovation and the sale value do not.
-            </>
+          {onPriceAxis && priceBasisResized && (
+            <span data-testid="price-grid-resized-note"> {RESIZED_PRICE_GRID_NOTE}</span>
           )}
         </p>
+        {onPriceAxis && !priceBasisResized && (
+          <p
+            role="status"
+            data-testid="price-grid-stale-note"
+            className="text-[11.5px] text-warn-700 mt-2 leading-relaxed"
+          >
+            {STALE_PRICE_GRID_NOTE}
+          </p>
+        )}
+        {unavailable.length > 0 && (
+          <div data-testid="sensitivity-unavailable" className="mt-3 pt-3 border-t border-border">
+            <span className="block text-[11px] font-bold uppercase tracking-[0.06em] text-ink-500 mb-1">
+              Not shown
+            </span>
+            <ul className="space-y-1">
+              {unavailable.map((u) => (
+                <li key={u.key} className="text-[11.5px] text-ink-500 leading-relaxed">
+                  <span className="font-medium text-ink-700">{u.label}:</span> — {u.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Card>
     </div>
   );

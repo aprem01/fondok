@@ -45,8 +45,8 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from .price_sizing import PriceNotFinanceableError, PriceSizing
-from .returns import ReturnsEngine, ReturnsEngineInputExt
+from .price_sizing import PriceNotFinanceableError, PriceSizing, ensure_resizable
+from .returns import _IRR_SENTINEL_HI, ReturnsEngine, ReturnsEngineInputExt
 
 
 # ─────────────────────────── tuning ─────────────────────────────────
@@ -74,6 +74,12 @@ PRICE_CEILING_MULTIPLIER: float = 2.0
 # Convergence tolerances. Either side terminates the search.
 PRICE_TOLERANCE_USD: float = 50_000.0
 IRR_TOLERANCE_PCT: float = 0.0005  # 5 bp
+
+# The returns engine reports an IRR it cannot bracket as this ceiling (1000%).
+# It is a sentinel, not a return: a hurdle at or beyond it can never be
+# "met", so the search reports it unreachable instead of converging on the
+# price where the engine's answer happens to saturate.
+IRR_CAP: float = _IRR_SENTINEL_HI
 
 # Hard iteration cap. Bisection converges geometrically — at 40 iters
 # the bracket is base_price * 2^-40 ≈ a few dollars, so anything not
@@ -147,7 +153,11 @@ def _metric_at(
         flexed = _flex_price(base, price, sizing)
     except PriceNotFinanceableError:
         return math.inf
-    return float(getattr(engine.run(flexed), metric))
+    value = float(getattr(engine.run(flexed), metric))
+    # A saturated IRR is "better than any hurdle", not a number to converge on.
+    if metric == "levered_irr" and value >= IRR_CAP:
+        return math.inf
+    return value
 
 
 def _bisect(
@@ -269,6 +279,10 @@ def solve_max_price(
     """
     if target_irr is None and target_em is None:
         raise ValueError(NO_TARGET_MESSAGE)
+    # A deal that cannot be re-priced (dated equity draw schedule) has no max
+    # price: refuse with the reason rather than search a surface that does
+    # not respond to price.
+    ensure_resizable(base_input)
 
     base_price = base_input.assumptions.purchase_price
     lo = base_price * PRICE_FLOOR_MULTIPLIER
@@ -280,7 +294,10 @@ def solve_max_price(
     em_status: SolveStatus = "not_requested"
     iters_irr = iters_em = 0
 
-    if target_irr is not None:
+    if target_irr is not None and target_irr >= IRR_CAP:
+        # At or beyond the engine's IRR ceiling: not achievable at any price.
+        irr_price, irr_status = lo, "unreachable"
+    elif target_irr is not None:
         raw, iters_irr, conv = _bisect(
             base_input,
             sizing=sizing,
@@ -350,6 +367,7 @@ def solve_max_price(
 __all__ = [
     "DEFAULT_TARGET_EM",
     "DEFAULT_TARGET_IRR",
+    "IRR_CAP",
     "MAX_ITERS",
     "NO_TARGET_MESSAGE",
     "MaxPriceResult",

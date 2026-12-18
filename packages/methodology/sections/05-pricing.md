@@ -45,6 +45,10 @@ them from the deal — there is no hidden default hurdle anywhere in the pricing
   the payoff at sale follow from those. The NOI projection, the renovation budget and the sale value
   do not move with the price. The purchase-price sensitivity grids use the same re-sizing, so a grid
   row and the solver agree at the same price.
+- **Dated equity draw schedules are not re-priced.** When a deal's equity is called on a dated draw
+  schedule, the schedule's dollar amounts do not re-size with price, so the Max Price Solver, the
+  pricing grid, the bidding price, the LOI price and the purchase-price sensitivity grids read “Not
+  available” with that reason instead of a number.
 - **Unreachable hurdles stay unreachable.** A hurdle no price down to half the basis can clear reports
   “no price clears the hurdles”; one that clears even at twice the basis reports that instead. The
   search boundary is never shown as a price.
@@ -156,7 +160,8 @@ debt service, refinance and exit payoff), between 0.5× and 2.0× the current ba
 tolerance 5 basis points; the equity-multiple search uses 0.005). Max Price is the lower of the two
 converged prices, and the binding hurdle is named; with one target set, that hurdle governs alone.
 A hurdle not cleared at half the basis reports "no price clears the hurdles"; one cleared even at
-twice the basis reports that instead; a bracket end is never shown as a price. With no target the
+twice the basis reports that instead; a bracket end is never shown as a price. A target IRR at or
+above the engine's 1,000% ceiling also reports "no price clears the hurdles". With no target the
 Pricing block shows no numbers and the route refuses the solve.
 
 :::
@@ -230,7 +235,7 @@ the pricing path.
   or pass them explicitly” — and the Pricing block shows that message with a link to the Investment
   Profile and no numbers.
 - **Lower-of rule.** Each hurdle is solved independently by bisecting on purchase price (the deal is
-  re-sized at every trial price by re-running the Capital and Debt engines — the same re-sizing the
+  re-sized at every trial price by re-running the Capital and Debt engines, the same re-sizing the
   purchase-price sensitivity grids use; 50%–200% of the current basis; ≤ 40 iterations). Max Price is the lower
   of the IRR-solved and MOIC-solved prices and the *binding constraint* is named (IRR, MOIC, or both
   when they land within $50K). With a single target set, that hurdle governs on its own.
@@ -274,8 +279,8 @@ the pricing path.
   on the IRR hurdle alone: bisect the purchase price until the returns engine's levered IRR equals the
   deal's Target LIRR (50%–200% of the modeled price, 5bp / $50K tolerance). As in the solver, the deal
   is re-sized at each price: closing costs, the loan (the deal's own sizing rule), the loan fee and
-  equity move with it, while renovation and the NOI path are unchanged — so Total Capitalization is
-  the re-sized total and Renovation / Stabilized NOI read the same in both sets. Each set's IRRs are a fresh returns-engine run at that price.
+  equity move with it, while renovation and the NOI path are unchanged. Total Capitalization is
+  the re-sized total, and Renovation / Stabilized NOI read the same in both sets. Each set's IRRs are a fresh returns-engine run at that price.
 - **No target, no bid.** With no Target LIRR on the Investment Profile the Bidding set reads “Set
   Target LIRR to solve” and shows no numbers; a target outside the solver's bracket reports that
   instead of a bracket-end price.
