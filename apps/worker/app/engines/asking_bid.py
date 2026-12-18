@@ -10,10 +10,13 @@ Overview shows one set of summary metrics. R-051 asks for two:
   (``price_solver.solve_max_price``, IRR constraint only).
 
 Both scenarios hold every other assumption at the base case — exactly the
-solver's convention: the loan amount is fixed and equity absorbs the price
-difference (``price_solver._flex_price``). Each scenario's levered / unlevered
-IRR is a fresh ``ReturnsEngine`` run at that price, so the numbers on screen
-are engine outputs, not interpolations.
+solver's convention: the deal is re-sized at the scenario's price the way a
+full model run at that price sizes it (``price_sizing.PriceSizing``: closing
+costs, the loan under the deal's own sizing rule, equity, debt service and
+exit payoff). Each scenario's levered / unlevered IRR is a fresh
+``ReturnsEngine`` run at that price, so the numbers on screen are engine
+outputs, not interpolations. A price the deal cannot be sized at shows its
+price with every metric ``None``.
 
 No target → the bidding scenario is ``status="no_target"`` with every number
 ``None`` (the UI renders "Set Target LIRR to solve"). A target the solver
@@ -28,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from .price_sizing import PriceNotFinanceableError, PriceSizing
 from .price_solver import _flex_price, solve_max_price
 from .returns import ReturnsEngine, ReturnsEngineInputExt
 
@@ -66,17 +70,21 @@ class AskingBidResult:
 
 
 def _scenario_at(
-    base: ReturnsEngineInputExt, price: float, rooms: int | None
+    base: ReturnsEngineInputExt, price: float, rooms: int | None, sizing: PriceSizing
 ) -> PriceScenario:
-    flexed = (
-        base.model_copy(update={"exit_schedule": False})  # FON-118 — one metric
-        if abs(price - base.assumptions.purchase_price) < 0.5
-        else _flex_price(base, price)
-    )
+    per_key = (price / rooms) if rooms else None
+    try:
+        flexed = (
+            base.model_copy(update={"exit_schedule": False})  # FON-118 — one metric
+            if abs(price - base.assumptions.purchase_price) < 0.5
+            else _flex_price(base, price, sizing)
+        )
+    except PriceNotFinanceableError:
+        return PriceScenario(price, per_key, None, None, None, None, None)
     out = ReturnsEngine().run(flexed)
     return PriceScenario(
         purchase_price=price,
-        price_per_key=(price / rooms) if rooms else None,
+        price_per_key=per_key,
         total_capitalization=flexed.equity + flexed.loan_amount,
         equity=flexed.equity,
         levered_irr=out.levered_irr,
@@ -91,13 +99,14 @@ _EMPTY = PriceScenario(None, None, None, None, None, None, None)
 def solve_asking_and_bid(
     base_input: ReturnsEngineInputExt,
     *,
+    sizing: PriceSizing,
     asking_price: float,
     target_irr: float | None,
     rooms: int | None = None,
 ) -> AskingBidResult:
     """Price the deal at ``asking_price`` and at the Target-LIRR bid."""
     base_price = base_input.assumptions.purchase_price
-    asking = _scenario_at(base_input, asking_price, rooms)
+    asking = _scenario_at(base_input, asking_price, rooms, sizing)
 
     status: BidStatus
     message: str | None
@@ -106,11 +115,12 @@ def solve_asking_and_bid(
         status, message = "no_target", NO_TARGET_COPY
     else:
         res = solve_max_price(
-            base_input, target_irr=target_irr, target_em=None, rooms=rooms
+            base_input, sizing=sizing, target_irr=target_irr, target_em=None,
+            rooms=rooms,
         )
         status = res.irr_status  # type: ignore[assignment]
         if res.irr_status == "converged" and res.max_price_for_irr is not None:
-            bidding = _scenario_at(base_input, res.max_price_for_irr, rooms)
+            bidding = _scenario_at(base_input, res.max_price_for_irr, rooms, sizing)
             message = None
         elif res.irr_status == "unreachable":
             message = (

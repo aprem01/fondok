@@ -236,6 +236,13 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
         <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
           Each cell re-runs the full underwriting model — operating, financing, exit and equity —
           holding every other Base assumption constant. Nothing here changes the canonical underwriting.
+          {(selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price') && (
+            <>
+              {' '}
+              Each purchase price is a re-sized deal: closing costs, the loan (by this deal&apos;s own
+              sizing rule) and the equity move with the price; NOI, renovation and the sale value do not.
+            </>
+          )}
         </p>
       </Card>
     </div>

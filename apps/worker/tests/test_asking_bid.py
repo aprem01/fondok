@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -24,43 +24,28 @@ if _TMP_DB.exists():
     _TMP_DB.unlink()
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TMP_DB}"
 
-from fondok_schemas.financial import ModelAssumptions  # noqa: E402
 
 from app.engines.asking_bid import NO_TARGET_COPY, solve_asking_and_bid  # noqa: E402
 from app.engines.price_solver import IRR_TOLERANCE_PCT, solve_max_price  # noqa: E402
+from app.engines.price_sizing import PriceSizing  # noqa: E402
 from app.engines.returns import ReturnsEngine, ReturnsEngineInputExt  # noqa: E402
+from tests.price_sizing_helpers import sized_deal  # noqa: E402
 from tests.fixtures.kimpton_seed import with_year1_rates  # Review I-5: test deals state their Year-1 rates
 
 
 def _base_input() -> ReturnsEngineInputExt:
-    price, loan, y1, hold = 40_000_000.0, 24_000_000.0, 3_500_000.0, 5
-    return ReturnsEngineInputExt(
-        deal_id=UUID("55555555-5555-5555-5555-555555555555"),
-        assumptions=ModelAssumptions(
-            purchase_price=price,
-            ltv=loan / price,
-            interest_rate=0.06,
-            amortization_years=30,
-            loan_term_years=5,
-            hold_years=hold,
-            exit_cap_rate=0.075,
-            revpar_growth=0.03,
-            expense_growth=0.03,
-            selling_costs_pct=0.02,
-            closing_costs_pct=0.02,
-        ),
-        year_one_noi=y1,
-        noi_by_year=[y1 * (1.03**i) for i in range(hold)],
-        annual_debt_service=1_460_000.0,
-        loan_amount=loan,
-        loan_balance_at_exit=loan,
-        equity=17_000_000.0,
-    )
+    """The returns input of the shared hand-built deal ($40M, 60% LTV)."""
+    return sized_deal().returns_input
+
+
+def _sizing() -> PriceSizing:
+    """That deal's price re-sizing (its own Capital + Debt inputs)."""
+    return sized_deal().sizing
 
 
 def test_asking_at_model_price_is_the_base_case() -> None:
     base = _base_input()
-    res = solve_asking_and_bid(base, asking_price=40_000_000.0, target_irr=None, rooms=200)
+    res = solve_asking_and_bid(base, sizing=_sizing(), asking_price=40_000_000.0, target_irr=None, rooms=200)
     direct = ReturnsEngine().run(base)
     assert res.asking_is_model_price is True
     assert res.asking.levered_irr == pytest.approx(direct.levered_irr)
@@ -70,7 +55,7 @@ def test_asking_at_model_price_is_the_base_case() -> None:
 
 
 def test_no_target_leaves_bidding_empty() -> None:
-    res = solve_asking_and_bid(_base_input(), asking_price=40_000_000.0, target_irr=None)
+    res = solve_asking_and_bid(_base_input(), sizing=_sizing(), asking_price=40_000_000.0, target_irr=None)
     assert res.bid_status == "no_target"
     assert res.bid_message == NO_TARGET_COPY
     b = res.bidding
@@ -87,24 +72,27 @@ def test_no_target_leaves_bidding_empty() -> None:
 def test_bid_is_the_solver_price_and_hits_target_irr() -> None:
     base = _base_input()
     target = 0.15
-    res = solve_asking_and_bid(base, asking_price=40_000_000.0, target_irr=target)
-    solver = solve_max_price(base, target_irr=target, target_em=None)
+    res = solve_asking_and_bid(base, sizing=_sizing(), asking_price=40_000_000.0, target_irr=target)
+    solver = solve_max_price(base, sizing=_sizing(), target_irr=target, target_em=None)
     assert res.bid_status == "converged"
     assert res.bidding.purchase_price == pytest.approx(solver.max_price_for_irr)
     # Solved backward: at the bid the engine's levered IRR is the target.
     assert res.bidding.levered_irr == pytest.approx(target, abs=2 * IRR_TOLERANCE_PCT + 0.002)
-    # Capitalization identity of the solver: loan fixed, equity absorbs Δprice.
+    # Capitalization identity: the bid is a re-sized deal — the loan follows
+    # the deal's LTV on the bid price, closing costs and the loan fee follow
+    # too, and equity is what is left (never "the old loan, equity ± Δprice").
     delta = res.bidding.purchase_price - 40_000_000.0
-    assert res.bidding.total_capitalization == pytest.approx(
-        base.equity + base.loan_amount + delta
-    )
+    bid = sized_deal(purchase_price=res.bidding.purchase_price).returns_input
+    assert bid.loan_amount == pytest.approx(0.60 * res.bidding.purchase_price)
+    assert res.bidding.equity == pytest.approx(bid.equity)
+    assert res.bidding.total_capitalization == pytest.approx(bid.equity + bid.loan_amount)
     assert res.bid_vs_asking == pytest.approx(delta)
 
 
 def test_higher_target_means_lower_bid() -> None:
     base = _base_input()
-    lo = solve_asking_and_bid(base, asking_price=40e6, target_irr=0.12)
-    hi = solve_asking_and_bid(base, asking_price=40e6, target_irr=0.18)
+    lo = solve_asking_and_bid(base, sizing=_sizing(), asking_price=40e6, target_irr=0.12)
+    hi = solve_asking_and_bid(base, sizing=_sizing(), asking_price=40e6, target_irr=0.18)
     assert lo.bid_status == hi.bid_status == "converged"
     assert hi.bidding.purchase_price < lo.bidding.purchase_price
 
@@ -112,7 +100,7 @@ def test_higher_target_means_lower_bid() -> None:
 def test_out_of_bracket_target_reports_status_not_a_price() -> None:
     # A hurdle that clears even at 2x the modeled price: the solver's bracket
     # end must never be dressed up as a bid.
-    res = solve_asking_and_bid(_base_input(), asking_price=40e6, target_irr=-0.4)
+    res = solve_asking_and_bid(_base_input(), sizing=_sizing(), asking_price=40e6, target_irr=-0.4)
     assert res.bid_status == "above_ceiling"
     assert res.bidding.purchase_price is None
     assert res.bid_message
@@ -120,7 +108,7 @@ def test_out_of_bracket_target_reports_status_not_a_price() -> None:
 
 def test_asking_off_model_price_is_repriced() -> None:
     base = _base_input()
-    res = solve_asking_and_bid(base, asking_price=42_000_000.0, target_irr=None)
+    res = solve_asking_and_bid(base, sizing=_sizing(), asking_price=42_000_000.0, target_irr=None)
     assert res.asking_is_model_price is False
     assert res.asking.purchase_price == 42_000_000.0
     assert res.asking.levered_irr < ReturnsEngine().run(base).levered_irr

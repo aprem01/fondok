@@ -17,10 +17,16 @@ price or 5 bp on IRR. Hard cap at 40 iterations — if we haven't
 converged in 40 the deal probably can't hit the target inside the
 bounds and we surface that to the UI.
 
-The solver assumes a single moving piece: purchase price. Equity is
-re-derived as (purchase_price - debt) — the LTV stays fixed. This is
-the standard institutional question, not "what LTV would unlock the
-target" (different solver, future work).
+The solver assumes a single moving piece: purchase price. At every trial
+price the deal is re-sized exactly as a full model run at that price would
+size it (``price_sizing.PriceSizing`` re-runs the Capital and Debt engines):
+closing costs scale with the price, the senior loan follows the deal's own
+sizing rule (LTV on price, LTC on cost, or an explicit pinned principal that
+does not move), the loan fee follows the loan, and equity, debt service, any
+refinance and the exit payoff follow from those. The NOI projection, the
+renovation budget and the exit value do not move. This is the standard
+institutional question, not "what LTV would unlock the target" (different
+solver, future work).
 
 Wave 2 P2.8.
 
@@ -35,9 +41,11 @@ than as the bracket endpoint dressed up as a price.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
+from .price_sizing import PriceNotFinanceableError, PriceSizing
 from .returns import ReturnsEngine, ReturnsEngineInputExt
 
 
@@ -110,31 +118,42 @@ class MaxPriceResult:
 
 
 def _flex_price(
-    base: ReturnsEngineInputExt, new_price: float
+    base: ReturnsEngineInputExt, new_price: float, sizing: PriceSizing
 ) -> ReturnsEngineInputExt:
-    """Return a copy of ``base`` with the purchase price replaced.
+    """Return a copy of ``base`` re-capitalized at ``new_price``.
 
-    Equity is re-derived as (new_price + closing + reno - debt). For
-    bisection we hold the loan amount fixed — institutional convention
-    is that the lender has approved a number, and the sponsor's equity
-    cheque flexes to make the deal close.
+    The same re-sizing the purchase-price sensitivity grids use, so the
+    solver's price and the grid's row at that price are one calculation.
+    Raises ``PriceNotFinanceableError`` when the stack does not close.
     """
-    new_assumptions = base.assumptions.model_copy(
-        update={"purchase_price": new_price}
-    )
-    # Equity = original price + capex etc - debt = new_price + (original_equity - original_price + debt) - debt
-    # Simpler: original_equity + (new_price - original_price).
-    delta = new_price - base.assumptions.purchase_price
-    new_equity = max(1.0, base.equity + delta)
-    # FON-118 — the bisection reads one metric per step; no exit table.
-    return base.model_copy(
-        update={"assumptions": new_assumptions, "equity": new_equity, "exit_schedule": False}
-    )
+    return sizing.resize(base, new_price)
+
+
+def _metric_at(
+    engine: ReturnsEngine,
+    base: ReturnsEngineInputExt,
+    sizing: PriceSizing,
+    price: float,
+    metric: Literal["levered_irr", "equity_multiple"],
+) -> float:
+    """The metric at ``price``; ``+inf`` where the deal needs no equity.
+
+    A price so low that the deal's loan covers the whole cost has no equity
+    cheque and therefore no finite return — any hurdle is cleared there. The
+    infinity only steers the search toward a higher price; it is never
+    reported, and a reported price is always one the engines actually ran.
+    """
+    try:
+        flexed = _flex_price(base, price, sizing)
+    except PriceNotFinanceableError:
+        return math.inf
+    return float(getattr(engine.run(flexed), metric))
 
 
 def _bisect(
     base: ReturnsEngineInputExt,
     *,
+    sizing: PriceSizing,
     target: float,
     metric: Literal["levered_irr", "equity_multiple"],
     lo: float,
@@ -159,8 +178,8 @@ def _bisect(
     # metric(hi). If it doesn't, the target is unreachable in the
     # bisection window — return the closer-of-the-two without
     # converging.
-    metric_lo = getattr(engine.run(_flex_price(base, lo)), metric)
-    metric_hi = getattr(engine.run(_flex_price(base, hi)), metric)
+    metric_lo = _metric_at(engine, base, sizing, lo, metric)
+    metric_hi = _metric_at(engine, base, sizing, hi, metric)
 
     if (metric_lo - target) * (metric_hi - target) > 0:
         # Same sign on both ends — target lies outside the bracket.
@@ -172,16 +191,16 @@ def _bisect(
     for _ in range(max_iters):
         iters += 1
         mid = (lo + hi) / 2.0
-        flexed = _flex_price(base, mid)
-        result = engine.run(flexed)
-        value = getattr(result, metric)
+        value = _metric_at(engine, base, sizing, mid, metric)
 
         if abs(value - target) < (
             IRR_TOLERANCE_PCT if metric == "levered_irr" else 0.005
         ):
             return mid, iters, True
         if abs(hi - lo) < PRICE_TOLERANCE_USD:
-            return mid, iters, True
+            # Never hand back a price the deal cannot be sized at: ``hi`` is
+            # the nearest price (within tolerance) the engines actually ran.
+            return (mid if math.isfinite(value) else hi), iters, True
 
         # Monotone-decreasing convention: at higher prices, returns drop.
         if value > target:
@@ -213,6 +232,7 @@ def _status(price: float, converged: bool, *, lo: float, hi: float) -> SolveStat
 def solve_max_price(
     base_input: ReturnsEngineInputExt,
     *,
+    sizing: PriceSizing,
     target_irr: float | None,
     target_em: float | None,
     rooms: int | None = None,
@@ -229,6 +249,10 @@ def solve_max_price(
     base_input:
         The returns engine input — same shape used by the rest of the
         pipeline.
+    sizing:
+        The deal's price re-sizing (its Capital + Debt inputs). Required:
+        without it a price cannot be turned into a loan and an equity
+        cheque, and the solver does not guess one.
     target_irr / target_em:
         The analyst's hurdles (Investment Profile). ``None`` skips that
         constraint; both ``None`` raises ``ValueError(NO_TARGET_MESSAGE)``
@@ -259,6 +283,7 @@ def solve_max_price(
     if target_irr is not None:
         raw, iters_irr, conv = _bisect(
             base_input,
+            sizing=sizing,
             target=target_irr,
             metric="levered_irr",
             lo=lo,
@@ -270,6 +295,7 @@ def solve_max_price(
     if target_em is not None:
         raw, iters_em, conv = _bisect(
             base_input,
+            sizing=sizing,
             target=target_em,
             metric="equity_multiple",
             lo=lo,

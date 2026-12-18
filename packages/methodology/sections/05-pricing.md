@@ -35,10 +35,16 @@ them from the deal — there is no hidden default hurdle anywhere in the pricing
 
 - **No silent hurdles.** If the deal carries no target, the Pricing block says so with a link to the
   Investment Profile and shows no numbers.
-- **Lower-of rule.** Each hurdle is solved independently by searching on purchase price with the loan
-  amount held fixed and equity flexing, between half and twice the current basis. Max Price is the
-  lower of the two solved prices, and the binding constraint is named. With one target set, that
-  hurdle governs alone.
+- **Lower-of rule.** Each hurdle is solved independently by searching on purchase price, between
+  half and twice the current basis. Max Price is the lower of the two solved prices, and the binding
+  constraint is named. With one target set, that hurdle governs alone.
+- **Every trial price is a re-sized deal.** At each price the deal is capitalized the way a full
+  model run at that price would be: closing costs scale with the price, the loan follows the deal's
+  own sizing rule (a loan-to-value deal borrows more at a higher price; an explicit loan amount you
+  entered does not move), the loan fee follows the loan, and equity, debt service, any refinance and
+  the payoff at sale follow from those. The NOI projection, the renovation budget and the sale value
+  do not move with the price. The purchase-price sensitivity grids use the same re-sizing, so a grid
+  row and the solver agree at the same price.
 - **Unreachable hurdles stay unreachable.** A hurdle no price down to half the basis can clear reports
   “no price clears the hurdles”; one that clears even at twice the basis reports that instead. The
   search boundary is never shown as a price.
@@ -85,8 +91,8 @@ them from the deal — there is no hidden default hurdle anywhere in the pricing
 - **Asking price.** The OM's asking price as extracted. With no OM price the modelled purchase price
   stands in and is labelled with its source.
 - **Bidding price — solved backward from the target.** The Max Price Solver run on the IRR hurdle
-  alone: the purchase price at which the levered IRR equals your target, with the loan held and equity
-  absorbing the difference. With no target the bidding set reads “Set target levered IRR to solve” and
+  alone: the purchase price at which the levered IRR equals your target, with the deal re-sized at
+  that price as above. With no target the bidding set reads “Set target levered IRR to solve” and
   shows no numbers.
 
 :::
@@ -144,8 +150,9 @@ stabilized year or no total capital the actual is a dash.
 #### Max Price Solver — bracket, tolerance, refusals
 
 <!-- source: apps/worker/app/engines/price_solver.py (PRICE_FLOOR_MULTIPLIER 0.5, PRICE_CEILING_MULTIPLIER 2.0, PRICE_TOLERANCE_USD 50000, IRR_TOLERANCE_PCT 0.0005, MAX_ITERS), apps/worker/app/api/analysis.py (max-price routes; 422 when no target) -->
-Each hurdle is solved independently by bisection on purchase price with the loan amount held fixed
-and equity flexing, between 0.5× and 2.0× the current basis, to a price tolerance of $50,000 (IRR
+Each hurdle is solved independently by bisection on purchase price, re-running the Capital and Debt
+engines at every trial price (closing costs, the loan under the deal's sizing rule, loan fee, equity,
+debt service, refinance and exit payoff), between 0.5× and 2.0× the current basis, to a price tolerance of $50,000 (IRR
 tolerance 5 basis points; the equity-multiple search uses 0.005). Max Price is the lower of the two
 converged prices, and the binding hurdle is named; with one target set, that hurdle governs alone.
 A hurdle not cleared at half the basis reports "no price clears the hurdles"; one cleared even at
@@ -161,7 +168,8 @@ Pricing block shows no numbers and the route refuses the solve.
 The grid re-runs the solver per cell over exit cap rate (base −100, −50, 0, +50, +100 basis
 points) and RevPAR growth (base −2, −1, 0, +1, +2 percentage points); the base cell reproduces
 the headline solve exactly. The bidding price is the solver run on the IRR hurdle alone — the
-purchase price at which the levered IRR equals the target with the loan held; with no target it
+purchase price at which the levered IRR equals the target, the deal re-sized at that price; with no
+target it
 reads "Set target levered IRR to solve".
 
 :::
@@ -221,8 +229,9 @@ the pricing path.
   answers 422 — “No return target set — set Target Levered IRR / Target MOIC on the Investment Profile
   or pass them explicitly” — and the Pricing block shows that message with a link to the Investment
   Profile and no numbers.
-- **Lower-of rule.** Each hurdle is solved independently by bisecting on purchase price (loan amount
-  held fixed, equity flexes; 50%–200% of the current basis; ≤ 40 iterations). Max Price is the lower
+- **Lower-of rule.** Each hurdle is solved independently by bisecting on purchase price (the deal is
+  re-sized at every trial price by re-running the Capital and Debt engines — the same re-sizing the
+  purchase-price sensitivity grids use; 50%–200% of the current basis; ≤ 40 iterations). Max Price is the lower
   of the IRR-solved and MOIC-solved prices and the *binding constraint* is named (IRR, MOIC, or both
   when they land within $50K). With a single target set, that hurdle governs on its own.
 - **Unreachable hurdles stay unreachable.** A hurdle that no price down to 50% of the basis can clear
@@ -263,10 +272,10 @@ the pricing path.
   everything else held.
 - **Bidding price — solved backward from Target LIRR.** The bid is the existing Max Price Solver run
   on the IRR hurdle alone: bisect the purchase price until the returns engine's levered IRR equals the
-  deal's Target LIRR (50%–200% of the modeled price, 5bp / $50K tolerance). As in the solver, the loan
-  amount is held, equity absorbs the price difference, and closing costs, renovation and the NOI path
-  are unchanged — so Total Capitalization moves one-for-one with price and Renovation / Stabilized NOI
-  read the same in both sets. Each set's IRRs are a fresh returns-engine run at that price.
+  deal's Target LIRR (50%–200% of the modeled price, 5bp / $50K tolerance). As in the solver, the deal
+  is re-sized at each price: closing costs, the loan (the deal's own sizing rule), the loan fee and
+  equity move with it, while renovation and the NOI path are unchanged — so Total Capitalization is
+  the re-sized total and Renovation / Stabilized NOI read the same in both sets. Each set's IRRs are a fresh returns-engine run at that price.
 - **No target, no bid.** With no Target LIRR on the Investment Profile the Bidding set reads “Set
   Target LIRR to solve” and shows no numbers; a target outside the solver's bracket reports that
   instead of a bracket-end price.

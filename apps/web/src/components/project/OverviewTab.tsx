@@ -2071,7 +2071,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
             <PriceSetHeader
               title="Bidding price"
               detail={targetIrr != null
-                ? `Solved backward to the ${fmtPct(targetIrr, 1)} Target LIRR · loan and all other assumptions held`
+                ? `Solved backward to the ${fmtPct(targetIrr, 1)} Target LIRR · loan and equity re-sized at the bid, all other assumptions held`
                 : 'Solved backward from Target LIRR'}
             />
             {biddingKpis ? (

@@ -27,7 +27,10 @@ reads one consistent snapshot.
 - **Returns** Levered and unlevered IRR, equity multiple, cash-on-cash, the sale value from the exit
   cap rate and exit NOI, and the returns schedule by exit year. A loss-making deal is reported
   honestly — a negative IRR or a multiple below one is never floored.
-- **Sensitivity** IRR and equity multiple across exit cap, hold, growth and other pairs.
+- **Sensitivity** IRR and equity multiple across exit cap, hold, growth and other pairs. A
+  purchase-price row re-sizes the deal at that price — closing costs, the loan under the deal's own
+  sizing rule and the equity all move — so each cell equals a full model run at that price. A grid
+  that cannot be re-sized is left out rather than guessed.
 - **Partnership** The GP / LP waterfall with preferred return, catch-up and promote tiers. It runs
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds
@@ -290,7 +293,10 @@ web app reads them via /deals/\{id\}/engine_outputs.
   terminal NOI. Handles loss-making (underwater) deals — a negative IRR or sub-1x multiple is
   reported honestly, not floored or crashed.
 - **Sensitivity** IRR heatmap across exit cap × RevPAR growth (or other configurable pairs); the IC
-  deck prints this persisted grid, never a synthesized one.
+  deck prints this persisted grid, never a synthesized one. A purchase-price axis re-runs the Capital
+  and Debt engines per price (closing costs, the loan by the deal's sizing rule, loan fee, equity,
+  debt service, refinance, exit payoff) before Returns, so a cell equals a full run at that price;
+  NOI, renovation and exit value do not move. The Max Price Solver uses the same re-sizing.
 - **Partnership** GP / LP waterfall with preferred return, catch-up, promote tiers — run only on the
   deal's own terms (a partnership document or the analyst's entries); otherwise the engine row is a
   `not_applicable` refusal and the Cash Flow statement runs without distribution lines. A deficit

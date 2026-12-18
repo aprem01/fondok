@@ -2584,6 +2584,38 @@ async def _build_returns_input_for_deal(
     return returns_input
 
 
+async def _build_priced_input_for_deal(
+    session: AsyncSession,
+    *,
+    deal_id: UUID,
+    tenant_id: UUID,
+) -> tuple[Any, Any]:
+    """``(returns input, price sizing)`` for the endpoints that move the
+    purchase price (max price, max-price grid, LOI, asking vs bid).
+
+    The sizing carries the deal's own Capital + Debt inputs, so every trial
+    price is capitalized the way a full model run at that price would be.
+    No DB writes.
+    """
+    base, accumulated, returns_input = await _build_pricing_context(
+        session, deal_id=deal_id, tenant_id=tenant_id
+    )
+    return returns_input, _price_sizing_for(deal_id, base, accumulated)
+
+
+def _price_sizing_for(
+    deal_id: UUID, base: dict[str, Any], accumulated: dict[str, Any]
+) -> Any:
+    """The deal's ``PriceSizing`` from the in-memory chain's own inputs."""
+    from ..engines.price_sizing import PriceSizing
+    from ..services.engine_runner import _build_input_for
+
+    return PriceSizing(
+        _build_input_for("capital", str(deal_id), base, accumulated),
+        _build_input_for("debt", str(deal_id), base, accumulated),
+    )
+
+
 async def _build_pricing_context(
     session: AsyncSession,
     *,
@@ -2835,7 +2867,7 @@ async def get_pricing_max_price(
 
     from ..engines.price_solver import solve_max_price
 
-    base_input = await _build_returns_input_for_deal(
+    base_input, sizing = await _build_priced_input_for_deal(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
     _name, _address, rooms = await _load_asset_facts(
@@ -2843,6 +2875,7 @@ async def get_pricing_max_price(
     )
     res = solve_max_price(
         base_input,
+        sizing=sizing,
         target_irr=target_irr,
         target_em=target_em,
         rooms=rooms or None,
@@ -2986,6 +3019,7 @@ async def get_pricing_asking_vs_bid(
 
     res = solve_asking_and_bid(
         base_input,
+        sizing=_price_sizing_for(deal_id, base, accumulated),
         asking_price=asking_price,
         target_irr=target_irr,
         rooms=rooms or None,
@@ -3084,7 +3118,7 @@ async def get_pricing_max_price_grid(
 
     from ..engines.max_price_grid import run_max_price_grid
 
-    base_input = await _build_returns_input_for_deal(
+    base_input, sizing = await _build_priced_input_for_deal(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
     _name, _address, rooms = await _load_asset_facts(
@@ -3093,6 +3127,7 @@ async def get_pricing_max_price_grid(
     try:
         grid = run_max_price_grid(
             base_input,
+            sizing=sizing,
             target_irr=target_irr,
             target_em=target_em,
             cap_axis=body.cap_axis,
@@ -3187,11 +3222,12 @@ async def get_pricing_loi(
         )
     assert asset_name is not None and asset_address is not None and rooms is not None
 
-    base_input = await _build_returns_input_for_deal(
+    base_input, sizing = await _build_priced_input_for_deal(
         session, deal_id=deal_id, tenant_id=tenant_id
     )
     mpr = solve_max_price(
         base_input,
+        sizing=sizing,
         target_irr=target_irr,
         target_em=target_em,
         rooms=rooms,

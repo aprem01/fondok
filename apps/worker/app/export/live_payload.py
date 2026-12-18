@@ -2033,7 +2033,7 @@ async def _pricing_sheets(
     terms are template placeholders, not deal data.
     """
     try:
-        from ..api.analysis import _build_returns_input_for_deal, _deal_return_targets
+        from ..api.analysis import _build_priced_input_for_deal, _deal_return_targets
         from ..engines.price_solver import solve_max_price
         from ..engines.pricing_sensitivity import run_sensitivity_grid
 
@@ -2053,7 +2053,7 @@ async def _pricing_sheets(
         return None, None, PRICING_NO_TARGET_NOTE, None
 
     try:
-        base_input = await _build_returns_input_for_deal(
+        base_input, sizing = await _build_priced_input_for_deal(
             session, deal_id=UUID(deal_id), tenant_id=UUID(tenant_id)
         )
     except Exception:
@@ -2091,6 +2091,7 @@ async def _pricing_sheets(
     try:
         mpr = solve_max_price(
             base_input,
+            sizing=sizing,
             target_irr=target_irr,
             target_em=target_em,
             rooms=rooms,

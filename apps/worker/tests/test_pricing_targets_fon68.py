@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -30,35 +30,7 @@ if _TMP_DB.exists():
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TMP_DB}"
 
 from app.engines.price_solver import NO_TARGET_MESSAGE  # noqa: E402
-from app.engines.returns import ReturnsEngineInputExt  # noqa: E402
-from fondok_schemas.financial import ModelAssumptions  # noqa: E402
-
-
-def _base_input() -> ReturnsEngineInputExt:
-    purchase_price, loan_amount, y1, hold = 40_000_000.0, 24_000_000.0, 3_500_000.0, 5
-    assumptions = ModelAssumptions(
-        purchase_price=purchase_price,
-        ltv=loan_amount / purchase_price,
-        interest_rate=0.06,
-        amortization_years=30,
-        loan_term_years=5,
-        hold_years=hold,
-        exit_cap_rate=0.075,
-        revpar_growth=0.03,
-        expense_growth=0.03,
-        selling_costs_pct=0.02,
-        closing_costs_pct=0.02,
-    )
-    return ReturnsEngineInputExt(
-        deal_id=UUID("44444444-4444-4444-4444-444444444444"),
-        assumptions=assumptions,
-        year_one_noi=y1,
-        noi_by_year=[y1 * (1.03**i) for i in range(hold)],
-        annual_debt_service=1_460_000.0,
-        loan_amount=loan_amount,
-        loan_balance_at_exit=loan_amount,
-        equity=16_000_000.0,
-    )
+from tests.price_sizing_helpers import sized_deal  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -70,13 +42,14 @@ async def _migrated() -> None:
 
 @pytest.fixture
 def _fixed_chain(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin the pricing endpoints' returns input to a deterministic fixture."""
+    """Pin the pricing endpoints' returns input + price sizing to a deterministic deal."""
     import app.api.analysis as analysis
 
     async def _fake(session, *, deal_id, tenant_id):  # noqa: ANN001
-        return _base_input()
+        deal = sized_deal()
+        return deal.returns_input, deal.sizing
 
-    monkeypatch.setattr(analysis, "_build_returns_input_for_deal", _fake)
+    monkeypatch.setattr(analysis, "_build_priced_input_for_deal", _fake)
 
 
 def _client():

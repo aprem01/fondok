@@ -4154,7 +4154,7 @@ export type PricingTargetSource = 'deal' | 'request' | 'mixed';
 export interface PriceScenario {
   purchase_price: number | null;
   price_per_key: number | null;
-  /** Equity + loan at this price (loan held at the base case). */
+  /** Equity + loan at this price (the deal re-sized at this price: loan by its own sizing rule). */
   total_capitalization: number | null;
   equity: number | null;
   /** Price-invariant; null on a scenario that was not priced. */
