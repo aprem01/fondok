@@ -239,6 +239,8 @@ import PartnershipTab, {
   promoteCompositionNote,
   partnerGrossStreams,
   PARTNER_CASH_FLOWS_NET_ONLY_NOTE,
+  DEAL_MOIC_BASIS_NOTE,
+  dealMoicBasisNote,
 } from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
@@ -1600,5 +1602,61 @@ describe('PartnershipTab — Partner Cash Flows read the gross streams (FON-131)
     expect(partnerGrossStreams(2, [0, 1], [0, 2], [3, -4], [5, 6])).toBeUndefined(); // negative
     expect(partnerGrossStreams(2, [0, 1], [0, 2], [3, null], [5, 6])).toBeUndefined();
     expect(partnerGrossStreams(0, [], [], [], [])).toBeUndefined();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// FON-141 — the deal-level MOIC on the Summary was the Returns engine's
+// multiple (net cash flow to equity ÷ equity funded at close), which tied to
+// neither total on the page. The card now prints the partnership engine's
+// `deal_equity_multiple` (total distributions ÷ total invested equity) and
+// states the basis; a run from before the field keeps what it showed.
+// ─────────────────────────────────────────────────────────────────────────
+describe('PartnershipTab — deal-level MOIC ties to the totals on the page (FON-141)', () => {
+  const dealCard = () => screen.getByText('Deal level').parentElement as HTMLElement;
+  /** The QA deal's totals: $41,283,285 distributed on $21,319,269 invested = 1.94x; Returns says 1.97x. */
+  const withReturnsMultiple = (partnership: Record<string, unknown>, returnsMultiple: number): EngineOutputsResponse => {
+    const base = withPartnershipOutputs(partnership) as unknown as { engines: Record<string, { outputs: Record<string, unknown> }> };
+    return {
+      ...base,
+      engines: { ...base.engines, returns: { ...base.engines.returns, outputs: { ...base.engines.returns.outputs, equity_multiple: returnsMultiple } } },
+    } as unknown as EngineOutputsResponse;
+  };
+
+  it('prints the partnership engine\'s multiple, states the basis, and says why Returns differs', () => {
+    activeOutputs = withReturnsMultiple({ deal_equity_multiple: 41_283_285 / 21_319_269 }, 1.968);
+    render(<PartnershipTab />);
+    expect(within(dealCard()).getByText('1.94x')).toBeInTheDocument();
+    expect(within(dealCard()).queryByText('1.97x')).toBeNull();
+    expect(within(dealCard()).getByText(
+      'Total distributions divided by total invested equity (equity at close plus capital calls). The Equity Multiple on Returns is 1.97x: it divides net cash flow to equity, with deficit periods netted against distributions, by the equity funded at close.',
+    )).toBeInTheDocument();
+  });
+
+  it('with no capital call the two multiples print the same figure and only the basis is stated', () => {
+    activeOutputs = withReturnsMultiple({ deal_equity_multiple: 1.664 }, 1.66);
+    render(<PartnershipTab />);
+    expect(within(dealCard()).getByText('1.66x')).toBeInTheDocument();
+    expect(within(dealCard()).getByText(DEAL_MOIC_BASIS_NOTE)).toBeInTheDocument();
+    expect(within(dealCard()).queryByText(/Equity Multiple on Returns/)).toBeNull();
+  });
+
+  it('an envelope from before the field keeps the Returns multiple and claims no basis', () => {
+    render(<PartnershipTab />); // the default fixture publishes no deal_equity_multiple
+    expect(within(dealCard()).getByText('1.66x')).toBeInTheDocument();
+    expect(within(dealCard()).queryByText(new RegExp(DEAL_MOIC_BASIS_NOTE.slice(0, 30)))).toBeNull();
+  });
+
+  it('the engine answered "no ratio" (null): the legacy figure stands in and no basis is claimed', () => {
+    activeOutputs = withPartnershipOutputs({ deal_equity_multiple: null });
+    render(<PartnershipTab />);
+    expect(within(dealCard()).queryByText(new RegExp(DEAL_MOIC_BASIS_NOTE.slice(0, 30)))).toBeNull();
+  });
+
+  it('dealMoicBasisNote: nothing without the engine figure; the Returns clause only when the printed figures differ', () => {
+    expect(dealMoicBasisNote(undefined, 1.97)).toBeNull();
+    expect(dealMoicBasisNote(1.94, undefined)).toBe(DEAL_MOIC_BASIS_NOTE);
+    expect(dealMoicBasisNote(1.9364, 1.9401)).toBe(DEAL_MOIC_BASIS_NOTE); // both print 1.94x
+    expect(dealMoicBasisNote(1.94, 1.97)).toContain('The Equity Multiple on Returns is 1.97x');
   });
 });

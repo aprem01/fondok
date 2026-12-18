@@ -234,6 +234,15 @@ class PartnershipOutputExt(PartnershipOutput):
     gp_additional_contributions: Annotated[float, Field(ge=0)] = 0.0
     lp_additional_contributions: Annotated[float, Field(ge=0)] = 0.0
     total_contributions: Annotated[float, Field(ge=0)] = 0.0
+    # FON-141 — the deal-level equity multiple that TIES to this output's own
+    # totals: ``total_distributable ÷ total_contributions`` (gross
+    # distributions over total invested equity, capital calls included). It is
+    # the Partnership tab's deal-level multiple. It is NOT the Returns
+    # engine's headline ``equity_multiple``, which divides net cash flow to
+    # equity (deficit periods netted against distributions) by the equity
+    # funded at close; the two agree on a deal with no capital call. None when
+    # nothing was contributed (no ratio to state).
+    deal_equity_multiple: float | None = None
 
 
 def _lp_irr_to_date(
@@ -270,6 +279,7 @@ def _partnership_provenance(
     gp_additional: float = 0.0,
     lp_additional: float = 0.0,
     total_contributions: float = 0.0,
+    deal_equity_multiple: float | None = None,
 ) -> dict[str, ValueTrace]:
     """Shared per-value provenance for the Partnership tab (FON-25/65).
 
@@ -398,6 +408,23 @@ def _partnership_provenance(
         ],
         note="Initial equity plus every additional contribution — the peak equity funded.",
     )
+
+    # FON-141 — the deal-level multiple on this output's own totals.
+    if deal_equity_multiple is not None:
+        prov["deal_equity_multiple"] = ValueTrace(
+            value=deal_equity_multiple,
+            formula="deal_equity_multiple = total_distributable ÷ total_contributions",
+            inputs=[
+                ValueInput(name="total_distributable", value=total_distributed, traces_to="total_distributable"),
+                ValueInput(name="total_contributions", value=total_contributions, traces_to="total_contributions"),
+            ],
+            note=(
+                "Gross distributions over total invested equity (equity at close plus "
+                "capital calls). The Returns equity multiple divides net cash flow to "
+                "equity by the equity funded at close, so the two differ when a deficit "
+                "period is funded by a capital call."
+            ),
+        )
 
     # Dollar-waterfall rows ("Allocation of Projected Proceeds").
     for i, tier in enumerate(tier_allocations):
@@ -1046,6 +1073,12 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         total_distributed = gp_distributions_total + lp_distributions_total
         reconciles = _reconciles(tier_allocations, total_distributed)
         promote_total = w["promote_total"]
+        # FON-141 — gross distributions over total invested equity, so the
+        # Partnership tab's deal-level multiple ties to the totals beside it.
+        total_contributed = gp_contributed + lp_contributed
+        deal_equity_multiple = (
+            total_distributed / total_contributed if total_contributed > 0 else None
+        )
 
         gp_return = PartnerReturn(
             partner="GP",
@@ -1076,6 +1109,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             gp_additional=gp_additional,
             lp_additional=lp_additional,
             total_contributions=gp_contributed + lp_contributed,
+            deal_equity_multiple=deal_equity_multiple,
         )
 
         return PartnershipOutputExt(
@@ -1101,6 +1135,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             gp_additional_contributions=gp_additional,
             lp_additional_contributions=lp_additional,
             total_contributions=gp_contributed + lp_contributed,
+            deal_equity_multiple=deal_equity_multiple,
             provenance=apply_states(prov),
         )
 

@@ -36,7 +36,9 @@ reads one consistent snapshot.
   GP's promote comes off the top and the rest goes to all capital pro-rata, so the GP's co-invest
   earns the same return as LP capital. The Partner Cash Flows table shows each year's contributions
   and distributions separately, so a year with both a distribution and a capital call shows both.
-  The waterfall runs monthly
+  The deal-level multiple on the Partnership tab is total distributions divided by total invested
+  equity (equity at close plus capital calls); the Equity Multiple on Returns divides net cash flow
+  to equity by the equity funded at close, so the two differ when there is a capital call. The waterfall runs monthly
   by default, on the same monthly cash flows and the same month grid as the deal IRR, so the partner
   IRRs differ from it by the waterfall alone and an investor can reconcile the two;
   the Partnership and Cash Flow tabs say so beside the figures, and say when a run fell back to
@@ -236,7 +238,12 @@ preferred return, on both paths alike, and goes to all capital pro-rata. The Par
 schedule prints each year's contributions and distributions separately, as gross amounts: a year
 with both a distribution and a capital call shows both, and the GP and LP distribution columns add
 up to total distributions. A run saved before these gross figures existed shows the net amount for
-such a year, says so under the table, and is flagged for a re-run. The Partner Cash Flows schedule and the Cash
+such a year, says so under the table, and is flagged for a re-run. The deal-level multiple on the
+Partnership tab is total distributions divided by total invested equity (the equity at close plus
+every capital call), so it ties to the two totals on that tab. The Equity Multiple on Returns,
+Overview, Cash Flow and the IC Memo divides net cash flow to equity, with deficit periods netted
+against distributions, by the equity funded at close. The two are equal on a deal with no capital
+call, and the Partnership tab says why they differ when they do. The Partner Cash Flows schedule and the Cash
 Flow statement show the partner flows by deal year, on the same year boundaries as the Returns
 engine's annual series, and the statement withholds its distribution rows — with the reason —
 when no waterfall ran, or when LP + GP does not add up to the series the waterfall ran on (the
@@ -337,7 +344,8 @@ web app reads them via /deals/\{id\}/engine_outputs.
   in `gp_gross_contributions` / `lp_gross_contributions` / `gp_gross_distributions` /
   `lp_gross_distributions` (same rows; distributions less contributions = the net row; the
   Partner Cash Flows table and its tie-out read these, the IRRs and `cash_flow` keep the net
-  streams), plus `exit_year`, the deal year
+  streams), `deal_equity_multiple` = `total_distributable ÷ total_contributions` (the Partnership
+  tab's deal-level MOIC; not `returns.equity_multiple`), plus `exit_year`, the deal year
   the sale lands in (the last row on an annual run; on a monthly run with an off-cycle exit an
   earlier row, the later rows being zero) — what the Partnership tab's "Exit distributions" and
   "/ Exit" row read. `cash_flow` checks LP + GP per year against the series the waterfall ran on

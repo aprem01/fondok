@@ -279,6 +279,20 @@ export function partnerGrossStreams(
  *  gross streams: the columns are the net figures, and the notice says so. */
 export const PARTNER_CASH_FLOWS_NET_ONLY_NOTE =
   'This run was saved before contributions and distributions were reported separately by year. A year with both a distribution and a capital call shows the net amount, so the distribution columns may not add up to the Total row. Re-run the model to see both.';
+/**
+ * FON-141 — the deal-level MOIC on this tab is the partnership engine's
+ * `deal_equity_multiple`: total distributions over total invested equity, the
+ * two totals printed on this same tab. The sub-line states that basis, and
+ * when the Returns equity multiple (shown on Overview, Returns, Cash Flow and
+ * the IC Memo) prints a different figure it says why the two differ.
+ */
+export const DEAL_MOIC_BASIS_NOTE =
+  'Total distributions divided by total invested equity (equity at close plus capital calls).';
+export function dealMoicBasisNote(partnershipMoic: number | undefined, returnsMoic: number | undefined): string | null {
+  if (!has(partnershipMoic)) return null;
+  if (!has(returnsMoic) || multv(returnsMoic) === multv(partnershipMoic)) return DEAL_MOIC_BASIS_NOTE;
+  return `${DEAL_MOIC_BASIS_NOTE} The Equity Multiple on Returns is ${multv(returnsMoic)}: it divides net cash flow to equity, with deficit periods netted against distributions, by the equity funded at close.`;
+}
 const sumAll = (flows: number[]): number => flows.reduce((acc, v) => acc + v, 0);
 /** Distributions only — a negative entry in the same stream is a capital
  *  call (see PartnerCashFlows), which `gp.distributions` never nets. The
@@ -791,7 +805,13 @@ export default function PartnershipTab() {
         ? grossScheduleTies
         : Math.abs(sumFlows(wGpFlows) - gpDist) < 1 && Math.abs(sumFlows(wLpFlows) - lpDist) < 1))
   );
-  const dealMoic = has(dealMoicEngine)
+  // FON-141 — the partnership engine's own deal-level multiple (gross
+  // distributions ÷ total invested equity) ties to the totals on this tab. A
+  // run from before the field falls back to what the card showed then.
+  const dealMoicPartnership = getEngineField<number>(outputs, 'partnership', 'deal_equity_multiple');
+  const dealMoic = has(dealMoicPartnership)
+    ? dealMoicPartnership
+    : has(dealMoicEngine)
     ? dealMoicEngine
     : (has(totalDist) && has(totalEquity) && totalEquity > 0 ? totalDist / totalEquity : undefined);
   // The reconciliation's Net profit IS total distributions less total
@@ -1257,7 +1277,7 @@ export default function PartnershipTab() {
                     note="Before the partnership split — what the investment itself generates."
                     metrics={[
                       { label: 'IRR', value: pctv(dealIrr), size: 18 },
-                      { label: 'MOIC', value: multv(dealMoic), size: 18 },
+                      { label: 'MOIC', value: multv(dealMoic), size: 18, note: dealMoicBasisNote(dealMoicPartnership, dealMoicEngine) },
                       { label: 'Total profit', value: money(dealLevelProfit), size: 14 },
                     ]}
                   />

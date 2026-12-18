@@ -4612,6 +4612,13 @@ export interface PartnershipOutputExtras {
   lp_gross_contributions?: number[];
   gp_gross_distributions?: number[];
   lp_gross_distributions?: number[];
+  /** FON-141 — the deal-level equity multiple that ties to this output's own
+   *  totals: `total_distributable ÷ total_contributions` (gross distributions
+   *  over total invested equity, capital calls included). The Partnership
+   *  tab's deal-level MOIC. Not the Returns `equity_multiple` (net cash flow
+   *  to equity over the equity funded at close). Null when nothing was
+   *  contributed; absent on runs predating it. */
+  deal_equity_multiple?: number | null;
 }
 
 // ─── Document Coverage (ROADMAP #7) ─────────────────────────────────
