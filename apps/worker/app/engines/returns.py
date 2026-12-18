@@ -614,7 +614,12 @@ class ReturnsEngineInputExt(BaseModel):
     # Calendar years after the acquisition year in which the deferred capital
     # deploys (0 = acquisition year, 1 = the next calendar year). Combined with
     # acquisition_month_offset this lands the outflow in the right months even
-    # for a mid-year close (Kimpton renovation in 2026 → 1).
+    # for a mid-year close (Kimpton renovation in 2026 → 1). The months are
+    # :func:`deferred_capital_deployment`; the annual streams book each model
+    # year's share of those months (:func:`deferred_capital_by_year`), so the
+    # annual and monthly series carry the same amounts in the same years. No
+    # year = the first twelve months. Months that fall after the sale are not
+    # deferred: that share stays in the close equity.
     deferred_capital_year: Annotated[int, Field(ge=0)] | None = None
     # FON-67 — months elapsed in the acquisition calendar year at close (0-11),
     # for the monthly model's stub-year handling (a 9/30 close = 9).
@@ -828,6 +833,73 @@ class _ExitCase:
     cfad_series: list[float] | None = None
 
 
+def deferred_capital_deployment(
+    *, amount: float, year: int | None, offset: int, exit_month: int
+) -> tuple[int, int, float, float] | None:
+    """``(first month, last month, amount per month, amount deployed)`` of the
+    deferred capital a sale at ``exit_month`` deploys (months from close,
+    inclusive), or None when none of it deploys before that sale.
+
+    The scheduled window is calendar year ``year`` after the acquisition year
+    (0 = the acquisition year itself): months ``year*12 - offset + 1`` through
+    ``(year + 1)*12 - offset``, floored at month 1 — the first twelve months
+    when no year is given. The amount is spread evenly over the SCHEDULED
+    window; months after the sale are dropped from the deployment and their
+    share is simply not deferred (it stays in the close equity), so the amount
+    never leaves the equity base and no draw is invented at a date nobody
+    scheduled. This is the ONE definition: the monthly model, the annual
+    streams, the capital-deploying flag and the cash-flow statement read it.
+    """
+    if amount <= 0:
+        return None
+    if year is None:
+        lo, hi = 1, 12
+    else:
+        lo, hi = max(1, year * 12 - offset + 1), (year + 1) * 12 - offset
+    last = min(hi, exit_month)
+    if last < lo:
+        return None
+    per_month = amount / (hi - lo + 1)
+    # The whole window deployed is the amount itself, to the cent.
+    return lo, last, per_month, amount if last == hi else per_month * (last - lo + 1)
+
+
+def deferred_capital_by_year(
+    *, amount: float, year: int | None, offset: int, hold: int, exit_month: int
+) -> list[float]:
+    """The deferred capital on the annual series' own index: ``[0]`` is the
+    total taken out of the close, ``[y]`` the amount deployed in model Year
+    ``y`` (``1..hold``) — the sum of that year's months of
+    :func:`deferred_capital_deployment` on the year boundaries
+    ``partnership._rollup_by_year`` uses (year-ends at ``12k - offset``, later
+    months folded into the last year). ``[0]`` equals the sum of the rest.
+    """
+    out = [0.0] * (hold + 1)
+    dep = deferred_capital_deployment(
+        amount=amount, year=year, offset=offset, exit_month=exit_month
+    )
+    if dep is None or hold < 1:
+        return out
+    lo, last, per_month, deployed = dep
+    months = [0] * (hold + 1)
+    for m in range(lo, last + 1):
+        months[min((m + offset - 1) // 12 + 1, hold)] += 1
+    for y in range(1, hold + 1):
+        if months[y]:
+            # Everything deployed in one year is the deployed amount itself.
+            out[y] = deployed if months[y] == last - lo + 1 else per_month * months[y]
+    out[0] = deployed
+    return out
+
+
+def _selected_exit_month(payload: ReturnsEngineInputExt, full_term: int) -> int:
+    """The deal's own sale month: ``exit_month_override`` clamped to the hold
+    exactly as the monthly model clamps it; the clean hold * 12 otherwise."""
+    if payload.exit_month_override is not None:
+        return max(1, min(full_term, payload.exit_month_override))
+    return full_term
+
+
 def _capital_deploying_through(
     payload: ReturnsEngineInputExt, ctx: _ExitContext
 ) -> int | None:
@@ -835,8 +907,9 @@ def _capital_deploying_through(
 
     Two sources: an explicit per-month draw schedule (index 0 = close; a draw
     at a later index is capital still deploying) and the deferred-capital
-    window the monthly model spreads ``deferred_capital`` across (the same
-    offset-aware months :func:`build_monthly_cashflow` receives).
+    months the deal's own sale deploys ``deferred_capital`` across
+    (:func:`deferred_capital_deployment`). Capital scheduled wholly after
+    that sale is not deferred (it is in the close), so it is not deploying.
     """
     last: int | None = None
     draws = payload.equity_draw_schedule
@@ -844,9 +917,14 @@ def _capital_deploying_through(
         if draws[i] > 0:
             last = i
             break
-    dy = payload.deferred_capital_year
-    if payload.deferred_capital > 0 and dy is not None:
-        end = min(ctx.full_term, (dy + 1) * 12 - payload.acquisition_month_offset)
+    dep = deferred_capital_deployment(
+        amount=payload.deferred_capital,
+        year=payload.deferred_capital_year,
+        offset=payload.acquisition_month_offset,
+        exit_month=_selected_exit_month(payload, ctx.full_term),
+    )
+    if dep is not None:
+        end = dep[1]
         last = end if last is None else max(last, end)
     return last
 
@@ -1271,7 +1349,16 @@ class ReturnsEngine(BaseEngine[ReturnsEngineInputExt, ReturnsEngineOutputExt]):
         # institutional method): operating cash accrues through the year, the
         # refi and sale land on their real months, and IRR is XIRR over the full
         # monthly series. See app/engines/monthly_cashflow.py.
-        dy = payload.deferred_capital_year
+        # Deferred capital leaves the close ONLY for the months this sale
+        # deploys it in; the share scheduled after the sale stays in the close
+        # equity, never dropped from the stream.
+        dep = deferred_capital_deployment(
+            amount=payload.deferred_capital,
+            year=payload.deferred_capital_year,
+            offset=payload.acquisition_month_offset,
+            exit_month=m,
+        )
+        deferred = dep[3] if dep is not None else 0.0
         monthly = build_monthly_cashflow(
             MonthlyCashFlowInput(
                 hold_years=hold,
@@ -1280,23 +1367,13 @@ class ReturnsEngine(BaseEngine[ReturnsEngineInputExt, ReturnsEngineOutputExt]):
                 exit_month=m,
                 equity_draws=list(payload.equity_draw_schedule),
                 monthly_debt_service=ctx.monthly_ds,
-                equity_at_close=max(0.0, payload.equity - payload.deferred_capital),
-                total_capital_at_close=max(
-                    0.0, ctx.total_capital - payload.deferred_capital
-                ),
-                deferred_capital=payload.deferred_capital,
-                # Offset-aware deployment window: calendar year ``dy`` after
-                # acquisition maps to its actual months given the close date.
-                deferred_capital_start_month=(
-                    max(1, dy * 12 - payload.acquisition_month_offset + 1)
-                    if dy is not None
-                    else 1
-                ),
-                deferred_capital_end_month=(
-                    min(hold * 12, (dy + 1) * 12 - payload.acquisition_month_offset)
-                    if dy is not None
-                    else 12
-                ),
+                equity_at_close=max(0.0, payload.equity - deferred),
+                total_capital_at_close=max(0.0, ctx.total_capital - deferred),
+                deferred_capital=deferred,
+                # The months deployed before this sale; the annual streams
+                # book each model year's share of the same months.
+                deferred_capital_start_month=dep[0] if dep else 1,
+                deferred_capital_end_month=dep[1] if dep else 12,
                 refi_month=ctx.refi_month,
                 refi_net_cash_out=ctx.refi_net if ctx.refi_active else 0.0,
                 exit_net_proceeds_levered=net_proceeds_to_equity,
@@ -1469,11 +1546,7 @@ class ReturnsEngine(BaseEngine[ReturnsEngineInputExt, ReturnsEngineOutputExt]):
         # same month → calendar-year mapping ``monthly_cashflow.noi_m`` uses —
         # so the selected exit is a year row when it lands on one.
         offset = payload.acquisition_month_offset
-        selected_month = (
-            max(1, min(full_term, payload.exit_month_override))
-            if payload.exit_month_override is not None
-            else full_term
-        )
+        selected_month = _selected_exit_month(payload, full_term)
         year_end_months: dict[int, int] = {12 * k - offset: k for k in range(1, hold + 1)}
         selected_year = year_end_months.get(selected_month)
 
@@ -1551,15 +1624,22 @@ class ReturnsEngine(BaseEngine[ReturnsEngineInputExt, ReturnsEngineOutputExt]):
             noi_series[-1] + gross_sale - selling_costs - transfer_tax
         ]
         # FON-67 — phased capital deployment: shift a chunk of capital (e.g. the
-        # renovation) out of the t=0 close and into its deployment year, in both
-        # annual streams. Index 0 is t=0; index d is year d in every stream here.
-        dc = payload.deferred_capital
-        dy = payload.deferred_capital_year
-        if dc > 0 and dy is not None and 1 <= dy <= hold:
-            unlevered_flows[0] += dc
-            unlevered_flows[dy] -= dc
-            levered_flows[0] += dc
-            levered_flows[dy] -= dc
+        # renovation) out of the t=0 close and into the model year(s) its
+        # months fall in, in both annual streams — each year's amount is the
+        # sum of that year's monthly deployment, so the annual and monthly
+        # series book it in the same years. Index 0 is t=0; index d is year d.
+        deferred_by_year = deferred_capital_by_year(
+            amount=payload.deferred_capital,
+            year=payload.deferred_capital_year,
+            offset=offset,
+            hold=hold,
+            exit_month=selected_month,
+        )
+        unlevered_flows[0] += deferred_by_year[0]
+        levered_flows[0] += deferred_by_year[0]
+        for _y in range(1, hold + 1):
+            unlevered_flows[_y] -= deferred_by_year[_y]
+            levered_flows[_y] -= deferred_by_year[_y]
 
         year_one_coc = (
             cfad_series[0] / payload.equity if payload.equity else 0.0

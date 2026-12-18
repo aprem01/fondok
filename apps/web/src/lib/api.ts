@@ -1137,6 +1137,12 @@ export interface WorkerDocument {
    *  passed_count, deviations}``) or just the flat deviation list. The badge
    *  + accordion normalize both. */
   usali_deviations?: WorkerUsaliPayload | WorkerUsaliDeviation[] | null;
+  /** FON-77 — post-extraction checks that FAILED on this document:
+   *  ``verification_report`` | ``critic_report`` | ``usali_score`` |
+   *  ``report_as_of``. Listed only when the check raised; a check that found
+   *  nothing, one that has not run yet, and every document processed before
+   *  the worker kept this record are all absent / empty (lib/missingPasses). */
+  failed_passes?: string[] | null;
   /** Guided-onboarding wizard signals (ROADMAP #1).
    *  - ``user_provided_doc_type`` — analyst's tag at upload time (T12, PNL_MONTHLY, …).
    *  - ``fiscal_year`` — optional year the file represents (2025, 2024, …).
@@ -4154,7 +4160,7 @@ export type PricingTargetSource = 'deal' | 'request' | 'mixed';
 export interface PriceScenario {
   purchase_price: number | null;
   price_per_key: number | null;
-  /** Equity + loan at this price (loan held at the base case). */
+  /** Equity + loan at this price (the deal re-sized at this price: loan by its own sizing rule). */
   total_capitalization: number | null;
   equity: number | null;
   /** Price-invariant; null on a scenario that was not priced. */
@@ -4178,8 +4184,10 @@ export interface AskingVsBidResponse {
   asking_is_model_price: boolean;
   asking: PriceScenario;
   bidding: PriceScenario;
-  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling';
+  bid_status: 'converged' | 'no_target' | 'unreachable' | 'above_ceiling' | 'not_available';
   bid_message: string | null;
+  /** Why the asking set carries no returns (the deal cannot be re-priced). */
+  asking_message?: string | null;
   bid_vs_asking: number | null;
   rooms: number | null;
 }

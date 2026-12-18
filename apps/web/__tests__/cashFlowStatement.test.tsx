@@ -197,8 +197,10 @@ vi.mock('@/lib/hooks/useEngineOutputs', async (importOriginal) => {
       settled: true,
       error: hoisted.error,
       lastRunAt: null,
-      refresh: hoisted.refresh,
+      refresh: vi.fn(async () => {}),
     }),
+    // FON-132 — the card's Retry is the deal-wide refresh, the banner's own.
+    refreshEngineOutputs: hoisted.refresh,
   };
 });
 
@@ -225,6 +227,7 @@ describe('CashFlowTab — render', () => {
     expect(screen.queryByTestId('cashflow-not-published')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(hoisted.refresh).toHaveBeenCalledTimes(1);
+    expect(hoisted.refresh).toHaveBeenCalledWith('deal-1');
   });
 
   it('an engine failed → the banner names the engine and reason, never the not-published copy', () => {

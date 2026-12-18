@@ -2057,8 +2057,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           <div data-testid="overview-asking-set" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <PriceSetHeader
               title="Asking price"
-              detail={askBid
-                ? `${askBid.asking_price_label}${askBid.asking_is_model_price ? ' · the modeled Base Case' : ` · re-priced from the modeled ${fmtMillions(askBid.model_purchase_price, 2)}, all else held`}`
+              detail={askBid?.asking_message
+                ? `${askBid.asking_price_label} · ${askBid.asking_message}`
+                : askBid
+                ? `${askBid.asking_price_label}${askBid.asking_is_model_price ? ' · the modeled Base Case' : ` · re-priced from the modeled ${fmtMillions(askBid.model_purchase_price, 2)}, with the loan and equity re-sized`}`
                 : 'The modeled Base Case purchase price'}
             />
             <div data-testid="overview-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))', gap: 12 }}>
@@ -2070,8 +2072,10 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
           <div data-testid="overview-bidding-set" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <PriceSetHeader
               title="Bidding price"
-              detail={targetIrr != null
-                ? `Solved backward to the ${fmtPct(targetIrr, 1)} Target LIRR · loan and all other assumptions held`
+              detail={targetIrr != null && askBid?.bid_status === 'not_available'
+                ? `Target LIRR ${fmtPct(targetIrr, 1)} · no bid solved`
+                : targetIrr != null
+                ? `Solved backward to the ${fmtPct(targetIrr, 1)} Target LIRR · loan and equity re-sized at the bid, all other assumptions held`
                 : 'Solved backward from Target LIRR'}
             />
             {biddingKpis ? (

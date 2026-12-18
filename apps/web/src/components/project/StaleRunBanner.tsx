@@ -85,6 +85,11 @@ export const STALE_MARKER_PATHS: ReadonlySet<string> = new Set([
   // The rule a saved partnership run split its tiers by. No figure shows a
   // dash for it: the tab keeps the earlier wording until the re-run.
   'partnership.waterfall_convention',
+  // A run saved before a purchase-price flex re-sized the loan and equity:
+  // its price grids still print numbers (flat rows), so nothing shows a dash;
+  // the grids need the re-run.
+  'sensitivity.price_basis',
+  'sensitivity.unavailable_matrices',
 ]);
 
 /** Count of individual figures the saved run never published (markers excluded). */

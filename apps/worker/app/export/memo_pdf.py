@@ -545,6 +545,12 @@ def _aggregate_wave2_for_memo(model: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(grid_unavailable, str) or not grid_unavailable.strip():
         grid_unavailable = None
 
+    # ── A deal WITH a target that cannot be re-priced (dated equity draw
+    # schedule): the max price is absent for a stated reason.
+    max_price_unavailable = model.get("max_price_unavailable")
+    if not isinstance(max_price_unavailable, str) or not max_price_unavailable.strip():
+        max_price_unavailable = None
+
     # ── Historical baseline + walk ───────────────────────────────────
     baseline = model.get("historical_baseline")
     if not baseline or not isinstance(baseline, dict) or not baseline.get("years"):
@@ -570,6 +576,7 @@ def _aggregate_wave2_for_memo(model: dict[str, Any]) -> dict[str, Any]:
         "max_price": max_price,
         "pricing_unavailable": pricing_unavailable,
         "grid_unavailable": grid_unavailable,
+        "max_price_unavailable": max_price_unavailable,
         "historical_baseline": baseline,
         "loi": loi,
     }
@@ -1021,9 +1028,20 @@ def _render_sensitivity_grid(
     )
 
 
-def _render_max_price_callout(max_price: dict[str, Any] | None) -> str:
-    """Render the max-price-for-target-return callout with the binding chip."""
+def _render_max_price_callout(
+    max_price: dict[str, Any] | None, unavailable: str | None = None
+) -> str:
+    """Render the max-price-for-target-return callout with the binding chip.
+
+    With no solve and a stated reason (the deal cannot be re-priced), the
+    section prints the reason and no price."""
     if not max_price:
+        if unavailable:
+            return (
+                "<h2>Max-Price Findings</h2>"
+                "<div class='callout warn'><strong>Max price:</strong> "
+                f"{html.escape(unavailable)}</div>"
+            )
         return ""
     target_irr = _as_float(max_price.get("target_irr"))
     target_em = _as_float(max_price.get("target_em"))
@@ -1650,7 +1668,9 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
     sensitivity_html = _render_sensitivity_grid(
         wave2["sensitivity_grid"], wave2["grid_unavailable"]
     )
-    max_price_html = _render_max_price_callout(wave2["max_price"])
+    max_price_html = _render_max_price_callout(
+        wave2["max_price"], wave2["max_price_unavailable"]
+    )
     pricing_unavailable_html = _render_pricing_unavailable(wave2["pricing_unavailable"])
     historical_html = _render_historical_walk(wave2["historical_baseline"])
     loi_html = _render_loi_appendix(wave2["loi"])

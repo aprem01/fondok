@@ -15,10 +15,11 @@ import { useEngineRun } from '@/lib/hooks/useEngineRun';
 import { useDeal } from '@/lib/hooks/useDeal';
 import { useToast } from '@/components/ui/Toast';
 import { Card } from '@/components/ui/Card';
-import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { getEngineField, hasEngineFigures, useEngineOutputs, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { useTraceGraph } from '@/lib/hooks/useValueTrace';
 import { useSourceLookup, type ResolvedSource } from '@/lib/hooks/useDealProvenance';
 import EngineHeader from './EngineHeader';
+import { EngineOutputsError } from './EngineOutputsError';
 import EngineRightRail from './EngineRightRail';
 import EngineRunHistory from './EngineRunHistory';
 import WhatJustHappened from './WhatJustHappened';
@@ -222,7 +223,9 @@ export const EMPTY_TABLE_AWAITING_RUN = 'Reported once the Partnership engine co
 /** A failed row is terminal — "once it completes" never comes; name the action. */
 export const EMPTY_TABLE_RUN_FAILED = 'The last Partnership run failed — re-run the Partnership engine.';
 export const EMPTY_TABLE_LOADING = 'Loading the Partnership run…';
-export const EMPTY_TABLE_READ_FAILED = 'The Partnership run could not be read — reload the page.';
+/** FON-132 — points at the Retry on screen (the page's failed-read banner, or
+ *  this tab's read-failure card when nothing has loaded yet), not a page reload. */
+export const EMPTY_TABLE_READ_FAILED = 'The Partnership run could not be read. Use Retry above.';
 export const PARTNER_RETURNS_RUN_FAILED_NOTE = 'Deal-level economics · the last Partnership run failed — re-run the engine for partner returns';
 export const lpShareRunFailed = (pct: string | undefined): string =>
   pct ? `${pct} of the equity · the last Partnership run failed — re-run the engine for pref and promote.` : 'The last Partnership run failed — re-run the engine for the LP share, pref and promote.';
@@ -989,6 +992,17 @@ export default function PartnershipTab() {
             </>
           }
         />
+        {/* FON-132 — the read failed and no figure is in hand (nothing loaded,
+            or an envelope with no figures such as a never-run deal's): the
+            same card the Returns / Cash Flow / Scenario tabs show, so the
+            empty tables' "Use Retry above" has a Retry to point at. With an
+            earlier read's figures on screen, the page-level banner carries
+            the Retry instead. Both call the same deal-wide refresh. */}
+        {outputsError != null && !hasEngineFigures(outputs) && (
+          <div className="mb-4">
+            <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the Partnership run" />
+          </div>
+        )}
         <EngineHeader
           name="Partnership Engine"
           desc="Models GP/LP waterfall structures, promote calculations, and investor distributions."

@@ -39,7 +39,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const NO_TARGET =
-  'No return target set — set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
+  'No return target set. Set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
 
 const MAX_PRICE: PricingMaxPriceResponse = {
   deal_id: 'deal-1',
@@ -176,9 +176,22 @@ describe('Max Price Solver block — renders from the endpoint with the deal tar
     }));
     render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
     expect(await screen.findByText('No price clears the hurdles')).toBeInTheDocument();
-    expect(rowValue('Max price @ 12.0% IRR')).toBe('— unreachable');
+    expect(rowValue('Max price @ 12.0% IRR')).toBe('unreachable');
     expect(rowValue('Binding constraint')).toBe('IRR');
     expect(screen.queryByText('$206,000')).not.toBeInTheDocument();
+  });
+
+  it('an IRR price next to the ceiling with the multiple clearing shows the price, not "No price clears"', async () => {
+    maxPriceSpy.mockImplementation(async () => ({
+      ...MAX_PRICE, max_price: 79_970_703, max_price_for_irr: 79_970_703, max_price_for_em: 80_000_000,
+      irr_status: 'converged', em_status: 'above_ceiling', binding_constraint: 'irr',
+    }));
+    const { container } = render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    await screen.findByText('Binding constraint');
+    expect(screen.queryByText('No price clears the hurdles')).not.toBeInTheDocument();
+    expect(rowValue('Binding constraint')).toBe('IRR');
+    // No dash placeholder in front of a status word anywhere in the panel.
+    expect(container.textContent).not.toMatch(/— (not set|unreachable)/);
   });
 });
 
@@ -349,5 +362,31 @@ describe('Pricing — an active sandbox is not applied, and the panel says so', 
         /Solved on the canonical case; the active sensitivity is not applied/i,
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('Pricing — a deal that cannot be re-priced (dated equity draw schedule)', () => {
+  const REASON =
+    "Not available: this deal uses a dated equity draw schedule, and the schedule's dollar amounts do not re-size with price.";
+  const refuse = async (): Promise<never> => {
+    throw new WorkerError('POST /analysis/deal-1/pricing → 422', 422, JSON.stringify({ detail: REASON }));
+  };
+
+  it('Max Price Solver shows the reason and no number', async () => {
+    maxPriceSpy.mockImplementation(refuse);
+    const { container } = render(<MaxPricePanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(REASON);
+    expect(container.textContent).not.toMatch(/\$/);
+    // No target change would fix this: no link to the Investment Profile.
+    expect(screen.queryByRole('button', { name: '→ Investment Profile' })).toBeNull();
+  });
+
+  it('the max-price grid shows the reason, no table and no number', async () => {
+    gridSpy.mockImplementation(refuse);
+    const { container } = render(<PricingSensitivityPanel dealId="deal-1" deal={DEAL_WITH_TARGETS} onGoToProfile={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(REASON);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\$/);
+    expect(screen.queryByRole('button', { name: '→ Investment Profile' })).toBeNull();
   });
 });

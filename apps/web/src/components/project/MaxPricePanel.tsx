@@ -30,7 +30,7 @@ import {
 import { ProvenanceDot, palette, prov, radius } from '@/components/design';
 
 export const NO_TARGET_MESSAGE =
-  'No return target set — set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
+  'No return target set. Set Target Levered IRR / Target MOIC on the Investment Profile or pass them explicitly';
 
 export const BINDING_LABEL: Record<PricingMaxPriceResponse['binding_constraint'], string> = {
   irr: 'IRR',
@@ -59,6 +59,16 @@ export function pricingErrorMessage(err: unknown): string {
     return err.body || err.message;
   }
   return err instanceof Error ? err.message : 'Failed to solve max price';
+}
+
+/**
+ * A refusal that no return target would change: the worker states that the
+ * tool is not available for this deal (e.g. a dated equity draw schedule).
+ * It renders as the reason alone, without the "→ Investment Profile" link,
+ * because editing a hurdle there would not make the number appear.
+ */
+export function isNotAvailableReason(message: string | null | undefined): boolean {
+  return typeof message === 'string' && message.trimStart().startsWith('Not available');
 }
 
 interface Props {
@@ -136,7 +146,9 @@ export default function MaxPricePanel({
         <NoTarget message={NO_TARGET_MESSAGE} link={profileLink} />
       )}
 
-      {deal && hasTarget && error && <NoTarget message={error} link={profileLink} />}
+      {deal && hasTarget && error && (
+        <NoTarget message={error} link={isNotAvailableReason(error) ? null : profileLink} />
+      )}
 
       {deal && hasTarget && !error && loading && !data && (
         <div style={{ fontSize: 12, color: palette.textMuted }}>Bisecting on purchase price…</div>
@@ -237,9 +249,9 @@ function SolvedBlock({ data, link }: { data: PricingMaxPriceResponse; link: Reac
   const emPrice = data.max_price_for_em;
   const solvedValue = (price: number | null, status: PricingMaxPriceResponse['irr_status']): string => {
     if (price != null) return mm(price);
-    if (status === 'not_requested') return '— not set';
+    if (status === 'not_requested') return 'not set';
     if (status === 'above_ceiling') return '≥ 2× basis';
-    return '— unreachable';
+    return 'unreachable';
   };
 
   interface Row { label: string; value: string; state: 'linked' | 'calculated'; color: string; weight: number; title: string }

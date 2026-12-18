@@ -41,7 +41,7 @@ interface SensitivityMatrix {
   baseRow: number;
   baseCol: number;
 }
-import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { getEngineField, useEngineOutputs, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { asDealYears } from '@/lib/dealYears';
 import {
   stabilizedYearBlock,
@@ -69,6 +69,7 @@ import {
 import { ExitScheduleCard } from './ExitScheduleCard';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
+import { priceBasisResized, staleGridNote, unavailableReason } from '@/lib/sensitivityGridState';
 import {
   SubTabNav,
   KpiTile,
@@ -115,7 +116,7 @@ const awaitingRun = (field: string) => `Awaiting model run — ${field} is not o
 export function ReturnsSection() {
   const params = useParams();
   const dealId = (params?.id as string | undefined) ?? '';
-  const { outputs, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, error: outputsError } = useEngineOutputs(dealId);
   const searchParams = useSearchParams();
   const sectionRef = useRef<HTMLElement | null>(null);
   const internalNav = useRef(false);
@@ -194,7 +195,7 @@ export function ReturnsSection() {
         />
       ) : readFailed ? (
         <SectionCard title="Returns" note="What the deal earns, and what price it can carry">
-          <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the returns" />
+          <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the returns" />
         </SectionCard>
       ) : ownedFailures.length > 0 ? null : (
         <SectionCard title="Returns" note="What the deal earns, and what price it can carry">
@@ -1563,11 +1564,23 @@ function Sensitivities({
     // the IRR grid's axes. Absent on an older run → the .filter below drops it,
     // so the third grid simply doesn't render (never a fabricated grid).
     const cocRaw = byKey('coc_loan_rate');
-    return [
-      { title: 'Levered IRR', matrix: irrRaw ? matrixFromWorkerObj(irrRaw) : null },
-      { title: 'Equity Multiple (MOIC)', matrix: emRaw ? matrixFromWorkerObj(emRaw) : null },
-      { title: 'Year-1 Cash-on-Cash', matrix: cocRaw ? matrixFromWorkerObj(cocRaw) : null },
-    ].filter((c): c is { title: string; matrix: SensitivityMatrix } => c.matrix != null);
+    // The same rule Scenario Analysis applies (``sensitivityGridState``): a
+    // loan grid saved by a run without the engine's marker is not drawn (the
+    // re-run note stands in), and a grid the engine did not compute shows its
+    // stated reason. Never the old cells, never a silently missing card.
+    const cocNote = cocRaw
+      ? staleGridNote(cocRaw, priceBasisResized(outputs))
+      : unavailableReason(outputs, 'coc_loan_rate');
+    const list3: { title: string; matrix: SensitivityMatrix | null; note: string | null }[] = [
+      { title: 'Levered IRR', matrix: irrRaw ? matrixFromWorkerObj(irrRaw) : null, note: null },
+      { title: 'Equity Multiple (MOIC)', matrix: emRaw ? matrixFromWorkerObj(emRaw) : null, note: null },
+      {
+        title: 'Year-1 Cash-on-Cash',
+        matrix: cocRaw && !cocNote ? matrixFromWorkerObj(cocRaw) : null,
+        note: cocNote,
+      },
+    ];
+    return list3.filter((c) => c.matrix != null || c.note != null);
   }, [outputs]);
 
   return (
@@ -1679,7 +1692,21 @@ function Sensitivities({
           </div>
         </SectionCard>
       ) : (
-        cards.map((c) => <SensitivityCard key={c.title} matrix={c.matrix} title={c.title} />)
+        cards.map((c) =>
+          c.matrix ? (
+            <SensitivityCard key={c.title} matrix={c.matrix} title={c.title} />
+          ) : (
+            <SectionCard key={c.title} title={c.title} note="Loan Amount × Loan Rate">
+              <div
+                role="status"
+                data-testid="returns-coc-grid-note"
+                style={{ padding: '10px 0 2px', fontSize: 12.5, color: palette.textMuted, lineHeight: 1.5 }}
+              >
+                {c.note}
+              </div>
+            </SectionCard>
+          ),
+        )
       )}
     </div>
   );

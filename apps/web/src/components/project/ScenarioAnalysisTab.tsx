@@ -17,9 +17,17 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, Grid3x3 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { cn, fmtPct, fmtCurrency } from '@/lib/format';
-import { useEngineOutputs, getEngineField } from '@/lib/hooks/useEngineOutputs';
+import { useEngineOutputs, getEngineField, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
+import {
+  RESIZED_PRICE_GRID_NOTE,
+  STALE_LOAN_GRID_NOTE,
+  STALE_PRICE_GRID_NOTE,
+  priceBasisResized as readPriceBasisResized,
+  staleGridNote as staleNoteFor,
+  unavailableGrids,
+} from '@/lib/sensitivityGridState';
 
 interface SensCell {
   row_value: number;
@@ -37,6 +45,9 @@ interface SensMatrix {
   cols: number[];
   cells: SensCell[];
 }
+// The stale / unavailable rules and their copy are shared with the Returns
+// tab (one rule for every surface that draws a sensitivity grid).
+export { RESIZED_PRICE_GRID_NOTE, STALE_LOAN_GRID_NOTE, STALE_PRICE_GRID_NOTE };
 
 const VAR_LABEL: Record<string, string> = {
   exit_cap_rate: 'Exit Cap',
@@ -74,12 +85,19 @@ function heatBg(v: number, min: number, max: number): string {
 }
 
 export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
-  const { outputs, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, error: outputsError } = useEngineOutputs(dealId);
 
   const matrices = useMemo<SensMatrix[]>(() => {
     const raw = getEngineField<SensMatrix[]>(outputs, 'sensitivity', 'matrices');
     return Array.isArray(raw) ? raw : [];
   }, [outputs]);
+
+  // Grids the engine could not compute (e.g. purchase-price grids on a deal
+  // with a dated equity draw schedule): listed with the reason, never drawn.
+  const unavailable = useMemo(() => unavailableGrids(outputs), [outputs]);
+  // The engine's marker that its purchase-price grids are re-sized deals. A
+  // stored run without it predates the re-sizing (fixed-loan flex, flat rows).
+  const priceBasisResized = readPriceBasisResized(outputs);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = useMemo(
@@ -99,7 +117,7 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
       <div className="space-y-4">
         <ScenarioIntroCard />
         {readFailed ? (
-          <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the sensitivity grids" />
+          <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the sensitivity grids" />
         ) : ownedFailures.length > 0 ? (
           <EngineFailuresBanner outputs={outputs} dealId={dealId} engines={TAB_OWNED_ENGINES.scenarios} />
         ) : (
@@ -122,6 +140,11 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
   const values = selected.cells.map((c) => c.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
+  const onPriceAxis =
+    selected.row_variable === 'purchase_price' || selected.col_variable === 'purchase_price';
+  // A price or loan grid from a run saved before the engine published its
+  // marker is not drawn at all: the re-run note stands in its place.
+  const staleGridNote = staleNoteFor(selected, priceBasisResized);
   const cellAt = (r: number, c: number) =>
     selected.cells.find((x) => x.row_value === r && x.col_value === c) ?? null;
 
@@ -160,83 +183,112 @@ export default function ScenarioAnalysisTab({ dealId }: { dealId: string }) {
           </div>
         </div>
 
-        {/* Axis legend */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-ink-500 mt-3 mb-4">
-          <span>
-            Rows: <span className="font-medium text-ink-700">{VAR_LABEL[selected.row_variable] ?? selected.row_variable}</span>
-          </span>
-          <span>
-            Columns: <span className="font-medium text-ink-700">{VAR_LABEL[selected.col_variable] ?? selected.col_variable}</span>
-          </span>
-          <span>
-            Cell: <span className="font-medium text-ink-700">{selected.label.split('—')[0].trim()}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 ml-auto">
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(0 62% 86%)' }} /> worse
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(60 62% 86%)' }} />
-            <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(120 62% 86%)' }} /> better
-          </span>
-        </div>
+        {staleGridNote ? (
+          <p
+            role="status"
+            data-testid="price-grid-stale-note"
+            className="text-[12px] text-warn-700 mt-4 leading-relaxed"
+          >
+            {staleGridNote}
+          </p>
+        ) : (
+          <>
+          {/* Axis legend */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-ink-500 mt-3 mb-4">
+            <span>
+              Rows: <span className="font-medium text-ink-700">{VAR_LABEL[selected.row_variable] ?? selected.row_variable}</span>
+            </span>
+            <span>
+              Columns: <span className="font-medium text-ink-700">{VAR_LABEL[selected.col_variable] ?? selected.col_variable}</span>
+            </span>
+            <span>
+              Cell: <span className="font-medium text-ink-700">{selected.label.split('—')[0].trim()}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 ml-auto">
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(0 62% 86%)' }} /> worse
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(60 62% 86%)' }} />
+              <span className="inline-block w-3 h-3 rounded-sm" style={{ background: 'hsl(120 62% 86%)' }} /> better
+            </span>
+          </div>
 
-        {/* The grid — 1 corner + N columns; fits without horizontal scroll. */}
-        <div className="w-full">
-          <table className="w-full border-separate border-spacing-1 text-center">
-            <thead>
-              <tr>
-                <th className="w-[15%]">
-                  <span className="block text-[9.5px] uppercase tracking-wide text-ink-400 font-medium text-right pr-1">
-                    {VAR_LABEL[selected.row_variable] ?? selected.row_variable}
-                    {'  ↓'}
-                  </span>
-                </th>
-                {selected.cols.map((c) => (
-                  <th
-                    key={c}
-                    className="text-[11px] font-semibold text-ink-700 tabular-nums pb-0.5"
-                  >
-                    {fmtAxis(selected.col_variable, c)}
+          {/* The grid — 1 corner + N columns; fits without horizontal scroll. */}
+          <div className="w-full">
+            <table className="w-full border-separate border-spacing-1 text-center">
+              <thead>
+                <tr>
+                  <th className="w-[15%]">
+                    <span className="block text-[9.5px] uppercase tracking-wide text-ink-400 font-medium text-right pr-1">
+                      {VAR_LABEL[selected.row_variable] ?? selected.row_variable}
+                      {'  ↓'}
+                    </span>
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {selected.rows.map((r) => (
-                <tr key={r}>
-                  <th className="text-[11px] font-semibold text-ink-700 tabular-nums text-right pr-1">
-                    {fmtAxis(selected.row_variable, r)}
-                  </th>
-                  {selected.cols.map((c) => {
-                    const cell = cellAt(r, c);
-                    if (!cell) return <td key={c} />;
-                    return (
-                      <td
-                        key={c}
-                        className={cn(
-                          'rounded-md py-2 text-[12px] font-semibold text-ink-900 tabular-nums transition-shadow',
-                          cell.is_base && 'ring-2 ring-ink-900 ring-offset-1',
-                        )}
-                        style={{ background: heatBg(cell.value, min, max) }}
-                        title={cell.is_base ? 'Base case' : undefined}
-                      >
-                        {fmtMetric(selected.metric, cell.value)}
-                        {cell.is_base && (
-                          <span className="block text-[8.5px] font-medium uppercase tracking-wide text-ink-500 leading-none mt-0.5">
-                            base
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
+                  {selected.cols.map((c) => (
+                    <th
+                      key={c}
+                      className="text-[11px] font-semibold text-ink-700 tabular-nums pb-0.5"
+                    >
+                      {fmtAxis(selected.col_variable, c)}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {selected.rows.map((r) => (
+                  <tr key={r}>
+                    <th className="text-[11px] font-semibold text-ink-700 tabular-nums text-right pr-1">
+                      {fmtAxis(selected.row_variable, r)}
+                    </th>
+                    {selected.cols.map((c) => {
+                      const cell = cellAt(r, c);
+                      if (!cell) return <td key={c} />;
+                      return (
+                        <td
+                          key={c}
+                          className={cn(
+                            'rounded-md py-2 text-[12px] font-semibold text-ink-900 tabular-nums transition-shadow',
+                            cell.is_base && 'ring-2 ring-ink-900 ring-offset-1',
+                          )}
+                          style={{ background: heatBg(cell.value, min, max) }}
+                          title={cell.is_base ? 'Base case' : undefined}
+                        >
+                          {fmtMetric(selected.metric, cell.value)}
+                          {cell.is_base && (
+                            <span className="block text-[8.5px] font-medium uppercase tracking-wide text-ink-500 leading-none mt-0.5">
+                              base
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-        <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
-          Each cell re-runs the full underwriting model — operating, financing, exit and equity —
-          holding every other Base assumption constant. Nothing here changes the canonical underwriting.
-        </p>
+          <p className="text-[11px] text-ink-400 mt-3 leading-relaxed">
+            Each cell re-runs the full underwriting model (operating, financing, exit and equity),
+            holding every other Base assumption constant. Nothing here changes the canonical underwriting.
+            {onPriceAxis && priceBasisResized && (
+              <span data-testid="price-grid-resized-note"> {RESIZED_PRICE_GRID_NOTE}</span>
+            )}
+          </p>
+          </>
+        )}
+        {unavailable.length > 0 && (
+          <div data-testid="sensitivity-unavailable" className="mt-3 pt-3 border-t border-border">
+            <span className="block text-[11px] font-bold uppercase tracking-[0.06em] text-ink-500 mb-1">
+              Not shown
+            </span>
+            <ul className="space-y-1">
+              {unavailable.map((u) => (
+                <li key={u.key} className="text-[11.5px] text-ink-500 leading-relaxed">
+                  <span className="font-medium text-ink-700">{u.label}:</span> {u.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Card>
     </div>
   );

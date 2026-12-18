@@ -68,6 +68,9 @@ vi.mock('@/lib/hooks/useEngineOutputs', () => ({
   getEngineField: () => null,
   // The deal page's ProvenanceProvider re-reads its sources after a run.
   subscribeEngineOutputs: () => () => {},
+  // FON-132 — the page's failed-read banner; no read has failed here.
+  useEngineReadFailure: () => ({ failed: false, lastRunAt: null }),
+  refreshEngineOutputs: async () => {},
 }));
 vi.mock('@/lib/assumptions/fromDeal', () => ({ assumptionsFromDeal: () => ({}) }));
 vi.mock('@/stores/assumptionsStore', () => ({

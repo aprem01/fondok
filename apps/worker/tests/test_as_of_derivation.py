@@ -582,6 +582,8 @@ async def test_persist_report_as_of_writes_null_when_nothing_stated() -> None:
 # hand the next caller a broken connection.
 async def test_a_failed_best_effort_persist_rolls_back_so_the_next_one_survives() -> None:
     """The contract these helpers rely on: the session outlives their failure."""
+    from sqlalchemy import text
+
     from app.api import documents as docs
     from app.database import get_session_factory
 
@@ -623,6 +625,19 @@ async def test_a_failed_best_effort_persist_rolls_back_so_the_next_one_survives(
         assert result == (None, None)
         # But the session was handed back usable, not poisoned.
         assert rolled_back == ["yes"], "a swallowed failure must roll back"
+        # FON-77 — and the document now says the dating pass failed on it,
+        # instead of looking like a document that simply states no date.
+        blob = (
+            await session.execute(
+                text(
+                    "SELECT extraction_data FROM documents "
+                    "WHERE id = :id AND tenant_id = :tenant"
+                ),
+                {"id": doc_id, "tenant": tenant_id},
+            )
+        ).scalar()
+        await session.commit()
+        assert docs.failed_post_passes(blob) == ["report_as_of"]
 
         # The proof that matters: the NEXT statement on this session works.
         # Before the fix this is where InFailedSQLTransactionError surfaced.
@@ -635,6 +650,17 @@ async def test_a_failed_best_effort_persist_rolls_back_so_the_next_one_survives(
             fields=_fields(("p_and_l_usali.period_ending", "2025-05-31")),
         )
         assert ok == (date(2025, 5, 31), "day")
+        # ... and the pass that has now succeeded is no longer marked failed.
+        blob = (
+            await session.execute(
+                text(
+                    "SELECT extraction_data FROM documents "
+                    "WHERE id = :id AND tenant_id = :tenant"
+                ),
+                {"id": doc_id, "tenant": tenant_id},
+            )
+        ).scalar()
+        assert docs.failed_post_passes(blob) == []
 
 
 async def test_every_best_effort_persister_rolls_back_on_failure() -> None:
@@ -657,4 +683,25 @@ async def test_every_best_effort_persister_rolls_back_on_failure() -> None:
         assert "_rollback_after_best_effort" in src, (
             f"{name} swallows exceptions on a shared session but never rolls "
             "back — a failure here poisons every later statement on Postgres"
+        )
+        # FON-77 — each one also records its failure on the document, and
+        # only AFTER the rollback: on Postgres a record written into the
+        # aborted transaction is lost with it. (Behavioural proof, with an
+        # aborting session: tests/test_post_pass_failures.py.)
+        assert "_record_post_pass_failure" in src, (
+            f"{name} swallows its failure without recording it — the "
+            "document would look identical to one where the pass landed"
+        )
+        handler = src[src.rindex("_rollback_after_best_effort") :]
+        assert "_record_post_pass_failure" in handler, (
+            f"{name} records its failure before rolling back"
+        )
+        # (the critic is deal-level: its clear covers every document of the deal)
+        clearer = (
+            "_clear_critic_failure_for_deal"
+            if name == "_persist_critic_report"
+            else "_clear_post_pass_failure"
+        )
+        assert clearer in src, (
+            f"{name} never clears its failure record when it next succeeds"
         )

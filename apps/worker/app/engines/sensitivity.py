@@ -16,7 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from fondok_schemas.provenance import ValueInput, ValueTrace, apply_states
 
 from .base import BaseEngine
+from .capital import CapitalEngineInput
 from .debt import DebtEngine, DebtEngineInputExt, returns_debt_inputs
+from .price_sizing import (
+    DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE,
+    NOT_FINANCEABLE_UNAVAILABLE_MESSAGE,
+    SIZING_INPUTS_UNAVAILABLE_MESSAGE,
+    PriceNotFinanceableError,
+    PriceResizeUnavailableError,
+    PriceSizing,
+)
 from .returns import ReturnsEngine, ReturnsEngineInputExt
 
 
@@ -83,6 +92,11 @@ class SensitivityInput(BaseModel):
     # equity can be backed out as total_capital − loan_amount.
     base_debt_input: DebtEngineInputExt | None = None
     total_capital: float | None = None
+    # Required by any grid with ``purchase_price`` on an axis — together with
+    # ``base_debt_input`` it is what re-sizes the deal at each price (closing
+    # costs, the loan under the deal's own sizing rule, equity, debt service).
+    # Without both, a purchase-price grid is omitted rather than guessed.
+    base_capital_input: CapitalEngineInput | None = None
 
 
 class SensitivityCell(BaseModel):
@@ -109,6 +123,27 @@ class SensitivityMatrix(BaseModel):
     cells: list[SensitivityCell]
 
 
+class SensitivityUnavailable(BaseModel):
+    """A requested grid the engine did not compute, with the plain reason.
+
+    The grid is absent from ``matrices`` (never flat, never guessed); this
+    entry is what lets a reader see that it was asked for and why it is not
+    there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    label: str
+    reason: str
+
+
+#: The basis every purchase-price grid in this output was computed on: each
+#: price is a re-sized deal (``price_sizing``). A stored run WITHOUT this key
+#: predates the re-sizing — its price grids swapped the price on the returns
+#: input alone (flat rows) — and ``run_freshness`` reports it as stale.
+PRICE_BASIS_RESIZED: Literal["resized"] = "resized"
+
+
 class SensitivityOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -121,6 +156,11 @@ class SensitivityOutput(BaseModel):
     cells: list[SensitivityCell]
     # FON-53 — the full set of named sensitivities (includes the primary one).
     matrices: list[SensitivityMatrix] = Field(default_factory=list)
+    # How this run's purchase-price grids were computed. Always "resized" on a
+    # run of this engine; ABSENT from a stored run that predates re-sizing.
+    price_basis: Literal["resized"] = PRICE_BASIS_RESIZED
+    # Requested grids that were not computed, each with its reason.
+    unavailable_matrices: list[SensitivityUnavailable] = Field(default_factory=list)
     # FON-25/65 — per-value provenance sidecar (see provenance.py). Keyed by
     # dotted output path (e.g. "cells[0].value", "matrices[0].cells[3].value").
     # Every grid cell is a re-run of the Returns engine over a flexed
@@ -150,12 +190,31 @@ def _snapshot(payload: ReturnsEngineInputExt) -> _BaseSnapshot:
     )
 
 
+class PriceSizingUnavailableError(ValueError):
+    """A purchase-price flex was asked for without the Capital + Debt inputs
+    that turn a price into a loan and an equity cheque."""
+
+
 def _flex(
     base: ReturnsEngineInputExt,
     variable: SensitivityVariable,
     value: float,
+    sizing: PriceSizing | None = None,
 ) -> ReturnsEngineInputExt:
-    """Return a new ReturnsEngineInputExt with one assumption replaced."""
+    """Return a new ReturnsEngineInputExt with one assumption replaced.
+
+    ``purchase_price`` is not a field swap: the deal is re-sized at the new
+    price (``PriceSizing`` re-runs the Capital and Debt engines), so the loan,
+    equity, debt service and exit payoff of the cell are those of a deal
+    bought at that price. Raises ``PriceSizingUnavailableError`` without a sizing,
+    ``PriceNotFinanceableError`` when the stack does not close at the price.
+    """
+    if variable == "purchase_price":
+        if sizing is None:
+            raise PriceSizingUnavailableError(
+                "a purchase-price sensitivity needs the deal's capital and debt inputs"
+            )
+        return sizing.resize(base, value)
     a = base.assumptions
     new_assumptions = a.model_copy(update={variable: value if variable != "hold_years" else int(value)})
     # FON-118 — a grid cell reads one metric; the per-exit-year table is not
@@ -201,12 +260,23 @@ def _cell_trace(
                 f"{row_variable} / {col_variable} are flexed away from the deal's "
                 "assumptions here, so neither is chained to an assumption badge."
             )
+        )
+        + (
+            " The deal is re-sized at this purchase price: closing costs, the "
+            "loan (the deal's own sizing rule), equity, debt service and the "
+            "exit payoff are those of a deal bought at this price."
+            if "purchase_price" in (row_variable, col_variable) and not cell.is_base
+            else ""
         ),
     )
 
 
 class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
-    """Flex two assumptions across a grid; re-run ReturnsEngine per cell."""
+    """Flex two assumptions across a grid; re-run ReturnsEngine per cell.
+
+    A ``purchase_price`` axis re-sizes the deal per price (Capital + Debt
+    engines re-run) before the Returns engine runs — see ``price_sizing``.
+    """
 
     name = "sensitivity"
 
@@ -220,14 +290,15 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
         col_variable: SensitivityVariable,
         col_values: list[float],
         metric: SensitivityMetric,
+        sizing: PriceSizing | None = None,
     ) -> list[SensitivityCell]:
         base_row_value = getattr(snap, row_variable)
         base_col_value = getattr(snap, col_variable)
         cells: list[SensitivityCell] = []
         for r in row_values:
             for c in col_values:
-                trial = _flex(base_input, row_variable, r)
-                trial = _flex(trial, col_variable, c)
+                trial = _flex(base_input, row_variable, r, sizing)
+                trial = _flex(trial, col_variable, c, sizing)
                 result = returns_engine.run(trial)
                 cells.append(
                     SensitivityCell(
@@ -309,16 +380,26 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
     def run(self, payload: SensitivityInput) -> SensitivityOutput:
         returns_engine = ReturnsEngine()
         snap = _snapshot(payload.base_returns_input)
+        # One sizing for the whole run: the financing at a price is the same
+        # in every grid, so each price is capitalized once.
+        sizing = (
+            PriceSizing(payload.base_capital_input, payload.base_debt_input)
+            if payload.base_capital_input is not None
+            and payload.base_debt_input is not None
+            else None
+        )
 
         # Primary matrix — the top-level fields the legacy consumers read.
         primary_cells = self._compute_cells(
             returns_engine, payload.base_returns_input, snap,
             payload.row_variable, payload.row_values,
             payload.col_variable, payload.col_values, payload.metric,
+            sizing,
         )
 
         # FON-53 — full set of named matrices for the Scenario Analysis dropdown.
         matrices: list[SensitivityMatrix] = []
+        unavailable: list[SensitivityUnavailable] = []
         specs = payload.specs or []
         debt_engine = DebtEngine()
         for spec in specs:
@@ -327,17 +408,55 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
                 # re-size the loan — better an omitted grid than a wrong one.
                 if payload.base_debt_input is None or payload.total_capital is None:
                     continue
+                # A dated equity draw schedule is absolute dollars: the cell's
+                # loan would move debt service and the payoff while the draws
+                # stayed put, which is not a deal financed with that loan.
+                if payload.base_returns_input.equity_draw_schedule:
+                    unavailable.append(
+                        SensitivityUnavailable(
+                            key=spec.key,
+                            label=spec.label,
+                            reason=DRAW_SCHEDULE_LOAN_UNAVAILABLE_MESSAGE,
+                        )
+                    )
+                    continue
                 cells = self._compute_financing_cells(
                     returns_engine, debt_engine, payload.base_returns_input,
                     payload.base_debt_input, payload.total_capital,
                     spec.row_values, spec.col_values, spec.metric,
                 )
             else:
-                cells = self._compute_cells(
-                    returns_engine, payload.base_returns_input, snap,
-                    spec.row_variable, spec.row_values,
-                    spec.col_variable, spec.col_values, spec.metric,
-                )
+                try:
+                    cells = self._compute_cells(
+                        returns_engine, payload.base_returns_input, snap,
+                        spec.row_variable, spec.row_values,
+                        spec.col_variable, spec.col_values, spec.metric,
+                        sizing,
+                    )
+                except (
+                    PriceSizingUnavailableError,
+                    PriceNotFinanceableError,
+                    PriceResizeUnavailableError,
+                ) as exc:
+                    # Same rule as the financing grids: a purchase-price grid
+                    # that cannot be re-sized (no capital / debt basis, the
+                    # stack does not close at one of its prices, or the deal's
+                    # equity is on a dated draw schedule) is omitted and
+                    # listed with its reason. Never a flat or guessed grid.
+                    unavailable.append(
+                        SensitivityUnavailable(
+                            key=spec.key,
+                            label=spec.label,
+                            reason=(
+                                str(exc)
+                                if isinstance(exc, PriceResizeUnavailableError)
+                                else NOT_FINANCEABLE_UNAVAILABLE_MESSAGE
+                                if isinstance(exc, PriceNotFinanceableError)
+                                else SIZING_INPUTS_UNAVAILABLE_MESSAGE
+                            ),
+                        )
+                    )
+                    continue
             matrices.append(
                 SensitivityMatrix(
                     key=spec.key,
@@ -389,6 +508,7 @@ class SensitivityEngine(BaseEngine[SensitivityInput, SensitivityOutput]):
             cols=list(payload.col_values),
             cells=primary_cells,
             matrices=matrices,
+            unavailable_matrices=unavailable,
             provenance=apply_states(prov),
         )
 
@@ -399,6 +519,7 @@ __all__ = [
     "SensitivityOutput",
     "SensitivityCell",
     "SensitivityMatrix",
+    "SensitivityUnavailable",
     "SensitivitySpec",
     "SensitivityVariable",
     "SensitivityMetric",

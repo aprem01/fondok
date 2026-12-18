@@ -108,6 +108,14 @@ class PartnershipInputExt(BaseModel):
         description="Annual project distributable cash; index 0 = Year 1.",
     )
     catch_up: bool = False
+    # The equity drawn AT CLOSE on the annual walk — the Returns annual
+    # series' own Year 0 (``-returns.cash_flows[0]``). It is ``total_equity``
+    # on most deals and less on a deal with deferred capital, whose year rows
+    # in ``cash_flows`` already carry the later draws: charging the full
+    # equity at close as well would count that capital twice. None → the
+    # close draw is ``total_equity``. (The monthly walk reads its close draw
+    # from ``cash_flows_monthly[0]``.)
+    close_equity: Annotated[float, Field(ge=0)] | None = None
     # FON-66/67 — monthly waterfall. ``period='monthly'`` runs an institutional
     # monthly IRR-hurdle waterfall over ``cash_flows_monthly`` (the levered
     # monthly series: month 0 = close, negative = equity draw, positive =
@@ -997,7 +1005,15 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         # Annual walk: period 0 is the close (the sized equity as a draw), then
         # one period per year. The pref accrues ``unreturned × pref_rate`` at
         # the top of every year.
-        flows = [-payload.total_equity] + [float(x) for x in payload.cash_flows]
+        close_draw = (
+            payload.total_equity if payload.close_equity is None else payload.close_equity
+        )
+        # Named for what it is only when it is not the sized equity, so every
+        # other deal's provenance is unchanged.
+        close_is_total = close_draw == payload.total_equity
+        close_name = "total_equity" if close_is_total else "close_equity"
+        close_source = "capital.equity_amount" if close_is_total else "returns.cash_flows"
+        flows = [-close_draw] + [float(x) for x in payload.cash_flows]
         calls = [0.0] + list(payload.capital_calls)
         accrual = [0.0] + [payload.pref_rate] * len(payload.cash_flows)
         w = self._walk(payload, flows=flows, calls=calls, accrual=accrual, lp_irr_to_date=irr)
@@ -1010,11 +1026,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             # total_equity is the capital engine's sized equity; the split is
             # the deal's ownership assumption. Both asserted here so the
             # Partnership tab's contributed-equity rows walk back on their own.
-            ValueInput(
-                name="total_equity",
-                value=payload.total_equity,
-                traces_to="capital.equity_amount",
-            ),
+            ValueInput(name=close_name, value=close_draw, traces_to=close_source),
             ValueInput(
                 name="gp_equity_pct",
                 value=payload.gp_equity_pct,
@@ -1022,11 +1034,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
             ),
         ]
         contributed_inputs_lp = [
-            ValueInput(
-                name="total_equity",
-                value=payload.total_equity,
-                traces_to="capital.equity_amount",
-            ),
+            ValueInput(name=close_name, value=close_draw, traces_to=close_source),
             ValueInput(
                 name="lp_equity_pct",
                 value=payload.lp_equity_pct,
@@ -1035,7 +1043,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         ]
         if has_additional:
             contributed_formula = (
-                "contributed_equity = total_equity × equity_pct + additional_contributions"
+                f"contributed_equity = {close_name} × equity_pct + additional_contributions"
             )
             contributed_inputs_gp.append(
                 ValueInput(
@@ -1052,7 +1060,7 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
                 )
             )
         else:
-            contributed_formula = "contributed_equity = total_equity × equity_pct"
+            contributed_formula = f"contributed_equity = {close_name} × equity_pct"
         return self._assemble(
             payload,
             w,

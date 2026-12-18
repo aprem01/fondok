@@ -28,6 +28,7 @@ import {
   NO_TARGET_MESSAGE,
   dealHasTarget,
   pricingErrorMessage,
+  isNotAvailableReason,
 } from './MaxPricePanel';
 
 const mm = (v: number) => `${v < 0 ? '−$' : '$'}${(Math.abs(v) / 1e6).toFixed(2)}M`;
@@ -130,7 +131,7 @@ export default function PricingSensitivityPanel({
           }}
         >
           <span style={{ flex: 1, minWidth: 240 }}>{error ?? NO_TARGET_MESSAGE}</span>
-          {profileLink}
+          {isNotAvailableReason(error) ? null : profileLink}
         </div>
       )}
 

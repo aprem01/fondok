@@ -27,7 +27,10 @@ reads one consistent snapshot.
 - **Returns** Levered and unlevered IRR, equity multiple, cash-on-cash, the sale value from the exit
   cap rate and exit NOI, and the returns schedule by exit year. A loss-making deal is reported
   honestly — a negative IRR or a multiple below one is never floored.
-- **Sensitivity** IRR and equity multiple across exit cap, hold, growth and other pairs.
+- **Sensitivity** IRR and equity multiple across exit cap, hold, growth and other pairs. A
+  purchase-price row re-sizes the deal at that price: closing costs, the loan under the deal's own
+  sizing rule and the equity all move, so each cell equals a full model run at that price. A grid
+  that cannot be re-sized is left out, with the reason, rather than guessed.
 - **Partnership** The GP / LP waterfall with preferred return, catch-up and promote tiers. It runs
   only on the deal's own partnership terms; without them it reports “not applicable — no
   partnership terms on this deal”. A shortfall is funded as a dated pro-rata capital call that adds
@@ -231,8 +234,10 @@ flows on the Returns engine's own year boundaries, one row per year of its annua
 sale in the deal year it closes in (an off-cycle exit leaves the later years at zero, and the
 schedule marks that year as the exit). Those sums can differ from the statement's Net Cash Flow to
 Equity, which is the annual series, on a deal with an off-cycle exit, a dated equity draw
-schedule, deferred capital, or a stored acquisition month offset on a deal without a close date
-(calendar-stub years), and the row says so. Rows that do not add up to the levered cash flow the
+schedule, or a stored acquisition month offset on a deal without a close date (calendar-stub
+years), and the row says so. Deferred capital is not such a case: the annual
+series books it in the model years its monthly draws fall in, and any share scheduled after the
+sale stays in the equity funded at close. Rows that do not add up to the levered cash flow the
 waterfall ran on are withheld with the reason rather than shown wrong. A first band with no promote
 up to its hurdle (a "preferred to 10%" band) is applied after return of capital and the pro-rata
 preferred return, on both paths alike, and goes to all capital pro-rata. The Partner Cash Flows
@@ -242,8 +247,8 @@ up to total distributions. A run saved before these gross figures existed shows 
 such a year, says so under the table, and is flagged for a re-run. The deal-level multiple on the
 Partnership tab is total distributions divided by total contributions, the two totals on that tab.
 Total contributions are the equity drawn at close plus every later draw the waterfall books: a
-month whose cash flow to equity is negative, and a refinance that needs equity. Capital spent
-after close in a month whose operating cash covers it is not a draw, so total contributions can
+period whose cash flow to equity is negative, and a refinance that needs equity. Capital spent
+after close in a period whose operating cash covers it is not a draw, so total contributions can
 be lower than the deal's equity in Sources and Uses; the tab says so beside the initial equity
 when the two differ. The Equity Multiple on Returns, Overview, Cash Flow and the IC Memo is struck
 on the deal's cash flow to equity before the partnership split, so it can differ from the
@@ -319,7 +324,10 @@ web app reads them via /deals/\{id\}/engine_outputs.
   terminal NOI. Handles loss-making (underwater) deals — a negative IRR or sub-1x multiple is
   reported honestly, not floored or crashed.
 - **Sensitivity** IRR heatmap across exit cap × RevPAR growth (or other configurable pairs); the IC
-  deck prints this persisted grid, never a synthesized one.
+  deck prints this persisted grid, never a synthesized one. A purchase-price axis re-runs the Capital
+  and Debt engines per price (closing costs, the loan by the deal's sizing rule, loan fee, equity,
+  debt service, refinance, exit payoff) before Returns, so a cell equals a full run at that price;
+  NOI, renovation and exit value do not move. The Max Price Solver uses the same re-sizing.
 - **Partnership** GP / LP waterfall with preferred return, catch-up, promote tiers — run only on the
   deal's own terms (a partnership document or the analyst's entries); otherwise the engine row is a
   `not_applicable` refusal and the Cash Flow statement runs without distribution lines. A deficit
