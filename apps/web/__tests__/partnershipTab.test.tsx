@@ -128,6 +128,7 @@ let activeOutputs: EngineOutputsResponse = OUTPUTS;
 /** The hook's read state (walk-fix 9) — the tab reads these only when no
  *  partnership row is in hand. Defaults mirror a settled, healthy read. */
 const hookState: { settled: boolean; error: string | null } = { settled: true, error: null };
+const refreshOutputsSpy = vi.fn(async () => {});
 function withPartnershipOutputs(patch: Record<string, unknown>): EngineOutputsResponse {
   const base = OUTPUTS as unknown as {
     engines: Record<string, unknown> & { partnership: { outputs: Record<string, unknown> } };
@@ -158,7 +159,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
       settled: hookState.settled,
       error: hookState.error,
       lastRunAt: null,
-      refresh: vi.fn(async () => {}),
+      refresh: refreshOutputsSpy,
     }),
   };
 });
@@ -1075,6 +1076,38 @@ describe('PartnershipTab — the engine does not apply (not_applicable)', () => 
     expect(screen.getAllByText(EMPTY_TABLE_READ_FAILED).length).toBeGreaterThan(0);
     expect(container.textContent).not.toMatch(/Run the Partnership engine/i);
     expect(container.textContent).not.toContain('once the Partnership engine completes');
+  });
+
+  // FON-132 — the line used to say "reload the page"; it now points at the
+  // Retry on screen, and there is one to point at in both cases.
+  it('FON-132: the could-not-be-read line points at Retry, not a page reload, in plain English', () => {
+    expect(EMPTY_TABLE_READ_FAILED).toBe('The Partnership run could not be read. Use Retry above.');
+    expect(EMPTY_TABLE_READ_FAILED).not.toMatch(/reload/i);
+    expect(EMPTY_TABLE_READ_FAILED).not.toMatch(/[—–]/);
+  });
+
+  it('FON-132: nothing in hand and the read failed — the tab shows the read-failure card above the tables, and its Retry calls the hook\'s refresh', () => {
+    activeOutputs = null as unknown as EngineOutputsResponse;
+    hookState.settled = true;
+    hookState.error = 'HTTP 500';
+    refreshOutputsSpy.mockClear();
+    render(<PartnershipTab />);
+    const card = screen.getByTestId('engine-outputs-error');
+    const line = screen.getAllByText(EMPTY_TABLE_READ_FAILED)[0];
+    // "above": the card precedes the empty-table line in the document.
+    expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: /Retry/ }));
+    expect(refreshOutputsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('FON-132: an envelope in hand never shows the tab\'s own read-failure card, error or not (the page banner owns that case)', () => {
+    hookState.error = 'HTTP 500';
+    render(<PartnershipTab />);
+    expect(screen.queryByTestId('engine-outputs-error')).toBeNull();
+    cleanup();
+    hookState.error = null;
+    render(<PartnershipTab />);
+    expect(screen.queryByTestId('engine-outputs-error')).toBeNull();
   });
 
   it('a complete run shows neither state', () => {

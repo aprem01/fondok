@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   api,
   EngineName,
@@ -17,9 +17,12 @@ import {
 // ────────────────────────────────────────────────────────────────────
 
 type Listener = () => void;
-const listeners = new Map<string, Set<Listener>>();
+/** An outputs subscriber may hand back its re-fetch, so a caller that needs to
+ *  know when every consumer has settled (`refreshEngineOutputs`) can wait. */
+type RefreshListener = () => void | Promise<void>;
+const listeners = new Map<string, Set<RefreshListener>>();
 
-export function subscribeEngineOutputs(dealId: string, fn: Listener): () => void {
+export function subscribeEngineOutputs(dealId: string, fn: RefreshListener): () => void {
   const key = String(dealId);
   let bucket = listeners.get(key);
   if (!bucket) {
@@ -35,7 +38,109 @@ export function subscribeEngineOutputs(dealId: string, fn: Listener): () => void
 
 export function notifyEngineOutputsChanged(dealId: string): void {
   const bucket = listeners.get(String(dealId));
-  bucket?.forEach((fn) => fn());
+  bucket?.forEach((fn) => { void fn(); });
+}
+
+/**
+ * FON-132 — re-fetch every mounted `useEngineOutputs(dealId)` consumer and
+ * resolve once all of them have settled. Each consumer holds its own snapshot
+ * (the page, the visible tab, its sections), so a Retry has to reach all of
+ * them, not one. A consumer's refresh never rejects: a failure lands in its
+ * `error`.
+ */
+export async function refreshEngineOutputs(dealId: string): Promise<void> {
+  const bucket = listeners.get(String(dealId));
+  if (!bucket) return;
+  await Promise.all(Array.from(bucket, (fn) => Promise.resolve(fn()).catch(() => undefined)));
+}
+
+// ────────────────────────────────────────────────────────────────────
+// FON-132 — failed re-reads. Every consumer keeps its last good snapshot when
+// a later fetch fails, so its tab goes on showing the earlier run's figures.
+// Each one reports that state here, and ONE page-level banner
+// (`EngineReadFailedBanner`) says so whichever consumer it happened to.
+// ────────────────────────────────────────────────────────────────────
+
+interface ConsumerReadState {
+  /** The last fetch failed AND an earlier good snapshot is still on screen. */
+  failedWithData: boolean;
+  lastRunAt: Date | null;
+}
+
+export interface EngineReadFailure {
+  /** At least one mounted consumer is showing figures from before a failed read. */
+  failed: boolean;
+  /** When the figures still on screen were produced; null when not known. */
+  lastRunAt: Date | null;
+}
+
+const NO_READ_FAILURE: EngineReadFailure = Object.freeze({ failed: false, lastRunAt: null });
+const readStates = new Map<string, Map<symbol, ConsumerReadState>>();
+const readSummaries = new Map<string, EngineReadFailure>();
+const readListeners = new Map<string, Set<Listener>>();
+
+function summarizeReads(key: string): EngineReadFailure {
+  const failing = Array.from(readStates.get(key)?.values() ?? []).filter((s) => s.failedWithData);
+  if (failing.length === 0) return NO_READ_FAILURE;
+  // The time printed must be true of everything stale on screen: unknown for
+  // any failing consumer means unknown, otherwise the oldest snapshot's.
+  let oldest: Date | null = failing[0].lastRunAt;
+  for (const s of failing) {
+    if (!s.lastRunAt) { oldest = null; break; }
+    if (oldest && s.lastRunAt < oldest) oldest = s.lastRunAt;
+  }
+  return { failed: true, lastRunAt: oldest };
+}
+
+function publishReads(key: string): void {
+  const next = summarizeReads(key);
+  const prev = readSummaries.get(key) ?? NO_READ_FAILURE;
+  // Keep the snapshot referentially stable when nothing changed
+  // (useSyncExternalStore compares by identity).
+  if (prev.failed === next.failed && prev.lastRunAt?.getTime() === next.lastRunAt?.getTime()) return;
+  if (next.failed) readSummaries.set(key, next);
+  else readSummaries.delete(key);
+  readListeners.get(key)?.forEach((fn) => fn());
+}
+
+function reportReadState(dealId: string, token: symbol, state: ConsumerReadState): void {
+  let bucket = readStates.get(dealId);
+  if (!bucket) {
+    bucket = new Map();
+    readStates.set(dealId, bucket);
+  }
+  bucket.set(token, state);
+  publishReads(dealId);
+}
+
+function retractReadState(dealId: string, token: symbol): void {
+  const bucket = readStates.get(dealId);
+  if (!bucket) return;
+  bucket.delete(token);
+  if (bucket.size === 0) readStates.delete(dealId);
+  publishReads(dealId);
+}
+
+function subscribeReads(dealId: string, fn: Listener): () => void {
+  let bucket = readListeners.get(dealId);
+  if (!bucket) {
+    bucket = new Set();
+    readListeners.set(dealId, bucket);
+  }
+  bucket.add(fn);
+  return () => {
+    bucket?.delete(fn);
+    if (bucket && bucket.size === 0) readListeners.delete(dealId);
+  };
+}
+
+/** Whether any mounted outputs consumer for this deal is showing an earlier
+ *  run's figures because its latest read failed. */
+export function useEngineReadFailure(dealId: string | number): EngineReadFailure {
+  const key = String(dealId);
+  const subscribe = useCallback((fn: Listener) => subscribeReads(key, fn), [key]);
+  const get = useCallback(() => readSummaries.get(key) ?? NO_READ_FAILURE, [key]);
+  return useSyncExternalStore(subscribe, get, () => NO_READ_FAILURE);
 }
 
 // ────────────────────────────────────────────────────────────────────
@@ -220,10 +325,25 @@ export function useEngineOutputs(dealId: string | number): UseEngineOutputsResul
   // consumer for this deal re-fetches.
   useEffect(() => {
     if (!dealId) return;
-    return subscribeEngineOutputs(String(dealId), () => {
-      void refresh();
-    });
+    return subscribeEngineOutputs(String(dealId), () => refresh());
   }, [dealId, refresh]);
+
+  // FON-132 — tell the page-level banner when this consumer is showing an
+  // earlier run's figures because its latest read failed. Two effects on
+  // purpose: the report has no cleanup, so a state change never passes
+  // through "not failing" (which would unmount the banner mid-retry); the
+  // entry is withdrawn only on unmount or a deal switch.
+  const [readToken] = useState(() => Symbol('engine-outputs-consumer'));
+  const failedWithData = !switching && error != null && outputs != null;
+  const reportedLastRunAt = switching ? null : lastRunAt;
+  useEffect(() => {
+    if (!currentId) return;
+    reportReadState(currentId, readToken, { failedWithData, lastRunAt: reportedLastRunAt });
+  }, [currentId, readToken, failedWithData, reportedLastRunAt]);
+  useEffect(() => {
+    if (!currentId) return;
+    return () => retractReadState(currentId, readToken);
+  }, [currentId, readToken]);
 
   if (switching) {
     // F18 — this very render is for the new id: nothing of the old deal leaves the hook.

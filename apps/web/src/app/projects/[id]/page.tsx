@@ -27,6 +27,7 @@ import { ValueTraceProvider } from '@/lib/hooks/useValueTrace';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES } from '@/components/project/EngineFailuresBanner';
 import { useVariance } from '@/lib/hooks/useVariance';
 import { StaleRunBanner } from '@/components/project/StaleRunBanner';
+import { EngineReadFailedBanner } from '@/components/project/EngineReadFailedBanner';
 import { IntroCard } from '@/components/help/IntroCard';
 import { useDocuments } from '@/lib/hooks/useDocuments';
 import { isWorkerConnected, userMessage } from '@/lib/api';
@@ -828,6 +829,10 @@ export default function ProjectDetailPage() {
         {/* One banner per failure: the Overview (Returns section), Cash Flow and
             Scenario Analysis tabs report their own engines inline, so those are
             left out here while that tab is active. */}
+        {/* FON-132 — a re-read that FAILED leaves the previous run's figures
+            on screen. Page-level and first, because every tab (and the two
+            banners below) may be showing that earlier snapshot. */}
+        <EngineReadFailedBanner dealId={rawId} />
         <EngineFailuresBanner
           outputs={pageEngineOutputs}
           dealId={rawId}
