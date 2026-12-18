@@ -15,7 +15,7 @@ import { TAB_LABEL } from '@/lib/projectTabs';
 import { EXIT_SCHEDULE_ANCHOR_ID, RETURNS_VIEWS, returnsHref } from '@/lib/returnsSection';
 import { EXIT_SCHEDULE_TITLE } from '@/lib/engines/returns';
 import { NOI_BEFORE_RESERVE_DEFINITION, NOI_BEFORE_RESERVE_LABEL } from '@/lib/engines/noi';
-import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { getEngineField, useEngineOutputs, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { partnershipIrrTimingNote, type WaterfallPeriod } from '@/lib/partnershipTiming';
 import { EngineFailuresBanner, TAB_OWNED_ENGINES, engineFailures } from './EngineFailuresBanner';
 import { EngineOutputsError } from './EngineOutputsError';
@@ -162,7 +162,7 @@ export default function CashFlowTab() {
   const router = useRouter();
   const dealId = (params?.id as string | undefined) ?? '';
   const [computing, setComputing] = useState(false);
-  const { outputs, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, error: outputsError } = useEngineOutputs(dealId);
   // The same full-chain re-run the stale-run banner posts, for the fallback
   // card below: every engine republishes together, so the statement lands in
   // the same snapshot as the returns already on screen.
@@ -249,7 +249,7 @@ export default function CashFlowTab() {
             onRunComplete={() => setComputing(false)}
           />
           {readFailed ? (
-            <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the cash-flow statement" />
+            <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the cash-flow statement" />
           ) : ownedFailures.length > 0 ? (
             <EngineFailuresBanner outputs={outputs} dealId={dealId} engines={TAB_OWNED_ENGINES['cash-flow']} />
           ) : (

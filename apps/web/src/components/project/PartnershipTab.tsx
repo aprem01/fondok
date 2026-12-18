@@ -15,7 +15,7 @@ import { useEngineRun } from '@/lib/hooks/useEngineRun';
 import { useDeal } from '@/lib/hooks/useDeal';
 import { useToast } from '@/components/ui/Toast';
 import { Card } from '@/components/ui/Card';
-import { getEngineField, useEngineOutputs } from '@/lib/hooks/useEngineOutputs';
+import { getEngineField, hasEngineFigures, useEngineOutputs, refreshEngineOutputs } from '@/lib/hooks/useEngineOutputs';
 import { useTraceGraph } from '@/lib/hooks/useValueTrace';
 import { useSourceLookup, type ResolvedSource } from '@/lib/hooks/useDealProvenance';
 import EngineHeader from './EngineHeader';
@@ -310,7 +310,7 @@ export default function PartnershipTab() {
   const { toast } = useToast();
   const params = useParams();
   const dealId = (params?.id as string | undefined) ?? '';
-  const { outputs, previous, settled: outputsSettled, error: outputsError, refresh: refreshOutputs } = useEngineOutputs(dealId);
+  const { outputs, previous, settled: outputsSettled, error: outputsError } = useEngineOutputs(dealId);
   const [computing, setComputing] = useState(false);
   const [runToken, setRunToken] = useState<number | null>(null);
 
@@ -893,13 +893,15 @@ export default function PartnershipTab() {
             </>
           }
         />
-        {/* FON-132 — nothing has loaded and the read failed: the same card the
-            Returns / Cash Flow / Scenario tabs show, so the empty tables'
-            "Use Retry above" has a Retry to point at. (With an earlier good
-            read on screen, the page-level banner carries the Retry instead.) */}
-        {outputsError != null && outputs == null && (
+        {/* FON-132 — the read failed and no figure is in hand (nothing loaded,
+            or an envelope with no figures such as a never-run deal's): the
+            same card the Returns / Cash Flow / Scenario tabs show, so the
+            empty tables' "Use Retry above" has a Retry to point at. With an
+            earlier read's figures on screen, the page-level banner carries
+            the Retry instead. Both call the same deal-wide refresh. */}
+        {outputsError != null && !hasEngineFigures(outputs) && (
           <div className="mb-4">
-            <EngineOutputsError error={outputsError} onRetry={refreshOutputs} what="the Partnership run" />
+            <EngineOutputsError error={outputsError} onRetry={() => refreshEngineOutputs(dealId)} what="the Partnership run" />
           </div>
         )}
         <EngineHeader
