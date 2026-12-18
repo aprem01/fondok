@@ -587,3 +587,77 @@ describe('Returns — Yield on Cost carries the stabilization anchor caption', (
     expect(screen.queryByTestId('yoc-anchor-note')).toBeNull();
   });
 });
+
+describe('Year-1 Cash-on-Cash grid: a stale or unavailable loan grid is never drawn', () => {
+  const COC = {
+    key: 'coc_loan_rate',
+    row_variable: 'loan_amount',
+    col_variable: 'interest_rate',
+    metric: 'year_one_coc',
+    rows: [20_000_000, 24_000_000],
+    cols: [0.06, 0.07],
+    cells: [
+      { row_value: 20_000_000, col_value: 0.06, value: 0.0611, is_base: false },
+      { row_value: 20_000_000, col_value: 0.07, value: 0.0522, is_base: false },
+      { row_value: 24_000_000, col_value: 0.06, value: 0.0433, is_base: true },
+      { row_value: 24_000_000, col_value: 0.07, value: 0.0344, is_base: false },
+    ],
+  };
+  const withSensitivity = (patch: (out: Record<string, unknown>) => void) => {
+    const run = fullRun();
+    const out = (run.engines as unknown as Record<string, { outputs: Record<string, unknown> }>).sensitivity.outputs;
+    patch(out);
+    outputsRef.value = run;
+  };
+  const cocCells = ['6.1%', '5.2%', '4.3%', '3.4%'];
+
+  it('a current run draws the grid', () => {
+    withSensitivity((out) => {
+      (out.matrices as unknown[]).push(COC);
+      out.price_basis = 'resized';
+      out.unavailable_matrices = [];
+    });
+    render(<ReturnsTab />);
+    openSensitivities();
+    for (const c of cocCells) expect(screen.getByText(c)).toBeInTheDocument();
+    expect(screen.queryByTestId('returns-coc-grid-note')).toBeNull();
+  });
+
+  it('a stored run without the marker shows the re-run note instead of the saved cells', async () => {
+    const { STALE_LOAN_GRID_NOTE } = await import('@/lib/sensitivityGridState');
+    withSensitivity((out) => {
+      (out.matrices as unknown[]).push(COC); // saved before the marker existed
+    });
+    render(<ReturnsTab />);
+    openSensitivities();
+    expect(screen.getByText('Year-1 Cash-on-Cash')).toBeInTheDocument();
+    expect(screen.getByTestId('returns-coc-grid-note')).toHaveTextContent(STALE_LOAN_GRID_NOTE);
+    for (const c of cocCells) expect(screen.queryByText(c)).toBeNull();
+    // The exit cap by RevPAR growth grid from the same run is still drawn.
+    expect(screen.getByText('25.0%')).toBeInTheDocument();
+  });
+
+  it('a grid the engine did not compute shows its reason, not a missing card', () => {
+    const REASON =
+      "Not available: this deal uses a dated equity draw schedule, and the schedule's dollar amounts do not re-size with the loan.";
+    withSensitivity((out) => {
+      out.price_basis = 'resized';
+      out.unavailable_matrices = [
+        { key: 'coc_loan_rate', label: 'Year-1 Cash-on-Cash — Loan Amount × Loan Rate', reason: REASON },
+      ];
+    });
+    render(<ReturnsTab />);
+    openSensitivities();
+    expect(screen.getByText('Year-1 Cash-on-Cash')).toBeInTheDocument();
+    const note = screen.getByTestId('returns-coc-grid-note');
+    expect(note.textContent).toBe(REASON);
+    expect(note.textContent).not.toMatch(/\d%/);
+  });
+
+  it('an older run that never had the grid shows no card and no note', () => {
+    render(<ReturnsTab />);
+    openSensitivities();
+    expect(screen.queryByText('Year-1 Cash-on-Cash')).toBeNull();
+    expect(screen.queryByTestId('returns-coc-grid-note')).toBeNull();
+  });
+});

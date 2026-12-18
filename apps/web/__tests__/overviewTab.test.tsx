@@ -1753,7 +1753,9 @@ describe('OverviewTab — R-051 Asking vs Bidding price', () => {
     render(<OverviewTab projectId="deal-uuid-1" />);
     await waitFor(() => expect(within(screen.getByTestId('overview-kpi-purchase-price')).getByText('$36.00M')).toBeInTheDocument());
     expect(within(screen.getByTestId('overview-kpi-levered-irr')).getByText('18.1%')).toBeInTheDocument();
-    expect(within(screen.getByTestId('overview-asking-set')).getByText(/OM asking price · re-priced from the modeled \$34\.00M/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('overview-asking-set')).getByText('OM asking price · re-priced from the modeled $34.00M, with the loan and equity re-sized')).toBeInTheDocument();
+    // The loan and equity ARE re-sized at the asking price: never "all else held".
+    expect(screen.getByTestId('overview-asking-set')).not.toHaveTextContent('all else held');
   });
 
   it('a development deal keeps its single KPI set and never asks for a bid', () => {
