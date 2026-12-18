@@ -39,7 +39,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from fondok_schemas.partnership import (
     PartnerReturn,
@@ -150,6 +150,15 @@ class PartnershipInputExt(BaseModel):
     # the roll-up run to the last month of the stream. A genuine one-year
     # monthly run must pass ``hold_years=1``; the runner always does.
     hold_years: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def _ownership_adds_up(self) -> PartnershipInputExt:
+        """The two ownership shares are one split. A pair that does not add up
+        to 100% is refused here so no step of the waterfall has to rescale it."""
+        problem = ownership_sum_error(self.gp_equity_pct, self.lp_equity_pct)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
 
 
 class TierAllocation(BaseModel):
@@ -457,14 +466,30 @@ def _partnership_provenance(
     return prov
 
 
+# The GP and LP ownership shares are one two-party split: they must add up to
+# 100%. Anything past this rounding allowance is refused in words, never
+# rescaled, so every step of the waterfall divides by the same shares.
+OWNERSHIP_SUM_TOLERANCE = 0.0005
+
+
+def ownership_sum_error(gp_pct: float, lp_pct: float) -> str | None:
+    """The plain-English refusal when the two ownership shares do not add up to
+    100% (beyond rounding), else ``None``. The one check the terms resolver and
+    the engine input both use."""
+    total = gp_pct + lp_pct
+    if abs(total - 1.0) <= OWNERSHIP_SUM_TOLERANCE:
+        return None
+    shown = f"{total * 100:.2f}".rstrip("0").rstrip(".")
+    return f"GP and LP ownership must add up to 100%. They add up to {shown}%."
+
+
 def _capital_shares(gp_pct: float, lp_pct: float) -> tuple[float, float]:
     """Each class's share of the members' capital (FON-146): the ownership
-    split, normalised so the two sum to one. ``(0, 1)`` — all LP — when the
-    split is empty, so a degenerate input still distributes every dollar."""
+    split. The input is refused unless the two add up to 100%, so this only
+    removes rounding dust (33.33% + 66.67% and the like); the SAME pair then
+    drives the capital draws, the capital calls and every tier."""
     total = gp_pct + lp_pct
-    if total <= 0.0:
-        return 0.0, 1.0
-    if total == 1.0:
+    if total == 1.0 or total <= 0.0:
         return gp_pct, lp_pct
     return gp_pct / total, lp_pct / total
 
@@ -594,14 +619,14 @@ class PartnershipEngine(BaseEngine[PartnershipInputExt, PartnershipOutputExt]):
         capital at the start of period ``k``; ``lp_irr_to_date(stream)`` is the
         cumulative LP IRR over a partner stream that starts at period 0.
         """
-        gp_pct = payload.gp_equity_pct
-        lp_pct = payload.lp_equity_pct
+        # One pair of shares for the whole walk: draws, calls and tiers.
+        gp_pct, lp_pct = _capital_shares(payload.gp_equity_pct, payload.lp_equity_pct)
         # FON-146 — pari passu. A tier's ``gp_split`` is the PROMOTE: it comes
         # off the top of the band, and the remainder (``lp_split``) goes to
         # every member pro-rata to capital, the GP's co-invest included. With
         # no GP co-invest the capital share is 100% LP and every figure equals
         # the class-split result exactly.
-        gp_cap, lp_cap = _capital_shares(gp_pct, lp_pct)
+        gp_cap, lp_cap = gp_pct, lp_pct
 
         gp_unreturned = 0.0
         lp_unreturned = 0.0

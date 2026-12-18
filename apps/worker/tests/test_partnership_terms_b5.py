@@ -326,6 +326,22 @@ async def test_a_half_entered_tier_blocks_the_waterfall_and_is_named() -> None:
     )
 
 
+@pytest.mark.asyncio
+async def test_ownership_that_does_not_add_up_blocks_the_waterfall_in_plain_words() -> None:
+    """Both sides stored and they add up to 90%: the engine is refused through
+    the same record a half-entered tier uses, so the tab prints the reason."""
+    overrides = kimpton_partnership_field_overrides()
+    overrides["lp_equity_pct"] = round(0.90 - overrides["gp_equity_pct"], 6)
+    results, *_ = await _run(overrides)
+    part = results["partnership"]
+    assert part["status"] == "not_applicable"
+    rec = part["not_applicable"]
+    assert rec["reason"] == "awaiting_analyst"
+    assert rec["message"] == "GP and LP ownership must add up to 100%. They add up to 90%."
+    # The rest of the model still runs.
+    assert results["returns"]["status"] == "complete"
+
+
 def test_no_complete_tier_names_every_half_entered_tier() -> None:
     from app.services.engine_runner import partnership_terms
 

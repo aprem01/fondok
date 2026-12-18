@@ -71,9 +71,10 @@ def test_pari_passu_split_of_one_band() -> None:
 def test_capital_shares_are_the_ownership_split() -> None:
     assert _capital_shares(0.10, 0.90) == (0.10, 0.90)
     assert _capital_shares(0.0, 1.0) == (0.0, 1.0)
-    # A split that does not sum to one is normalised; an empty one is all LP.
-    assert _capital_shares(0.2, 0.6) == pytest.approx((0.25, 0.75))
-    assert _capital_shares(0.0, 0.0) == (0.0, 1.0)
+    # Rounding dust only (a pair that is off by more is refused before the walk).
+    gp, lp = _capital_shares(0.3333, 0.6666)
+    assert gp + lp == pytest.approx(1.0, abs=1e-12)
+    assert gp / lp == pytest.approx(0.3333 / 0.6666)
 
 
 # ───────────────── hand-computed waterfall, 10% co-invest ─────────────────

@@ -120,6 +120,7 @@ from ..engines.capital import JuniorDebtFunding
 from ..engines.debt import funded_junior_tranches, returns_debt_inputs
 from ..engines.partnership import (
     NO_PARTNERSHIP_TERMS_REASON,
+    ownership_sum_error,
     promote_tier_label,
 )
 from ..engines.comp_sales import (
@@ -4566,10 +4567,13 @@ class PartnershipTerms:
     tiers: tuple[WaterfallTier, ...]
     missing: tuple[str, ...]
     incomplete: tuple[str, ...] = ()
+    # Set when the deal stores BOTH ownership shares and they do not add up to
+    # 100%: the engine is refused with this sentence rather than rescaling.
+    ownership_error: str | None = None
 
     @property
     def applicable(self) -> bool:
-        return not self.missing and not self.incomplete
+        return not self.missing and not self.incomplete and self.ownership_error is None
 
     @property
     def carries_any(self) -> bool:
@@ -4578,6 +4582,8 @@ class PartnershipTerms:
     def refusal_message(self) -> str:
         if not self.carries_any:
             return NO_PARTNERSHIP_TERMS_REASON
+        if self.ownership_error is not None and not self.missing and not self.incomplete:
+            return self.ownership_error
         parts: list[str] = []
         for m in self.missing:
             if m == "tiers" and self.incomplete:
@@ -4585,7 +4591,10 @@ class PartnershipTerms:
             else:
                 parts.append(f"no {_PARTNERSHIP_TERM_NAMES[m]}")
         parts.extend(self.incomplete)
-        return "partnership terms incomplete on this deal: " + "; ".join(parts)
+        rest = "partnership terms incomplete on this deal: " + "; ".join(parts)
+        if self.ownership_error is not None:
+            return f"{self.ownership_error} Also, {rest}"
+        return rest
 
 
 def _num_or_none(value: Any) -> float | None:
@@ -4622,9 +4631,16 @@ def partnership_terms(base: Mapping[str, Any]) -> PartnershipTerms:
         missing.append("pref_rate")
     if not tiers:
         missing.append("tiers")
+    # Both sides stored: they are one split and must add up to 100%. The check
+    # lives here, where the terms are resolved, so every caller refuses the
+    # same way. One side stored is its complement above and always adds up.
+    ownership_error = (
+        ownership_sum_error(gp, lp) if gp is not None and lp is not None else None
+    )
     return PartnershipTerms(
         gp, lp, pref, tiers, tuple(missing),
         incomplete=tuple(_incomplete_tiers(overrides, tier_count)),
+        ownership_error=ownership_error,
     )
 
 
