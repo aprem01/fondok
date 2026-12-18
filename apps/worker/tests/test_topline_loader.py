@@ -317,7 +317,9 @@ async def test_a_hotel_closing_at_purchase_dates_its_t12_against_the_close(
     from app.services.topline import closed_months_for
 
     async def statement(*_a: object, **_k: object) -> SimpleNamespace:
-        return SimpleNamespace(stated={"noi": 4_000_000.0}, twelve=twelve, period_end=period_end)
+        return SimpleNamespace(
+            stated={"noi": 4_000_000.0}, revenue={}, expense={}, twelve=twelve, period_end=period_end
+        )
 
     monkeypatch.setattr(engine_runner, "year_one_actual_lines", statement)
     deal_id, tenant_id = await _docs_deal()
@@ -356,7 +358,7 @@ async def test_the_loader_reads_the_t12s_stated_noi_before_reserve_for_every_dea
     from app.services import engine_runner
 
     async def statement(*_a: object, **_k: object) -> SimpleNamespace:
-        return SimpleNamespace(stated=stated, twelve=twelve, period_end="2025-03-31")
+        return SimpleNamespace(stated=stated, revenue={}, expense={}, twelve=twelve, period_end="2025-03-31")
 
     monkeypatch.setattr(engine_runner, "year_one_actual_lines", statement)
     deal_id, tenant_id = await _docs_deal()
@@ -365,3 +367,27 @@ async def test_the_loader_reads_the_t12s_stated_noi_before_reserve_for_every_dea
     assert base.get("__t12_ebitda__") == expected
     assert "t12_ebitda" not in base
     assert "t12_period_end" not in base  # open: the dated flag is a closed hotel's
+
+
+@pytest.mark.asyncio
+async def test_fon130_the_t12_pair_is_the_basis_statements_never_another_years(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The loader's actuals fill a missing occupancy / ADR from another statement; the
+    sentence that says "in the T-12" reads the basis statement alone."""
+    from types import SimpleNamespace
+
+    from app.services import engine_runner
+
+    own: dict[str, float] = {}
+
+    async def statement(*_a: object, **_k: object) -> SimpleNamespace:
+        return SimpleNamespace(stated={}, revenue=own, expense={}, twelve=True, period_end="2025-03-31")
+
+    monkeypatch.setattr(engine_runner, "year_one_actual_lines", statement)
+    deal_id, tenant_id = await _docs_deal()
+    base = await _load(deal_id, tenant_id)
+    # The documents do state a pair, and the topline's reference row still shows it.
+    assert base[engine_runner.TOPLINE_STATUS_KEY]["t12_reference"]["adr"] == pytest.approx(233.45, abs=0.01)
+    assert base[engine_runner.T12_STATEMENT_KEY]["level"] is None
+    own.update(occupancy=0.71, adr=201.0)
+    level = (await _load(deal_id, tenant_id))[engine_runner.T12_STATEMENT_KEY]["level"]
+    assert (level.occupancy, level.adr) == (0.71, 201.0)

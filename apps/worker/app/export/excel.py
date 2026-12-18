@@ -71,6 +71,7 @@ a barebones workbook keep exactly the sheets they had before.
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -120,7 +121,9 @@ from .labels import (
     entry_cap_label,
     entry_cap_sub,
     entry_noi_label,
+    entry_noi_disclosures,
     entry_noi_note,
+    t12_noi_disclosure,
     exit_costs_usd,
     net_sale_proceeds_usd,
     selected_exit_loan_payoff_usd,
@@ -236,8 +239,18 @@ def _entry_noi_note(inv: dict[str, Any]) -> str:
     describes the FIGURE, from its code (the basis string for a stamped entry
     NOI; what the figure is and the re-run ask for the projected Year 1 or an
     earlier run's), whether or not the cap beside it was refused; empty with
-    no entry NOI at all. The refusal reason is the cap row's note."""
-    return entry_noi_note(inv) or ""
+    no entry NOI at all. The refusal reason is the cap row's note. FON-130 — then
+    the engine's own sentences on why it is not the T-12's NOI."""
+    note = entry_noi_note(inv) or ""
+    extra = entry_noi_disclosures(inv)
+    return ". ".join([note, *extra]) + "." if extra else note
+
+
+def _t12_noi_note(inv: dict[str, Any]) -> str:
+    """The T-12 NOI row's note, and (FON-130) where its own lines do not foot to it."""
+    note = "The twelve-month statement's own NOI before reserve"
+    gap = t12_noi_disclosure(inv)
+    return f"{note}. {gap}." if gap else note
 
 
 class _Ratio:
@@ -417,6 +430,20 @@ def _write_text(
 
 def _write_note(ws: Worksheet, row: int, col: int, text: str) -> None:
     _write_text(ws, row, col, text, font=_NA_FONT)
+
+
+#: A note longer than this is wrapped across the sheet instead of running off it.
+_LONG_NOTE = 125
+#: Characters to a wrapped line: the 30-wide notes column and seven at Excel's default.
+_NOTE_LINE = 90
+
+
+def _wrap_note(ws: Worksheet, row: int, col: int) -> None:
+    """Wrap a long note over eight columns, the row tall enough for every line."""
+    ws.merge_cells(start_row=row, start_column=col, end_row=row, end_column=col + 7)
+    cell = ws.cell(row=row, column=col)
+    cell.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[row].height = 15 * math.ceil(len(str(cell.value)) / _NOTE_LINE)
 
 
 def _is_number(v: Any) -> bool:
@@ -739,6 +766,11 @@ def _build_cover(wb: Workbook, model: dict[str, Any], sections: list[str]) -> No
         (IN_PLACE_CAP_LABEL, _Ratio(T12_NOI_LABEL, "Purchase Price", inv.get("entry_cap_rate_t12")),
          PCT_FMT, "entry_cap_rate", _in_place_cap_missing(inv)),
     ]
+    # FON-130 — the cover points at the sentences; the Assumptions sheet prints them.
+    cover_notes = {
+        "entry_noi": "Why it is not the T-12's NOI: see Assumptions" if entry_noi_disclosures(inv) else "",
+        "t12_noi": "Does not foot to its own lines: see Assumptions" if t12_noi_disclosure(inv) else "",
+    }
     cover_rows: dict[str, int] = {"Purchase Price": price_row} if price_row else {}
     for label, val, fmt, concept, missing in cover_caps:
         ws.cell(row=row, column=1, value=label).font = Font(bold=True)
@@ -751,6 +783,9 @@ def _build_cover(wb: Workbook, model: dict[str, Any], sections: list[str]) -> No
             )
         else:
             _write_value(ws, row, 2, val, fmt, concept=concept, missing=missing)
+        note = cover_notes.get(concept) if val is not None else None
+        if note:
+            _write_note(ws, row, 4, note)
         cover_rows[label] = row
         row += 1
 
@@ -888,7 +923,7 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                     _entry_cap_missing(inv, "no entry cap on the deal's capital engine output"),
                 ),
                 (
-                    T12_NOI_LABEL, inv.get("t12_noi_before_reserve_usd"), USD_FMT, "The twelve-month statement's own NOI before reserve",
+                    T12_NOI_LABEL, inv.get("t12_noi_before_reserve_usd"), USD_FMT, _t12_noi_note(inv),
                     "t12_noi", T12_NOI_MISSING,
                 ),
                 (
@@ -1033,6 +1068,8 @@ def _build_assumptions(wb: Workbook, model: dict[str, Any]) -> None:
                 _write_value(ws, row, 2, val, fmt, concept=concept, missing=missing)
             # The note is prose even when it reads "= Entry NOI ÷ Purchase Price".
             _write_text(ws, row, 3, note)
+            if len(note) > _LONG_NOTE:
+                _wrap_note(ws, row, 3)
             row_of[label] = row
             row += 1
         if section_name == "Senior Debt" and src.get("benchmark_note"):

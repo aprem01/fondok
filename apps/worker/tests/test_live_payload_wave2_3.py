@@ -274,6 +274,15 @@ async def test_live_payload_wires_scenarios_capex_and_pricing() -> None:
         )
         deal, model, memo = await load_live_payload(session, deal_id, tenant_id)
 
+    # FON-138: the exported narrative is measured on the deal row's own targets.
+    from app.export.memo_narrative import extract_metrics, target_checks
+
+    metrics = extract_metrics(model, {"target_irr": _TARGET_IRR, "target_moic": _TARGET_MOIC})
+    met = [c["met"] for c in target_checks(metrics)]
+    assert len(met) == 2
+    assert model["memo_narrative"]["verdict"] is not None
+    assert (model["memo_narrative"]["verdict"] == "Do Not Proceed") is (not any(met))
+
     # ── Named Scenarios / PPTX scenario cards ──────────────────────────
     named = model["named_scenarios"]
     assert [s["name"] for s in named] == ["Base Case", "Downside Stress"]

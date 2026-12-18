@@ -28,13 +28,14 @@ from .labels import (
     entry_basis_is_earlier_run,
     entry_basis_is_projected,
     entry_cap_sub,
+    entry_noi_disclosures,
     entry_noi_present,
+    t12_noi_disclosure,
 )
 from .refusals import refuse
 
 #: FON-122 (Sam, 2026-11-23 / 2026-11-26) — the Executive Summary's two cap
-#: tiles: the entry cap on Year 1 at the T-12's own occupancy and ADR (no ramp),
-#: no closure, no displacement, NOI before the FF&E reserve; and the in-place cap
+#: tiles: the entry cap on Year 1 with no closure and no displacement, NOI before the FF&E reserve; and the in-place cap
 #: on the T-12's own NOI before reserve. The entry sub-line is the ONE basis
 #: string (``labels.ENTRY_NOI_BASIS``; the web prints the same words) in the
 #: same "<numerator> ÷ price" shape as the T-12 tile beside it.
@@ -97,6 +98,20 @@ def noi_behind(
     return f"{label} {fmt_usd_m(value)}"
 
 
+def cap_disclosures(inv: dict[str, Any]) -> list[tuple[str, str]]:
+    """FON-130 — ``(label, text)`` for the lines under the two cap tiles: why the
+    entry NOI is not the T-12's, and where the T-12's own lines do not foot. The
+    engine's sentences verbatim; empty on an earlier run."""
+    out: list[tuple[str, str]] = []
+    entry = entry_noi_disclosures(inv)
+    if entry:
+        out.append((ENTRY_NOI_SHORT, ". ".join(entry) + "."))
+    gap = t12_noi_disclosure(inv)
+    if gap:
+        out.append(("T-12 NOI", gap + "."))
+    return out
+
+
 def entry_noi_behind(inv: dict[str, Any], fmt_usd_m: Formatter) -> str:
     """Under the entry-cap tile — rule (d): the entry NOI figure whenever it
     exists, named by its code, even when the cap beside it was refused; "See
@@ -157,6 +172,7 @@ __all__ = [
     "IN_PLACE_CAP_LABEL",
     "IN_PLACE_CAP_NO_PRICE",
     "IN_PLACE_CAP_NO_T12",
+    "cap_disclosures",
     "entry_cap_cell",
     "entry_cap_definition",
     "entry_cap_refusal",

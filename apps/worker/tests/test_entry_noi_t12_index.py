@@ -83,7 +83,7 @@ def test_the_sub_line_is_the_one_basis_string() -> None:
     "<numerator> ÷ price" shape as the T-12 tile beside it (review 2026-11-27)."""
     from app.export.memo_pdf import ENTRY_CAP_DEFINITION, ENTRY_CAP_LABEL, IN_PLACE_CAP_DEFINITION
 
-    assert ENTRY_NOI_BASIS == "Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve"
+    assert ENTRY_NOI_BASIS == "Year 1 with no closure or displacement · before FF&E reserve"
     assert ENTRY_CAP_DEFINITION == f"{ENTRY_NOI_BASIS} ÷ price"
     assert ENTRY_CAP_DEFINITION.endswith(" ÷ price") and IN_PLACE_CAP_DEFINITION.endswith(" ÷ price")
     assert ENTRY_CAP_LABEL == "Entry Cap (Year 1, undisplaced)"
@@ -301,3 +301,18 @@ async def test_the_reference_business_plan_is_held_too_and_years_keep_it() -> No
     rec = {r.year: r for r in acc["revenue"].topline_by_year}[1]
     assert rec.ari_target == 97  # the projection runs the plan
     assert acc["expense"].run_rate_noi_at_entry < acc["expense"].years[0].noi_institutional
+
+
+@pytest.mark.asyncio
+async def test_fon130_the_run_says_why_the_entry_noi_is_not_the_t12s() -> None:
+    """The entry run publishes its fee basis and the level it was priced on; the
+    figures in the sentence are the entry run's own (82.9% at $228.78), not the
+    ramped Year 1's, with or without a displacement."""
+    for extra in ({}, {"renovation_displacement_schedule": QUARTER_OFF_SIX_MONTHS}):
+        out = (await _model(**extra))["expense"]
+        assert out.entry_noi_disclosures == [
+            "Management fee at the model's 3% of revenue ($397,341); no management fee was read from the T-12",
+            "Occupancy and ADR hold today's index to the comp set (109.8 / 75.1) on the comp set's Year 1 level, "
+            "the market's change into Year 1 included: 82.9% at $228.78, against 82.9% at $233.45 in the T-12",
+        ]
+        assert out.t12_noi_disclosure is None  # the fixture's statement states no NOI

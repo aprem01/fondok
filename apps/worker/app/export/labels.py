@@ -33,14 +33,18 @@ NOI_BEFORE_RESERVE = "NOI (before FF&E reserve)"
 NOI_BEFORE_RESERVE_DEFINITION = "After property tax and insurance, before the FF&E reserve"
 
 #: FON-122 follow-up (Sam, 2026-11-26) — the entry cap's basis, the sub-line
-#: under every "Entry Cap (Year 1, undisplaced)" tile: Year 1 priced at the
-#: T-12's own occupancy and ADR (the penetration held at today's index, no
-#: movement toward the stabilized target), no closure, no displacement, on
-#: Year 1's cost structure, before the FF&E reserve. ONE string on this side
+#: under every "Entry Cap (Year 1, undisplaced)" tile: Year 1 with no closure
+#: and no displacement, on Year 1's cost structure, before the FF&E reserve.
+#: FON-130 (Sam, 2026-12-17) — it used to say "at T-12 occupancy and ADR", but
+#: what is held is today's INDEX, on the benchmark's Year 1 level (Kimpton:
+#: 82.1% at $236.60 against a T-12 of 83.2% at $232.77), and a deal with no
+#: index holds none. So the string says only what is true of every deal, and the
+#: level this deal ran at is the run's own sentence (``entry_noi_disclosures``).
+#: ONE string on this side
 #: (the memo reads it here; ``services.engine_runner`` builds that revenue);
 #: the web's ``ENTRY_NOI_BASIS`` (apps/web/src/lib/purchasePrice.ts) is the
 #: same words.
-ENTRY_NOI_BASIS = "Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve"
+ENTRY_NOI_BASIS = "Year 1 with no closure or displacement · before FF&E reserve"
 
 #: Review 2026-11-27 — what the entry-cap tile says instead when the cap fell
 #: back to the bare projected Year 1 ÷ price (an open hotel's run that predates
@@ -212,6 +216,24 @@ def entry_noi_note(inv: Any) -> str | None:
     if entry_basis_is_earlier_run(inv):
         return ENTRY_NOI_EARLIER_RUN_NOTE
     return None
+
+
+def entry_noi_disclosures(inv: Any) -> list[str]:
+    """FON-130 — the engine's own sentences on why the entry NOI is not the T-12's
+    (the management-fee basis, the occupancy and ADR it ran at), verbatim. Only
+    beside a stamped entry NOI: a projected or earlier-run figure is not theirs."""
+    if not entry_basis_is_run_rate(inv):
+        return []
+    raw = inv.get("entry_noi_disclosures")
+    return [s for s in raw if isinstance(s, str) and s] if isinstance(raw, list) else []
+
+
+def t12_noi_disclosure(inv: Any) -> str | None:
+    """FON-130 — the engine's sentence on a T-12 NOI its own lines do not foot to."""
+    if not isinstance(inv, dict) or inv.get("t12_noi_before_reserve_usd") is None:
+        return None
+    raw = inv.get("t12_noi_disclosure")
+    return raw if isinstance(raw, str) and raw else None
 
 
 def entry_cap_refusal_definition(inv: Any) -> str | None:

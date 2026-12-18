@@ -47,7 +47,7 @@ function outputs(revenueExtra: Record<string, unknown>): EngineOutputsResponse {
   } as unknown as EngineOutputsResponse;
 }
 
-const fx = vi.hoisted(() => ({ outputs: null as unknown }));
+const fx = vi.hoisted(() => ({ outputs: null as unknown, overview: {} as Record<string, unknown> }));
 
 vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   const actual = await vi.importActual<typeof import('@/lib/hooks/useEngineOutputs')>('@/lib/hooks/useEngineOutputs');
@@ -75,47 +75,59 @@ vi.mock('@/lib/api', async () => {
     isWorkerConnected: () => true,
     api: {
       ...actual.api,
+      // The memo's in-place pair (FON-130): no STR source on this deal.
+      market: { ...actual.api.market, overview: vi.fn(async () => fx.overview) },
       deals: { ...actual.api.deals, update: vi.fn(async () => ({ id: 'deal-b67bfdee' })), setStatus: vi.fn(async () => ({ id: 'deal-b67bfdee' })) },
       scenarios: { ...actual.api.scenarios, list: vi.fn(async () => []), compare: vi.fn(async () => ({ deal_id: 'deal-b67bfdee', base_scenario_id: null, scenarios: [] })) },
     },
   };
 });
 
-import ICMemoTab, { IN_PLACE_T12_SOURCE } from '@/components/project/ICMemoTab';
+import ICMemoTab, { IN_PLACE_SOURCE } from '@/components/project/ICMemoTab';
 import type { Project } from '@/lib/project';
 
 const PROJECT = { id: 0, name: 'Kimpton Hotel' } as unknown as Project;
 
 beforeEach(() => {
   cleanup();
+  fx.overview = {};
 });
 
 describe('ICMemoTab — projected Year-1 topline is labelled Year 1, never "In-place"', () => {
-  it('relabels the projected 70% / $251 / $175 as Year 1 and prints no in-place sentence when the run published no T-12', () => {
+  it('relabels the projected 70% / $251 / $175 as Year 1 and prints no in-place sentence when the run published no T-12', async () => {
     fx.outputs = outputs({});
     render(<ICMemoTab project={PROJECT} />);
 
-    expect(screen.getByText('Year 1 RevPAR of $175 at 70% occupancy ($251 ADR).')).toBeInTheDocument();
+    expect(await screen.findByText('Year 1 RevPAR of $175 at 70% occupancy ($251 ADR).')).toBeInTheDocument();
     expect(screen.queryByText(/In-place RevPAR/)).not.toBeInTheDocument();
     expect(screen.queryByText(/In-place occupancy/)).not.toBeInTheDocument();
     expect(screen.queryByText(/In-place \(T-12\)/)).not.toBeInTheDocument();
   });
 
-  it('adds the run\'s T-12 reference (P&L actuals 83.21% / $232.77) as a separate in-place sentence when published, and the limited-upside risk names Year 1', () => {
+  it('adds the run\'s T-12 reference (P&L actuals 83.21% / $232.77) as a separate in-place sentence when published, and the limited-upside risk names Year 1', async () => {
     fx.outputs = outputs({
       years: [{ year: 1, revpar: 194.35, adr: 236.6, occupancy: 0.8214, total_revenue: 13_809_969 }],
       topline_by_year: [{ year: 1, t12_occupancy: 0.8321, t12_adr: 232.77 }],
     });
     render(<ICMemoTab project={PROJECT} />);
 
-    expect(screen.getByText('Year 1 RevPAR of $194 at 82% occupancy ($237 ADR).')).toBeInTheDocument();
+    expect(await screen.findByText('Year 1 RevPAR of $194 ($237 ADR).')).toBeInTheDocument();
     // Review 13 (nit D): the sentence names its source, like the Overview row and the deck.
-    expect(screen.getByText('In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L.')).toBeInTheDocument();
-    expect(IN_PLACE_T12_SOURCE).toBe(', per the T-12 P&L');
+    expect(await screen.findByText('In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L.')).toBeInTheDocument();
+    expect(IN_PLACE_SOURCE.pnl).toBe(', per the T-12 P&L');
     // The risk line reads the same projected Year 1 and says so.
     expect(screen.getByText(/Year 1 occupancy of 82% leaves limited occupancy upside/)).toBeInTheDocument();
     expect(screen.queryByText(/In-place occupancy of/)).not.toBeInTheDocument();
     // No T-12 RevPAR is published on the run, so none is printed (nothing derived).
     expect(screen.queryByText(/In-place \(T-12\) RevPAR/)).not.toBeInTheDocument();
+  });
+
+  it('FON-130: quotes the Overview\'s STR trailing twelve, by name, when the report states both figures', async () => {
+    fx.outputs = outputs({ topline_by_year: [{ year: 1, t12_occupancy: 0.8321, t12_adr: 232.77 }] });
+    fx.overview = { trailing_12_occupancy: 0.829, trailing_12_adr: 233.4, trailing_12_basis: 'str_ttm' };
+    render(<ICMemoTab project={PROJECT} />);
+    // Until the read answers there is no sentence, so it never changes source on screen.
+    expect(screen.queryByText(/In-place \(T-12\)/)).not.toBeInTheDocument();
+    expect(await screen.findByText('In-place (T-12) occupancy of 83% at $233 ADR, per the STR TTM.')).toBeInTheDocument();
   });
 });

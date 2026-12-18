@@ -86,7 +86,7 @@ assumed without a business plan.
 and operating costs start at that date, and the opening year counts only the months open. Property
 taxes, insurance and debt service keep running while the hotel is closed, pre-opening costs go in
 Soft Costs, and the entry cap reads on the same entry NOI every deal's does (below): Year 1 at
-T-12 occupancy and ADR, no closure, no displacement, NOI before the FF&E reserve — never on the
+today's index to the benchmark, no closure, no displacement, NOI before the FF&E reserve — never on the
 closed year; it is "n/a, not yet open" only when no entry NOI can be built at all. A T-12 that ends more than twelve
 months before the close is out of date, and the cap reads "n/a" with the date instead ("T-12 ends
 Mar 2025, 14 months before close").
@@ -337,29 +337,32 @@ The entry cap rate is struck on NOI *before* the reserve while the exit — and,
 stabilized NOI and the yield on cost — is struck on Cash NOI *after* it. Both are defensible
 conventions; Fondok keeps both and names each one wherever it prints it, never a bare “NOI”.
 
-**The entry cap's basis.** For every deal the entry cap is **Year 1 at the T-12's own occupancy
-and ADR, no closure, no displacement, NOI before the FF&E reserve, ÷ purchase price**. Today's
-penetration index is held — no movement toward the stabilized target, whatever the ramp — so Year 1
-ADR is the T-12's at the year's market step. Whenever a closure, a displacement or the ramp moves
-Year 1, the model prices it once more with every lever off and the index held and quotes the cap on
+**Why the entry NOI is not the T-12's NOI.** Each run writes the differences in words, printed beside
+the figure on every tab and export that shows it. *Management fee*: the fee the entry NOI is struck after
+(the agreement's, the analyst's, a portfolio P&L's or the model's), beside the fee the T-12 paid. *Occupancy and ADR*: the
+held index, the benchmark and the resulting level, or the entry year's level when no index is held,
+against the T-12's when the basis statement covers twelve months. *The T-12's own NOI*: any gap between
+the stated NOI and revenue less the expense lines read, naming a line not read; the stated NOI is used
+as printed. A run made before these sentences prints none until it is re-run.
+
+**The entry cap's basis.** For every deal the entry cap is **Year 1 at today's index to the
+benchmark, no closure, no displacement, NOI before the FF&E reserve, ÷ purchase price**. Today's
+penetration index is held — no movement toward the stabilized target, whatever the ramp — on the
+benchmark's Year 1 level, so the entry year's occupancy and ADR are close to the T-12's, not equal.
+Whenever a closure, a displacement or the ramp moves Year 1, the model prices it once more with every lever off and the index held and quotes the cap on
 that; a deal with none reads its own Year 1, and a metric with no index today is left as it runs.
 The projection's own years are untouched. Beside it sits the **In-place Cap (T-12)**: the basis
 statement's own twelve-month NOI before the FF&E reserve ÷ purchase price — the in-place yield
 buyers and lenders anchor on. It is derived from nothing: a statement that states no such line, or
 covers less than twelve months, or a deal with no purchase price, prints "—". The basis is stated
-once: the Entry NOI row carries it under its label ("Year 1 at T-12 occupancy and ADR · no
-displacement · before FF&E reserve"), the Entry Cap row the brief formula ("Entry NOI ÷ price"), and
+once: the Entry NOI row carries it under its label ("Year 1 with no closure or displacement ·
+before FF&E reserve"), the Entry Cap row the brief formula ("Entry NOI ÷ price"), and
 the In-place cap row its own ("T-12 NOI before reserve ÷ price"); the IC memo's two cap tiles print
-the NOI each is struck on under the percent ("Entry NOI $5.31M", "T-12 NOI $4.18M") with the same two
-sub-lines, the entry one ending "… ÷ price" like the T-12's. A run made before this rule published no entry NOI for
-an open hotel, so its cap is the projected Year 1 ÷ price; every surface then says exactly that
-("Projected Year 1 NOI ÷ price · re-run the model for the entry basis"), labels the pair *Entry NOI
-(projected Year 1)* / *Entry Cap (projected Year 1)* — never "undisplaced" — and never attaches the
-basis above to it. The model stamps every entry NOI with the rule it was struck under; an entry NOI
-from a run made before that stamp is labelled *Entry NOI (earlier run)* / *Entry Cap (earlier run)*
-with "re-run the model" and never claims the basis either. A closed hotel whose cap is refused (its T-12 is out of date, or it is not yet open
-with no entry NOI) shows the reason and "See Yield on Cost", not a basis or an entry NOI figure, and
-the memo records no refusal for an absence the reason already explains. In the Excel model (cover and Assumptions) each numerator is its own
+the NOI each is struck on under the percent, with the same two sub-lines. The model stamps every entry NOI with the rule
+it was struck under. A run made before this rule shows the projected Year 1 ÷ price, labelled *Entry NOI
+(projected Year 1)* / *Entry Cap (projected Year 1)*; one made before the stamp reads *(earlier run)*.
+Both say "re-run the model" and neither claims the basis above. A closed hotel whose cap is refused (its T-12 is out of date, or it is not yet open
+with no entry NOI) shows the reason and "See Yield on Cost", not a basis or an entry NOI figure. In the Excel model (cover and Assumptions) each numerator is its own
 whole-dollar row — *Entry NOI (Year 1, undisplaced)* and *T-12 NOI (before FF&E reserve)* — and each
 cap is the formula NOI ÷ Purchase Price over those cells; without a twelve-month statement both rows
 read "not available: no twelve-month statement". The cover's Year 1 NOI is the same whole-dollar
@@ -658,18 +661,15 @@ above 20% of GOP.
 NOI (before FF&E reserve) = GOP − base management fee − incentive fee − fixed charges. Fixed
 charges are property taxes, insurance, rent and other non-operating expense, so this NOI is **after
 property tax and insurance** and before the FF&E reserve (FON-44, Sam 2026-11-11: the same basis
-as the reference model's NOI line — "keep ours"; the earlier "$2.5–4M Year-1 NOI (~25% margin)"
-pass band was struck before tax and insurance and is retired). Cash NOI (after FF&E reserve) =
+as the reference model's NOI line). Cash NOI (after FF&E reserve) =
 NOI (before reserve) − FF&E reserve. The entry cap rate is struck on the before-reserve figure
-(Year 1 at T-12 occupancy and ADR, no closure, no displacement, Sam 2026-11-26 — see "The entry
-cap's basis" above);
+(see "The entry cap's basis" above);
 debt coverage, the exit valuation, the stabilized NOI and the yield on cost (FON-82) use the
 after-reserve figure. Wherever the before-reserve NOI is a headline — Overview's Entry NOI row, the
 Future P&L and Cash Flow NOI rows, CAPEX's Entry NOI, the workbook cover, the memo's NOI (Y1)
 tile — it is labelled "NOI (before FF&E reserve)" and carries the one-line definition "After
-property tax and insurance, before the FF&E reserve" (`NOI_BEFORE_RESERVE_DEFINITION`) in plain
-sight as a secondary line under the label (and in the hover / source popover), never only on hover
-(Sam, 2026-11-16).
+property tax and insurance, before the FF&E reserve" (`NOI_BEFORE_RESERVE_DEFINITION`) as a secondary line
+under the label, never only on hover (Sam, 2026-11-16).
 
 :::
 
@@ -1274,7 +1274,7 @@ The waterfall produces **two** distinct NOI figures, and every screen names whic
 - **NOI (before FF&E reserve)** — GOP minus management fee (base, plus the incentive fee when one is
   modelled) minus fixed charges, *excluding* the FF&E reserve, matching the US cap-rate convention.
   Engine field `expense.years[].noi_institutional` (registry concept `ebitda`). This is the headline
-  figure and, as Year 1 at T-12 occupancy and ADR, no closure, no displacement
+  figure and, as Year 1 at today's index to the benchmark, no closure, no displacement
   (`expense.run_rate_noi_at_entry`), the numerator of the entry cap rate; the T-12's own line of it
   (`expense.t12_ebitda`, the basis
   statement's stated EBITDA) is the numerator of the in-place cap (T-12). Where the product says

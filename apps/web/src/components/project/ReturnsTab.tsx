@@ -1768,11 +1768,12 @@ function matrixFromWorkerObj(out: WorkerMatrixRaw): SensitivityMatrix | null {
 }
 
 // Footnotes per grid (matched by title). Absent → no footnote.
-const SENSITIVITY_FOOTNOTE: Record<string, string> = {
+export const SENSITIVITY_FOOTNOTE: Record<string, string> = {
   'Levered IRR':
     'Each cell re-runs the full model at that combination; the ringed cell is your base case.',
   'Equity Multiple (MOIC)':
-    'Higher leverage shrinks the equity base and lifts the multiple; the ringed cell is your base case.',
+    // FON-140 (Sam, 2026-12-17): the grid is Exit Cap × RevPAR Growth, so the note is about those two axes.
+    'A lower exit cap or faster RevPAR growth raises the sale price and lifts the multiple; the ringed cell is your base case.',
   'Year-1 Cash-on-Cash':
     'Year-1 operating cash flow after debt, over equity — both terms move with leverage. The ringed cell is your base case.',
 };

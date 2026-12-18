@@ -27,7 +27,7 @@ from fondok_schemas.reasons import ReasonCode
 
 # Entry-basis stamp (fix 2026-11-28). The engine writes this beside
 # ``run_rate_noi_at_entry`` whenever that figure was struck under the held-index
-# rule (Year 1 at the T-12's own occupancy and ADR, no closure, no displacement,
+# rule (Year 1 at today's index to the benchmark, no closure, no displacement,
 # before the FF&E reserve). A run from before the stamp carries the field
 # WITHOUT it, and every surface then says "earlier run" instead of inferring
 # the basis from the figure's presence — between 2026-11-24 and 2026-11-28 the
@@ -35,6 +35,7 @@ from fondok_schemas.reasons import ReasonCode
 # ``fondok_schemas.entry_basis`` leaf (the export labels read the same one; the
 # web's constant is the same word) — the engine imports nothing from the exports.
 from .base import BaseEngine
+from .entry_disclosure import EntryContext, fee_sentence, level_sentence, t12_gap_sentence
 from .fb_revenue import FBRevenueOutput, FBRevenueYear
 from .stabilization import StabilizedYear, build_stabilized_year
 
@@ -212,7 +213,7 @@ class ExpenseEngineInput(BaseModel):
     seed_year_one: FBRevenueYear | None = None
     # FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry basis' revenue: the deal
     # with the closure and every displacement lever off AND Year 1's penetration
-    # held at the T-12's own index (no ramp toward the stabilized target), set
+    # held at today's index (no ramp toward the stabilized target), set
     # whenever any of the three would move Year 1. The engine prices it once more
     # on this run's costs and publishes its Year-1 NOI before the FF&E reserve as
     # ``run_rate_noi_at_entry``. ``None`` when none applies — Year 1 itself is
@@ -221,6 +222,9 @@ class ExpenseEngineInput(BaseModel):
     # FON-122 — the basis statement's own full-period NOI before the FF&E reserve
     # (its stated EBITDA); echoed for the in-place (T-12) cap. ``None`` unless stated.
     t12_ebitda: float | None = None
+    # FON-130 — what the entry year was priced on and the T-12 behind it, for the
+    # sentences under the Entry NOI. Moves no number.
+    entry_context: EntryContext | None = None
 
     deal_id: UUID
     revenue: FBRevenueOutput
@@ -442,7 +446,7 @@ class ExpenseEngineOutput(BaseModel):
     # Statement so reviewers know which numbers are real vs synthesized.
     sourced_from_t12: list[str] = Field(default_factory=list)
     # FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry NOI the going-in cap is
-    # struck on, for every deal: Year 1 at the T-12's own occupancy and ADR (the
+    # struck on, for every deal: Year 1 at today's index to the benchmark (the
     # penetration held at today's index, no ramp), NO closure, NO displacement,
     # NOI before the FF&E reserve priced on this run's costs. A deal with none of
     # the three reads its own ``years[0].noi_institutional`` here. The field keeps
@@ -457,6 +461,13 @@ class ExpenseEngineOutput(BaseModel):
     # FON-122 — the basis statement's own full-period NOI before the FF&E
     # reserve (T-12 EBITDA, an input echo): the in-place cap's numerator.
     t12_ebitda: float | None = None
+    # FON-130 (Sam, 2026-12-17) — why the entry NOI is not the T-12's NOI: the
+    # management-fee basis beside the T-12's own fee, then the entry year's
+    # occupancy and ADR beside the T-12's. Whole sentences without a final stop,
+    # written once here and printed verbatim on every surface. Empty on an earlier run.
+    entry_noi_disclosures: list[str] = Field(default_factory=list)
+    # FON-130 — the statement's stated NOI against the lines read from it; ``None`` when they foot.
+    t12_noi_disclosure: str | None = None
     # FON-122 — the T-12's period end and its age at the close (input echoes).
     t12_period_end: str | None = None
     t12_months_before_close: int | None = None
@@ -551,10 +562,10 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
             }
         )
 
-    def _entry_year_one_noi(self, payload: ExpenseEngineInput) -> float | None:
-        """FON-122 — Year 1's NOI before the FF&E reserve priced on
+    def _entry_year(self, payload: ExpenseEngineInput) -> ExpenseYear | None:
+        """FON-122 — Year 1 (its NOI before the FF&E reserve is the entry NOI) priced on
         ``payload.entry_revenue`` (the deal with its closure and every
-        displacement lever off, Year 1 at the T-12's own index) with this run's
+        displacement lever off, Year 1 at today's index) with this run's
         cost inputs: no closure share, no earned-revenue override and no seed (an
         undisplaced year seeds itself)."""
         entry = self.run(
@@ -562,6 +573,7 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
                 update={
                     "revenue": payload.entry_revenue,
                     "entry_revenue": None,
+                    "entry_context": None,
                     "seed_year_one": None,
                     "open_shares_by_year": {},
                     "actual_revenue": None,
@@ -569,7 +581,7 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
                 }
             )
         )
-        return entry.years[0].noi_institutional if entry.years else None
+        return entry.years[0] if entry.years else None
 
     def run(self, payload: ExpenseEngineInput) -> ExpenseEngineOutput:
         defaults = {
@@ -1410,14 +1422,31 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
         # displacement. When a closure, a displacement or the penetration ramp
         # moves Year 1 it is priced once more from the entry revenue; otherwise
         # Year 1 (as projected, before any closure share) is that figure.
-        run_rate_noi_at_entry: float | None = None
+        entry_year: ExpenseYear | None = None
         if payload.entry_revenue is not None:
-            run_rate_noi_at_entry = self._entry_year_one_noi(payload)
+            entry_year = self._entry_year(payload)
         elif years:
-            run_rate_noi_at_entry = years[0].noi_institutional
+            entry_year = years[0]
+        run_rate_noi_at_entry = entry_year.noi_institutional if entry_year is not None else None
         # Fix 2026-11-28 — stamp the rule the figure was struck under, so no
         # reader has to infer the basis from the field being present.
         run_rate_noi_basis = ENTRY_NOI_BASIS_STAMP if run_rate_noi_at_entry is not None else None
+        # FON-130 — the sentences that say why it is not the T-12's NOI.
+        entry_noi_disclosures: list[str] = []
+        if entry_year is not None and run_rate_noi_at_entry is not None:
+            level = level_sentence(payload.entry_context)
+            entry_noi_disclosures = [
+                fee_sentence(
+                    context=payload.entry_context,
+                    fee_pct=payload.mgmt_fee_pct,
+                    base_fee=entry_year.mgmt_fee,
+                    in_lieu=entry_year.mgmt_fee_in_lieu,
+                    incentive=entry_year.incentive_mgmt_fee,
+                    incentive_pct=payload.incentive_mgmt_fee_pct_of_gop,
+                    analyst_fee=payload.mgmt_fee_y1_override is not None,
+                ),
+                *([level] if level else []),
+            ]
         if payload.actual_revenue is not None:
             actual_by_year = {row.year: row for row in payload.actual_revenue.years}
             open_by_year = {row.year: row for row in payload.revenue.years}
@@ -1581,6 +1610,8 @@ class ExpenseEngine(BaseEngine[ExpenseEngineInput, ExpenseEngineOutput]):
             run_rate_noi_at_entry=run_rate_noi_at_entry,
             run_rate_noi_basis=run_rate_noi_basis,
             t12_ebitda=payload.t12_ebitda,
+            entry_noi_disclosures=entry_noi_disclosures,
+            t12_noi_disclosure=t12_gap_sentence(payload.entry_context, payload.t12_ebitda),
             t12_period_end=payload.t12_period_end,
             t12_months_before_close=payload.t12_months_before_close,
             deal_id=payload.deal_id,

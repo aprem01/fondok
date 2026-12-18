@@ -83,6 +83,8 @@ vi.mock('@/lib/api', async () => {
     isWorkerConnected: () => true,
     api: {
       ...actual.api,
+      // The memo's in-place pair (FON-130): no STR source on this deal.
+      market: { ...actual.api.market, overview: vi.fn(async () => ({})) },
       deals: { ...actual.api.deals, update: (...a: unknown[]) => updateSpy(...(a as [])) },
       scenarios: { ...actual.api.scenarios, list: vi.fn(async () => []), compare: vi.fn(async () => ({ deal_id: 'deal-uuid-1', base_scenario_id: null, scenarios: [] })) },
     },

@@ -91,16 +91,15 @@ from tests.fixtures.kimpton_export_payload import (
 THESIS = (
     "At a $36.4M basis ($276K/key), the deal underwrites to a 23.5% levered IRR and a "
     "2.12x equity multiple over a 5-year hold, entering on a 14.6% entry cap against "
-    "$5.3M of Year-1 NOI. Returns clear our institutional hurdles with debt-service "
-    "coverage in hand — the basis and cash flow support a recommendation to advance."
+    "$5.3M of Year-1 NOI. No return target is set on the Investment Profile, so the model "
+    "gives the figures without a verdict."
 )
 HIGHLIGHTS = [
-    "Levered IRR of 23.5% clears a 15% target over a 5-year hold.",
-    "Equity multiple of 2.12x returns 2.12× invested capital across the hold.",  # noqa: RUF001 — the web's glyph
     "Entry basis of $276K/key ($36.4M total).",
-    "Year-1 DSCR of 1.57x provides ample debt-service coverage.",
+    "Year-1 DSCR of 1.57x covers debt service with a 57% cushion.",
     "Year 1 RevPAR of $231 at 78% occupancy ($298 ADR).",
     "In-place (T-12) occupancy of 76% at $385 ADR, per the T-12 P&L.",
+    "Year-1 debt yield of 19.9% on the loan.",
 ]
 RISKS = [
     "Business plan requires $5.3M of renovation — execution, timing, and displacement risk to the ramp.",
@@ -225,8 +224,33 @@ def test_fixture_narrative_is_drafted_from_its_own_figures() -> None:
     assert n["thesis"] == THESIS
     assert n["highlights"] == HIGHLIGHTS
     assert n["risks"] == RISKS
-    assert n["verdict"] == "Proceed" and n["tone"] == "green"
+    # FON-138: the fixture deal sets no return target, so there is no verdict.
+    assert n["verdict"] is None and n["tone"] == "neutral"
     assert n["source"] == {"thesis": "generated", "highlights": "generated", "risks": "generated"}
+
+
+def test_fon138_the_deals_own_targets_decide_the_verdict() -> None:
+    met = effective_narrative(kimpton_model(), None, {**kimpton_deal(), "target_irr": 0.2, "target_moic": 2.0})
+    assert met["verdict"] == "Proceed"
+    assert met["thesis"].endswith("The deal meets its targets of a 20.0% levered IRR and a 2.00x equity multiple.")
+    assert met["highlights"][:2] == [
+        "Levered IRR of 23.5% meets the 20.0% target over a 5-year hold.",
+        "Equity multiple of 2.12x meets the 2.00x target.",
+    ]
+    missed = effective_narrative(kimpton_model(), None, {**kimpton_deal(), "target_irr": 0.25})
+    assert missed["verdict"] == "Do Not Proceed"
+    assert missed["risks"][0] == "Levered IRR of 23.5% is below the 25.0% target."
+    assert not any("Levered IRR" in h for h in missed["highlights"])
+
+
+def test_fon130_the_in_place_sentence_quotes_the_payloads_trailing_twelve() -> None:
+    model = kimpton_model()
+    model["trailing_12"] = {"occupancy": 0.829, "adr": 233.4, "basis": "str_ttm"}
+    n = effective_narrative(model, None, kimpton_deal())
+    assert "In-place (T-12) occupancy of 83% at $233 ADR, per the STR TTM." in n["highlights"]
+    # A line that states one figure only is not a pair: the P&L's, by name.
+    model["trailing_12"] = {"occupancy": 0.829, "adr": None, "basis": "str_ttm"}
+    assert effective_narrative(model, None, kimpton_deal())["highlights"] == HIGHLIGHTS
 
 
 def test_analyst_override_wins_per_section_and_is_labelled() -> None:
@@ -247,6 +271,7 @@ def test_no_model_no_override_is_empty_not_invented() -> None:
         "risks": [],
         "verdict": None,
         "tone": None,
+        "flags": {},
         "source": {"thesis": None, "highlights": None, "risks": None},
     }
 
@@ -266,7 +291,7 @@ def test_pdf_from_an_empty_memo_cache_prints_the_drafted_narrative() -> None:
     """Sam's memo: "•—" under both lists and no thesis. With NO memo sections
     and NO overrides, the PDF carries the full drafted lists and thesis."""
     html = _html(_empty_cache_memo(), kimpton_model())
-    assert _list_items(html, "highlights") == HIGHLIGHTS  # all six, not [:4]
+    assert _list_items(html, "highlights") == HIGHLIGHTS  # all of them, not [:4]
     assert _list_items(html, "risks") == RISKS
     assert _unescape(html).count(THESIS) == 1
     assert f"<li>{REFUSAL_GLYPH}</li>" not in html
@@ -642,3 +667,56 @@ def test_fixture_copy_is_not_mutated_by_a_build(tmp_path: Path) -> None:
     build_pptx(kimpton_deal(), model, _empty_cache_memo(), tmp_path / "m.pptx")
     _html(_empty_cache_memo(), model)
     assert model == before
+
+
+def _flagged_model() -> dict[str, Any]:
+    """An unedited draft saved under the old rules, on a deal that now carries a target."""
+    model = kimpton_model()
+    model["memo_narrative"] = effective_narrative(
+        model,
+        {
+            "memo_thesis": "Returns clear our institutional hurdles.", "memo_thesis_run_id": "run-1",
+            "memo_risks": [{"t": "Old risk", "ai": True}], "memo_risks_run_id": "run-1|rules:2|targets:0.08/",
+            "memo_highlights": [{"t": "Old highlight", "ai": True}],
+        },
+        {**kimpton_deal(), "target_irr": 0.08},
+        run_ids=["run-1", "run-1", None],
+    )
+    return model
+
+
+def test_an_earlier_draft_is_flagged_in_the_exports_like_the_tab(tmp_path: Path) -> None:
+    from app.export.memo_narrative import FRESHNESS_STALE, FRESHNESS_UNKNOWN
+
+    model = _flagged_model()
+    # The risks were drafted under this run, these rules and this target.
+    assert model["memo_narrative"]["flags"] == {
+        "thesis": f"Earlier draft: {FRESHNESS_STALE}", "highlights": f"Run not recorded: {FRESHNESS_UNKNOWN}",
+    }
+    html_text = _html(kimpton_memo(), model)
+    assert html_text.count("class='draft-flag'") == 2
+    assert f"Earlier draft: {FRESHNESS_STALE}." in html_text
+    build_pptx(kimpton_deal(), model, kimpton_memo(), tmp_path / "x.pptx")
+    from pptx import Presentation
+
+    text = "\n".join(
+        sh.text_frame.text for s in Presentation(str(tmp_path / "x.pptx")).slides for sh in s.shapes if sh.has_text_frame
+    )
+    assert f"INVESTMENT THESIS · Earlier draft: {FRESHNESS_STALE}" in text
+    assert f"INVESTMENT HIGHLIGHTS · Run not recorded: {FRESHNESS_UNKNOWN}" in text
+    # Nothing saved: nothing to flag.
+    assert effective_narrative(kimpton_model(), None, kimpton_deal())["flags"] == {}
+
+
+def test_the_draft_signature_and_its_words_are_the_tabs() -> None:
+    """The stamp is written by the tab and read here, so both spell it the same way."""
+    from app.export.memo_narrative import DRAFT_RULES, FRESHNESS_STALE, FRESHNESS_UNKNOWN, draft_signature
+
+    tab = (Path(__file__).parents[2] / "web/src/components/project/ICMemoTab.tsx").read_text()
+    assert f"const DRAFT_RULES = '{DRAFT_RULES}';" in tab
+    assert f"stale: '{FRESHNESS_STALE}'," in tab and f"unknown: '{FRESHNESS_UNKNOWN}'," in tab
+    assert "stale: 'Earlier draft'," in tab and "unknown: 'Run not recorded'," in tab
+    assert draft_signature(["b", "a", "b"], 0.15, None) == "a|b|rules:2|targets:0.15/"
+    assert draft_signature(["a"], None, 2.0) == "a|rules:2|targets:/2"
+    assert draft_signature(["a"], None, None) == "a|rules:2"
+    assert draft_signature([None, " "], 0.15, 2.0) is None

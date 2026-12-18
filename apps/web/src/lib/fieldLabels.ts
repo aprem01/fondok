@@ -180,6 +180,9 @@ export const ENGINE_SECTION_LABEL: Record<string, string> = {
   'expense.stabilization': 'Stabilization',
   // Fix 2026-11-28 — the engine's stamp on the entry NOI's basis (a marker, not a figure).
   'expense.run_rate_noi_basis': 'Entry NOI basis',
+  // FON-130 — the sentences under the Entry NOI and on the T-12 NOI.
+  'expense.entry_noi_disclosures': 'Entry NOI basis',
+  'expense.t12_noi_disclosure': 'T-12 NOI check',
   'expense.line_methods': 'Expense methods',
   'expense.benchmark': 'Benchmark column',
   'expense.inputs': 'Expense assumptions',

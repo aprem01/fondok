@@ -4,7 +4,7 @@
  *
  * Sam read the memo tile "Going-In Cap Rate 8.32%" beside "NOI (Y1) $1.65M" as
  * an error: 8.32% of the $36.4M price is $3.03M, not $1.65M. The cap is struck
- * on the ENTRY NOI (Year 1 at T-12 occupancy and ADR, no displacement, before
+ * on the ENTRY NOI (Year 1 with no closure or displacement, before
  * FF&E reserve — `expense.run_rate_noi_at_entry`), which the tile now prints
  * under the cap with that basis; the in-place cap (T-12) sits beside it with the
  * T-12 NOI behind it. Anything the run did not publish is "—", never derived.
@@ -76,6 +76,8 @@ vi.mock('@/lib/api', async () => {
     isWorkerConnected: () => true,
     api: {
       ...actual.api,
+      // The memo's in-place pair (FON-130): no STR source on this deal.
+      market: { ...actual.api.market, overview: vi.fn(async () => ({})) },
       deals: { ...actual.api.deals, update: vi.fn(async () => ({ id: 'deal-b67bfdee' })), setStatus: vi.fn(async () => ({ id: 'deal-b67bfdee' })) },
       scenarios: { ...actual.api.scenarios, list: vi.fn(async () => []), compare: vi.fn(async () => ({ deal_id: 'deal-b67bfdee', base_scenario_id: null, scenarios: [] })) },
     },
@@ -119,7 +121,7 @@ describe('ICMemoTab — the entry cap shows the entry NOI it is struck on (FON-1
     expect(screen.getAllByText(ENTRY_CAP_LABEL).length).toBeGreaterThanOrEqual(2);
     expect(within(cap).getByText('Entry NOI $3.03M')).toBeInTheDocument();
     expect(within(cap).getByText(ENTRY_NOI_BASIS)).toBeInTheDocument();
-    expect(ENTRY_NOI_BASIS).toBe('Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve');
+    expect(ENTRY_NOI_BASIS).toBe('Year 1 with no closure or displacement · before FF&E reserve');
 
     // The projected Year 1 is a different figure and keeps its own tile — no longer read as a contradiction.
     expect(within(tile('NOI (Y1)')).getByText('$1.65M')).toBeInTheDocument();

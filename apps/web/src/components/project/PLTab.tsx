@@ -18,6 +18,7 @@ import ProjectionsSection from './pl/ProjectionsSection';
 import GroundedWorksheet, { fieldMatchesKey } from './pl/GroundedWorksheet';
 import { actualsOnly, derivePeriodBasis } from './pl/HistoricalsSection';
 import { SubTabNav } from '@/components/design';
+import EntryNoiDisclosure from '@/components/project/EntryNoiDisclosure';
 import { useDocuments } from '@/lib/hooks/useDocuments';
 
 // Review is NOT its own screen — it lives inside Historicals, where the
@@ -306,6 +307,9 @@ export default function PLTab() {
         onSelect={(id) => setTab(id as SubTab)}
         caption={subTabCaption}
       />
+
+      {/* FON-130 — the entry cap's NOI and the T-12 column's NOI, side by side in words. */}
+      <EntryNoiDisclosure outputs={outputs} style={{ margin: '0 2px 12px' }} />
 
       <div className={cn(computing && 'relative pointer-events-none opacity-60')}>
         {tab === 'historicals' && (

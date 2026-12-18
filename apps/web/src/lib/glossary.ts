@@ -159,7 +159,7 @@ export const GLOSSARY_DEFINITIONS: Record<
   },
   entry_cap: {
     definition:
-      'Entry Cap — entry NOI (Year 1 at T-12 occupancy and ADR, with no closure or displacement, before the FF&E reserve) divided by purchase price. The unlevered yield on day one; the In-place Cap (T-12) beside it uses the T-12 NOI instead.',
+      'Entry Cap — entry NOI (Year 1 at today’s index with no closure or displacement, before the FF&E reserve) divided by purchase price. The unlevered yield on day one; the In-place Cap (T-12) beside it uses the T-12 NOI instead.',
     learnMoreAnchor: '/methodology#engines',
   },
   closing_costs: {

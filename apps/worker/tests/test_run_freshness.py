@@ -62,6 +62,8 @@ def test_absent_block_key_is_reported() -> None:
         "provenance": {},
         "line_methods": {},  # E-016 block, present
         "synthesized_lines": [],  # B3 block, present
+        "entry_noi_disclosures": [],
+        "t12_noi_disclosure": None,
     }
     assert missing_block_paths("expense", outputs) == ["stabilization"]
 
@@ -88,6 +90,8 @@ def test_present_null_block_is_not_reported() -> None:
         "provenance": {},
         "line_methods": {},  # E-016 block, present
         "synthesized_lines": [],  # B3 block, present
+        "entry_noi_disclosures": [],
+        "t12_noi_disclosure": None,
         "stabilization": None,
     }
     assert missing_block_paths("expense", outputs) == []
@@ -120,6 +124,8 @@ def test_nested_field_absent_from_a_present_block_is_reported_by_path() -> None:
         "provenance": {},
         "line_methods": {},  # E-016 block, present
         "synthesized_lines": [],  # B3 block, present
+        "entry_noi_disclosures": [],
+        "t12_noi_disclosure": None,
         "stabilization": block,
     }
     assert missing_block_paths("expense", outputs) == [

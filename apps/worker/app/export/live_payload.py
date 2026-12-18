@@ -196,6 +196,8 @@ def _build_investment(
     stabilized_cash_noi: float | None = None,
     t12_ebitda: float | None = None,
     run_rate_basis: str | None = None,
+    entry_noi_disclosures: list[str] | None = None,
+    t12_noi_disclosure: str | None = None,
 ) -> dict[str, Any]:
     """``investment_engine`` block from the capital engine + a derived cap/yield.
 
@@ -277,6 +279,8 @@ def _build_investment(
     # $000s, so a cover that read them back printed $1,646,000 for $1,646,245.
     _set(out, "year1_noi_before_reserve_usd", noi_y1)
     _set(out, "t12_noi_before_reserve_usd", t12_ebitda)
+    if t12_ebitda is not None:
+        _set(out, "t12_noi_disclosure", t12_noi_disclosure)
 
     # Derived display ratios (two real engine outputs each; not engine math):
     #   entry cap (Y1 UW) = Y1 underwritten NOI / purchase price
@@ -286,7 +290,7 @@ def _build_investment(
     # reserve — the exit-NOI basis and how a lender reads it. The entry cap
     # keeps the before-reserve basis (FON-59 #1).
     # FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's entry cap is struck
-    # on Year 1 at the T-12's own occupancy and ADR (no ramp), NOI before the
+    # on Year 1 at today's index to the benchmark (no ramp), NOI before the
     # FF&E reserve with no closure and no displacement
     # (``run_rate_noi``; a run before this rule published it only for a closed
     # hotel, so an open hotel's bare Year 1 stands in — a closed Year 1 never
@@ -312,6 +316,9 @@ def _build_investment(
             out["entry_noi_basis"] = ENTRY_NOI_BASIS_PROJECTED_Y1
         elif run_rate_basis == ENTRY_NOI_BASIS_STAMP:
             out["entry_noi_basis"] = ENTRY_NOI_BASIS_RUN_RATE
+            # FON-130 — the engine's sentences about THIS figure, verbatim.
+            if entry_noi_disclosures:
+                out["entry_noi_disclosures"] = entry_noi_disclosures
         else:
             out["entry_noi_basis"] = ENTRY_NOI_BASIS_EARLIER_RUN
     # Rule (c), 2026-11-28 (``labels.ENTRY_BASIS_RULE``): ``not_yet_open`` is
@@ -975,7 +982,8 @@ async def _deal_row(session: AsyncSession, deal_id: str, tenant_id: str) -> dict
                 # tenant-scope predicate required by tenant_middleware
                 """
                 SELECT name, city, keys, brand, service, status, deal_stage,
-                       ai_confidence, field_overrides, state
+                       ai_confidence, field_overrides, state,
+                       target_irr, target_moic
                   FROM deals
                  WHERE id = :id AND tenant_id = :tenant
                  LIMIT 1
@@ -1010,6 +1018,7 @@ async def _documents_reviewed(session: AsyncSession, deal_id: str, tenant_id: st
 async def _market_kpis(
     session: AsyncSession, deal_id: str, tenant_id: str, *, city: str | None,
     notes: dict[str, str] | None = None,
+    trailing_pair: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A small, real submarket-KPI dict for the deck.
 
@@ -1041,6 +1050,10 @@ async def _market_kpis(
     Review 13 (nit B): the slide's basis row is the one-line deck form; the
     full basis sentence is written into ``notes`` (when a dict is passed) and
     the builder puts it in the slide notes.
+
+    FON-130: ``trailing_pair`` (when a dict is passed) takes the same read's
+    unrounded figures and basis, so the memo's in-place sentence quotes the
+    pair this slide and the Overview print.
     """
     kpis: dict[str, Any] = {
         "Submarket": city
@@ -1059,6 +1072,8 @@ async def _market_kpis(
             session, deal_id=deal_id, tenant_id=tenant_id,
             blend=blend.blend, blend_failed=blend.read_failed, caller=_MARKET_KPI_CALLER,
         )
+        if trailing_pair is not None and not trailing.read_failed and trailing.basis is not None:
+            trailing_pair.update(occupancy=trailing.occupancy, adr=trailing.adr, basis=trailing.basis)
         if trailing.read_failed:
             # A failed read is not an answer (reviews 8 / 11): plain omission, no refusal.
             pass
@@ -2289,6 +2304,10 @@ async def _assemble_live_payload(
         stabilized_cash_noi=stabilization.get("stabilized_cash_noi_usd"),
         t12_ebitda=_num(expense.get("t12_ebitda")),
         run_rate_basis=expense.get("run_rate_noi_basis") if isinstance(expense.get("run_rate_noi_basis"), str) else None,
+        entry_noi_disclosures=expense.get("entry_noi_disclosures")
+        if isinstance(expense.get("entry_noi_disclosures"), list) else None,
+        t12_noi_disclosure=expense.get("t12_noi_disclosure")
+        if isinstance(expense.get("t12_noi_disclosure"), str) else None,
     )
     if investment:
         model["investment_engine"] = investment
@@ -2339,11 +2358,16 @@ async def _assemble_live_payload(
         model["segments_by_year"] = segments
 
     kpi_notes: dict[str, str] = {}
+    trailing_12: dict[str, Any] = {}
     model["market"] = {
-        "kpis": await _market_kpis(session, deal_id, tenant_id, city=city, notes=kpi_notes),
+        "kpis": await _market_kpis(
+            session, deal_id, tenant_id, city=city, notes=kpi_notes, trailing_pair=trailing_12
+        ),
         # Review 13 (nit B): the full basis sentence for the slide notes.
         "kpi_notes": kpi_notes,
     }
+    if trailing_12:
+        model["trailing_12"] = trailing_12
 
     # ── Wave 2/3 conditional sheets + PPTX scenario cards. Each key is set
     # ── only when the live deal has data for it (see the helper block above);
@@ -2469,7 +2493,13 @@ async def _assemble_live_payload(
     model["memo_narrative"] = effective_narrative(
         model,
         overrides,
-        {"name": property_name or deal_name, "city": city, "brand": brand, "service": service, "keys": keys},
+        {
+            "name": property_name or deal_name, "city": city, "brand": brand, "service": service, "keys": keys,
+            # FON-138 — the hurdles are the deal's own (Overview → Investment Profile).
+            "target_irr": _num((row or {}).get("target_irr")),
+            "target_moic": _num((row or {}).get("target_moic")),
+        },
+        run_ids=[env.get("run_id") for env in snapshot.values()],
     )
 
     # ── Memo (cache snapshot + analyst overrides + real docs).

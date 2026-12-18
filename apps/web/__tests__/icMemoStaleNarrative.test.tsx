@@ -24,7 +24,7 @@
  *   • regenerating twice writes the same thing twice.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import type { EngineOutputsResponse } from '@/lib/api';
 
@@ -35,6 +35,8 @@ vi.mock('next/navigation', () => ({
 // The run the figures on screen come from, and the run the stale prose was
 // drafted against. FON-73 serves one canonical run id across every engine.
 const RUN_NOW = 'run-2026-09-14';
+/** What a section drafted now is stamped with: the run and the drafting rules (FON-138). */
+const STAMP_NOW = `${RUN_NOW}|rules:2`;
 const RUN_THEN = 'run-2026-09-01';
 
 /** Live Base Case — Sam's post-change underwriting: 32.2% IRR, 3.44x EM. */
@@ -99,6 +101,8 @@ function staleOverrides(extra: Record<string, unknown> = {}): Record<string, unk
 
 const fx = vi.hoisted(() => ({
   fieldOverrides: {} as Record<string, unknown>,
+  targets: {} as { target_irr?: number; target_moic?: number },
+  dealLoaded: true,
   outputs: null as unknown,
 }));
 
@@ -115,9 +119,9 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
 
 vi.mock('@/lib/hooks/useDeal', () => ({
   useDeal: () => ({
-    deal: {
+    deal: !fx.dealLoaded ? null : {
       id: 'deal-uuid-1', name: 'Kimpton Angler', city: 'Miami Beach, FL',
-      keys: 132, brand: 'Kimpton', field_overrides: fx.fieldOverrides,
+      keys: 132, brand: 'Kimpton', field_overrides: fx.fieldOverrides, ...fx.targets,
     },
     status: null, loading: false, error: null, workerConfigured: true, refresh: vi.fn(),
   }),
@@ -135,6 +139,8 @@ vi.mock('@/lib/api', async () => {
     isWorkerConnected: () => true,
     api: {
       ...actual.api,
+      // The memo's in-place pair (FON-130): no STR source on this deal.
+      market: { ...actual.api.market, overview: vi.fn(async () => ({})) },
       deals: { ...actual.api.deals, update: (...a: unknown[]) => updateSpy(...(a as [])) },
       scenarios: {
         ...actual.api.scenarios,
@@ -178,23 +184,27 @@ function equityMultiplesOnScreen(): string[] {
   return [...found].sort();
 }
 
+const settle = () => act(async () => { await Promise.resolve(); });
 const clickRegenerateAll = () => fireEvent.click(screen.getAllByText('Regenerate all')[0]);
 
 beforeEach(() => {
   cleanup();
   updateSpy.mockClear();
   fx.fieldOverrides = {};
+  fx.targets = {};
+  fx.dealLoaded = true;
   fx.outputs = outputsFor(RUN_NOW);
 });
 
 // ───────────────────────────────────────────────────────────────────────────
 describe('IC Memo — prose that predates the run is flagged, never presented as current', () => {
-  it('flags every section drafted against an earlier run, by name, in the stale_run vocabulary', () => {
+  it('flags every section drafted against an earlier run, by name, in the stale_run vocabulary', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     const banner = screen.getByTestId('memo-narrative-stale');
-    expect(banner).toHaveTextContent('3 narrative sections cannot be shown to match the current model run');
+    expect(banner).toHaveTextContent('3 narrative sections cannot be shown to match the current model run and targets');
     // The copy is the shared ontology's, not banner-local prose (FON-75 pattern).
     expect(banner).toHaveTextContent(REASONS.stale_run.explanation);
 
@@ -202,22 +212,22 @@ describe('IC Memo — prose that predates the run is flagged, never presented as
       .getAllByRole('listitem')
       .map((li) => li.textContent);
     expect(listed).toEqual([
-      'Investment Thesis — drafted against an earlier model run',
-      'Key highlights — drafted against an earlier model run',
-      'Key risks & considerations — drafted against an earlier model run',
+      'Investment Thesis — drafted against an earlier model run, return target or drafting rule',
+      'Key highlights — drafted against an earlier model run, return target or drafting rule',
+      'Key risks & considerations — drafted against an earlier model run, return target or drafting rule',
     ]);
 
     // Each section wears the flag where the reader is actually looking.
-    expect(screen.getByTestId('memo-stale-thesis')).toHaveTextContent('Earlier model run');
-    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier model run');
-    expect(screen.getByTestId('memo-stale-risks')).toHaveTextContent('Earlier model run');
+    expect(screen.getByTestId('memo-stale-thesis')).toHaveTextContent('Earlier draft');
+    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier draft');
+    expect(screen.getByTestId('memo-stale-risks')).toHaveTextContent('Earlier draft');
 
     // The contradiction Sam reported is real and, until a regenerate, on screen
     // — which is exactly why it has to be disclosed rather than hidden.
     expect(leveredIrrsOnScreen()).toEqual(['-2.5', '32.2']);
   });
 
-  it('says "run not recorded" — not "earlier run" — for prose it cannot date', () => {
+  it('says "run not recorded" — not "earlier run" — for prose it cannot date', async () => {
     // Legacy rows: prose persisted before the stamps existed. Not provably
     // stale, not provably current; the memo must claim neither.
     fx.fieldOverrides = {
@@ -226,6 +236,7 @@ describe('IC Memo — prose that predates the run is flagged, never presented as
       memo_risks: OLD_RISKS,
     };
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     expect(screen.getByTestId('memo-stale-thesis')).toHaveTextContent('Run not recorded');
     const listed = within(screen.getByTestId('memo-narrative-stale-sections'))
@@ -238,27 +249,30 @@ describe('IC Memo — prose that predates the run is flagged, never presented as
     ]);
   });
 
-  it('shows no banner on a deal whose narrative is the current run', () => {
+  it('shows no banner on a deal whose narrative is the current run', async () => {
     fx.fieldOverrides = staleOverrides({
-      memo_thesis_run_id: RUN_NOW,
-      memo_highlights_run_id: RUN_NOW,
-      memo_risks_run_id: RUN_NOW,
+      memo_thesis_run_id: STAMP_NOW,
+      memo_highlights_run_id: STAMP_NOW,
+      memo_risks_run_id: STAMP_NOW,
     });
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
     expect(screen.queryByTestId('memo-narrative-stale')).toBeNull();
     expect(screen.queryByTestId('memo-stale-highlights')).toBeNull();
   });
 
-  it('shows no banner on a deal with no persisted prose — the draft IS this run', () => {
+  it('shows no banner on a deal with no persisted prose — the draft IS this run', async () => {
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
     expect(screen.queryByTestId('memo-narrative-stale')).toBeNull();
     expect(leveredIrrsOnScreen()).toEqual(['32.2']);
     expect(equityMultiplesOnScreen()).toEqual(['3.44']);
   });
 
-  it('warns on the deliverables card, where the memo leaves the building', () => {
+  it('warns on the deliverables card, where the memo leaves the building', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
     expect(screen.getByTestId('memo-export-stale-note')).toHaveTextContent(
       'The narrative does not: Investment Thesis, Key highlights, Key risks & considerations '
       + 'cannot be shown to match this run.',
@@ -271,6 +285,7 @@ describe('IC Memo — one Regenerate moves the whole narrative', () => {
   it('redrafts thesis, highlights and risks together, in a single write, stamped with one run', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     await waitFor(() => expect(updateSpy).toHaveBeenCalled());
@@ -278,9 +293,9 @@ describe('IC Memo — one Regenerate moves the whole narrative', () => {
     // ONE write — the three sections cannot half-land.
     expect(updateSpy).toHaveBeenCalledTimes(1);
     const ov = lastOverrides();
-    expect(ov.memo_thesis_run_id).toBe(RUN_NOW);
-    expect(ov.memo_highlights_run_id).toBe(RUN_NOW);
-    expect(ov.memo_risks_run_id).toBe(RUN_NOW);
+    expect(ov.memo_thesis_run_id).toBe(STAMP_NOW);
+    expect(ov.memo_highlights_run_id).toBe(STAMP_NOW);
+    expect(ov.memo_risks_run_id).toBe(STAMP_NOW);
     expect(ov.memo_thesis_edited).toBe(false);
     expect(ov.memo_highlights_edited).toBe(false);
     expect(ov.memo_risks_edited).toBe(false);
@@ -289,8 +304,9 @@ describe('IC Memo — one Regenerate moves the whole narrative', () => {
     expect(String(ov.memo_thesis)).toContain('32.2% levered IRR');
     expect(String(ov.memo_thesis)).toContain('3.44x equity multiple');
     const hi = (ov.memo_highlights as { t: string; ai: boolean }[]).map((p) => p.t).join(' | ');
-    expect(hi).toContain('Levered IRR of 32.2%');
-    expect(hi).toContain('Equity multiple of 3.44x');
+    // No target on this deal: the returns are in the thesis, not the highlights (FON-139).
+    expect(hi).not.toContain('Levered IRR');
+    expect(hi).toContain('Entry basis of $258K/key');
     expect(hi).toContain('Year-1 DSCR of 1.59x');
     expect((ov.memo_risks as { t: string }[]).length).toBeGreaterThan(0);
   });
@@ -298,6 +314,7 @@ describe('IC Memo — one Regenerate moves the whole narrative', () => {
   it('leaves no figure in one section contradicting another, and clears the flag', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
     expect(leveredIrrsOnScreen()).toEqual(['-2.5', '32.2']);
 
     clickRegenerateAll();
@@ -317,6 +334,7 @@ describe('IC Memo — one Regenerate moves the whole narrative', () => {
   it('is idempotent — regenerating twice writes the same narrative twice', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
@@ -334,9 +352,10 @@ describe('IC Memo — the analyst’s own writing is never replaced silently', (
   const edited = () =>
     staleOverrides({ memo_thesis: analystThesis, memo_thesis_edited: true });
 
-  it('asks before overwriting an edited section, and writes nothing until it is answered', () => {
+  it('asks before overwriting an edited section, and writes nothing until it is answered', async () => {
     fx.fieldOverrides = edited();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     const prompt = screen.getByTestId('memo-regen-confirm');
@@ -348,6 +367,7 @@ describe('IC Memo — the analyst’s own writing is never replaced silently', (
   it('“Keep my edits” keeps the words AND keeps the section flagged', async () => {
     fx.fieldOverrides = edited();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     fireEvent.click(screen.getByTestId('memo-regen-keep'));
@@ -359,22 +379,23 @@ describe('IC Memo — the analyst’s own writing is never replaced silently', (
     expect(ov.memo_thesis_edited).toBe(true);
     expect(ov.memo_thesis_run_id).toBe(RUN_THEN);
     // …while the drafted sections moved to this run.
-    expect(ov.memo_highlights_run_id).toBe(RUN_NOW);
-    expect(ov.memo_risks_run_id).toBe(RUN_NOW);
+    expect(ov.memo_highlights_run_id).toBe(STAMP_NOW);
+    expect(ov.memo_risks_run_id).toBe(STAMP_NOW);
 
     // Keeping the wording does not certify its figures: the thesis stays
     // flagged, the redrafted lists do not.
     expect(screen.getByLabelText('Investment thesis')).toHaveTextContent(analystThesis);
-    expect(screen.getByTestId('memo-stale-thesis')).toHaveTextContent('Earlier model run');
+    expect(screen.getByTestId('memo-stale-thesis')).toHaveTextContent('Earlier draft');
     expect(screen.queryByTestId('memo-stale-highlights')).toBeNull();
     expect(screen.getByTestId('memo-narrative-stale')).toHaveTextContent(
-      'Investment Thesis cannot be shown to match the current model run',
+      'Investment Thesis cannot be shown to match the current model run and targets',
     );
   });
 
   it('“Replace my edits” redrafts the edited section too — after the analyst said so', async () => {
     fx.fieldOverrides = edited();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     fireEvent.click(screen.getByTestId('memo-regen-replace'));
@@ -384,13 +405,14 @@ describe('IC Memo — the analyst’s own writing is never replaced silently', (
     expect(ov.memo_thesis).not.toBe(analystThesis);
     expect(String(ov.memo_thesis)).toContain('32.2% levered IRR');
     expect(ov.memo_thesis_edited).toBe(false);
-    expect(ov.memo_thesis_run_id).toBe(RUN_NOW);
+    expect(ov.memo_thesis_run_id).toBe(STAMP_NOW);
     expect(screen.queryByTestId('memo-narrative-stale')).toBeNull();
   });
 
-  it('Cancel writes nothing at all', () => {
+  it('Cancel writes nothing at all', async () => {
     fx.fieldOverrides = edited();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     clickRegenerateAll();
     fireEvent.click(screen.getByTestId('memo-regen-cancel'));
@@ -406,13 +428,14 @@ describe('IC Memo — curating a list pins it, so the next run can notice', () =
     // Root cause #2, end to end. A single "+ Add point" used to freeze the
     // generated draft with no record of its run; it now records one.
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
     fireEvent.click(screen.getAllByText('+ Add point')[0]);
     await waitFor(() => expect(updateSpy).toHaveBeenCalled());
 
     const persisted = lastOverrides();
-    expect(persisted.memo_highlights_run_id).toBe(RUN_NOW);
+    expect(persisted.memo_highlights_run_id).toBe(STAMP_NOW);
     expect(persisted.memo_highlights_edited).toBe(true);
-    expect((persisted.memo_highlights as { t: string }[])[0].t).toContain('Levered IRR of 32.2%');
+    expect((persisted.memo_highlights as { t: string }[])[0].t).toContain('Entry basis of $258K/key');
 
     // Re-open the deal after the model has been re-run: same persisted list,
     // new run. The memo says so instead of serving both underwritings flat.
@@ -420,16 +443,94 @@ describe('IC Memo — curating a list pins it, so the next run can notice', () =
     fx.fieldOverrides = persisted;
     fx.outputs = outputsFor('run-2026-09-20');
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
-    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier model run');
+    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier draft');
     expect(screen.getByTestId('memo-narrative-stale')).toHaveTextContent(
-      'Key highlights cannot be shown to match the current model run',
+      'Key highlights cannot be shown to match the current model run and targets',
     );
+  });
+
+  it('FON-138: a return target set after the draft flags the pinned section, on the same run', async () => {
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    fireEvent.click(screen.getAllByText('+ Add point')[0]);
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    fx.fieldOverrides = lastOverrides();
+
+    cleanup();
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.queryByTestId('memo-stale-highlights')).not.toBeInTheDocument();
+
+    cleanup();
+    fx.targets = { target_irr: 0.15 };
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier draft');
+  });
+
+  it('a draft from before the rules were stamped is flagged, an edited one too', async () => {
+    const before = { memo_highlights: OLD_HIGHLIGHTS, memo_highlights_run_id: RUN_NOW, memo_thesis: 'Returns clear our institutional hurdles, edited.', memo_thesis_run_id: RUN_NOW, memo_thesis_edited: true };
+    fx.fieldOverrides = before;
+    fx.targets = { target_irr: 0.15 };
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.getByTestId('memo-stale-highlights')).toBeInTheDocument();
+    expect(screen.getByTestId('memo-stale-thesis')).toBeInTheDocument();
+  });
+
+  it('highlights cannot be frozen before the in-place read answers', async () => {
+    let answer: (v: unknown) => void = () => {};
+    const { api } = await import('@/lib/api');
+    vi.mocked(api.market.overview).mockImplementationOnce(() => new Promise((r) => { answer = r as typeof answer; }) as never);
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.getByTestId('memo-reading-highlights')).toBeInTheDocument();
+    expect(screen.getAllByText('+ Add point')).toHaveLength(1); // risks only
+    await act(async () => { answer({ trailing_12_occupancy: 0.829, trailing_12_adr: 233.4, trailing_12_basis: 'str_ttm' }); });
+    expect(screen.queryByTestId('memo-reading-highlights')).not.toBeInTheDocument();
+    expect(document.body.textContent).toContain('In-place (T-12) occupancy of 83% at $233 ADR, per the STR TTM.');
+  });
+
+  it('the analyst can mark their own flagged words as checked; a draft cannot be', async () => {
+    fx.fieldOverrides = {
+      memo_thesis: 'My own thesis.', memo_thesis_run_id: 'run-old', memo_thesis_edited: true,
+      memo_risks: [{ t: 'Drafted', ai: true }], memo_risks_run_id: 'run-old',
+    };
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.queryByTestId('memo-checked-risks')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('memo-checked-thesis'));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+    const sent = JSON.stringify(updateSpy.mock.calls.at(-1));
+    expect(sent).toContain(`"memo_thesis_run_id":"${STAMP_NOW}"`);
+    expect(sent).toContain('My own thesis.');
+    expect(screen.queryByTestId('memo-stale-thesis')).not.toBeInTheDocument();
+    expect(screen.getByTestId('memo-stale-risks')).toBeInTheDocument();
+  });
+
+  it('removing a target flags what was drafted against it', async () => {
+    fx.fieldOverrides = { memo_risks: [{ t: 'Mine', ai: false }], memo_risks_run_id: `${STAMP_NOW}|targets:0.15/`, memo_risks_edited: true };
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.getByTestId('memo-stale-risks')).toBeInTheDocument();
+  });
+
+  it('a deal that has not been read shows no verdict, no "No target set" and nothing to edit', async () => {
+    fx.dealLoaded = false;
+    render(<ICMemoTab project={PROJECT} />);
+    await settle();
+    expect(screen.getByTestId('memo-deal-unread')).toHaveTextContent('Reading the deal');
+    expect(document.body.textContent).not.toMatch(/No target set|No return target/);
+    expect(screen.queryByText('+ Add point')).not.toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
   it('editing prose that is already flagged does not re-date it', async () => {
     fx.fieldOverrides = staleOverrides();
     render(<ICMemoTab project={PROJECT} />);
+    await settle();
 
     // Reorder a stale highlight: the analyst curated the order, they did not
     // re-underwrite the figures inside it.
@@ -438,6 +539,6 @@ describe('IC Memo — curating a list pins it, so the next run can notice', () =
     await waitFor(() => expect(updateSpy).toHaveBeenCalled());
 
     expect(lastOverrides().memo_highlights_run_id).toBe(RUN_THEN);
-    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier model run');
+    expect(screen.getByTestId('memo-stale-highlights')).toHaveTextContent('Earlier draft');
   });
 });

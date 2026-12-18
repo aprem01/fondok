@@ -43,6 +43,7 @@ from pptx.util import Inches, Pt
 from .cap_tiles import IN_PLACE_CAP_DEFINITION as _IN_PLACE_CAP_DEFINITION
 from .cap_tiles import (
     IN_PLACE_CAP_LABEL,
+    cap_disclosures,
     entry_cap_cell,
     entry_cap_definition,
     entry_noi_behind,
@@ -325,6 +326,12 @@ def _slide_title(prs: Presentation, deal: dict[str, Any]) -> None:
     _add_textbox(slide, 1.0, 6.6, 11.5, 0.4, f"Investment Committee Memo  ·  {today}", 11, False, INK_300)
 
 
+def _draft_flag(narrative: dict[str, Any], section: str) -> str:
+    """The tab's freshness flag beside a saved section's heading, or ``""``."""
+    note = (narrative.get("flags") or {}).get(section)
+    return f" · {note}" if note else ""
+
+
 def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str, Any]) -> None:
     """Slide 2 — the investment thesis and the highlights, as the IC Memo tab
     shows them (QA round 6: the slide was "•—" because it looked for a
@@ -339,7 +346,7 @@ def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str
     thesis = str(narrative.get("thesis") or "")
     highlights = [str(t) for t in (narrative.get("highlights") or []) if str(t).strip()]
 
-    _add_textbox(slide, 0.8, 1.2, 11.5, 0.3, "INVESTMENT THESIS", 10, True, AMBER)
+    _add_textbox(slide, 0.8, 1.2, 11.5, 0.3, "INVESTMENT THESIS" + _draft_flag(narrative, "thesis"), 10, True, AMBER)
     if thesis:
         _add_textbox(slide, 0.8, 1.5, 11.5, 1.5, thesis, 13, False, INK)
     else:
@@ -349,7 +356,7 @@ def _slide_exec_summary(prs: Presentation, memo: dict[str, Any], model: dict[str
             11, False, INK_500,
         )
 
-    _add_textbox(slide, 0.8, 3.15, 11.5, 0.3, "INVESTMENT HIGHLIGHTS", 10, True, AMBER)
+    _add_textbox(slide, 0.8, 3.15, 11.5, 0.3, "INVESTMENT HIGHLIGHTS" + _draft_flag(narrative, "highlights"), 10, True, AMBER)
     if not highlights:
         highlights = [unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_highlights")]
     _add_bullet_list(slide, 0.8, 3.5, 11.5, 3.4, highlights, font_size=12)
@@ -652,6 +659,7 @@ def _slide_returns(prs: Presentation, model: dict[str, Any]) -> None:
     slide.notes_slide.notes_text_frame.text = "\n".join([
         f"{entry_cap_label(inv)}: {entry_cap_definition(inv)}",
         f"{IN_PLACE_CAP_LABEL}: {_IN_PLACE_CAP_DEFINITION}",
+        *(f"{label}: {text}" for label, text in cap_disclosures(inv)),
     ])
 
     # Scenario cards — QA round 6 (Sam): the title said "3-Scenario Analysis"
@@ -846,6 +854,8 @@ def _slide_risk_sensitivity(prs: Presentation, memo: dict[str, Any], model: dict
     if not risks:
         risks = [unavailable(ReasonCode.AWAITING_ANALYST, NARRATIVE_EMPTY_DETAIL, "memo_risks")]
     _add_bullet_list(slide, 0.5, 1.75, 6.0, 3.6, risks, font_size=11)
+    if risk_flag := _draft_flag(narrative, "risks"):
+        _add_textbox(slide, 0.5, 1.1, 6.0, 0.25, risk_flag.removeprefix(" · "), 9, False, AMBER)
 
     # Sensitivity heat-map (right) — A1: the sensitivity ENGINE's persisted
     # output, or a sentence saying why there is none. Never synthesized.

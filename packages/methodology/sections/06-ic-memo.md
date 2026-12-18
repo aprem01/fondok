@@ -27,10 +27,33 @@ inference.
   deal, so the IC-readiness checklist and the Excel export read the same status after a reload. Fondok
   never resolves a flag on its own.
 - **The recommendation is a decision, not an inference.** The Model Assessment card shows the model's
-  own read of the Base Case — Clears Hurdles, Clears with Conditions or Below Hurdles — labelled as
-  the model's. The IC recommendation reads *Pending analyst decision* until you select Proceed,
+  own read of the Base Case against the targets you set — Clears Hurdles, Clears with Conditions or
+  Below Hurdles — labelled as the model's. With no target set it reads *No target set* and gives the
+  figures alone. The IC recommendation reads *Pending analyst decision* until you select Proceed,
   Proceed with Conditions or Do Not Proceed *and* confirm it. Only the confirmed verdict is written
   into the memo and the export header.
+
+:::
+
+::: card
+#### The drafted thesis, highlights and risks
+
+- **The hurdles are yours.** The draft measures the levered IRR and the equity multiple against the
+  **Target LIRR** and **Target MOIC** on Overview → Investment Profile, and against nothing else. Every
+  target met reads Proceed. One met and one missed, or every target met while Year-1 cash flow does not
+  cover debt service (DSCR under 1.00x, or no positive NOI to cover it), reads Proceed with Conditions.
+  Every target missed reads Do Not Proceed. With no target there is no verdict. Changing a target flags any pinned section drafted
+  before the change, on the tab, in the memo PDF and on the deck. Regenerating clears the flag; on text you
+  wrote yourself, so does stating that you checked it against the current run.
+- **Highlights are strengths only.** A return appears when it meets your target, the Year-1 DSCR at
+  1.30x or more, and the debt yield at 10% or more. The entry basis and the hotel's RevPAR, occupancy
+  and ADR are stated as positioning. A missed target, a DSCR under 1.30x or a debt yield under 10% is
+  listed under risks instead, as is an equity multiple under 1.00x whatever the target, and no point is
+  in both lists. The 1.30x and 10% lines sort a figure, as printed, into a list; they are not hurdles
+  and move no verdict. The risk list keeps its first six.
+- **In-place occupancy and ADR** are the pair the Overview shows: the STR report's trailing twelve months
+  when it states both figures (or the mean of its twelve complete monthly rows), otherwise the T-12 P&L.
+  The sentence names its source.
 
 :::
 
@@ -126,12 +149,20 @@ inference.
   Fondok never auto-resolves a flag.
 - **The IC recommendation is a decision, not an inference.** The Model Assessment card shows the
   model's own read of the Base Case (Clears Hurdles / Clears with Conditions / Below Hurdles, with the
-  inferred verdict labelled as the model's). The IC recommendation reads *Pending analyst decision*
+  inferred verdict labelled as the model's; *No target set* when the deal carries none). The IC recommendation reads *Pending analyst decision*
   until the analyst selects Proceed, Proceed with Conditions or Do Not Proceed *and* confirms it. Only
   the confirmed verdict is written into the memo's Recommendation section and the export header; a
   selected-but-unconfirmed verdict, or a verdict recorded before confirmation existed, still reads
   Pending analyst decision, under the reason code {{reason:awaiting_analyst}}. Confirmation is part of
   the IC-readiness checklist.
+- **The drafted narrative's rule set.** `buildRecommendation` (`ICMemoTab.tsx`) and its port
+  `app/export/memo_narrative.py` share one fixture, so the tab, the memo PDF and the deck print the same
+  strings. The verdict reads `deals.target_irr` / `deals.target_moic` only (FON-138): all met → Proceed;
+  some met, a target with no figure to measure, or DSCR under 1.00x (or none, on a
+  Year-1 NOI of zero or less) with the targets met → Proceed with Conditions; none met → Do Not Proceed; no target, or no figure for any → no verdict. A figure and a
+  target that round to the same print take up to two more decimals. `DSCR_STRENGTH` (1.30x) and
+  `DEBT_YIELD_STRENGTH` (10%) sort a coverage figure into highlights or risks and move no verdict
+  (FON-139). The freshness stamp on pinned prose carries the drafting rules' version, and the targets when any is set.
 
 :::
 

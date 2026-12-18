@@ -68,6 +68,7 @@ from .cap_tiles import (
     IN_PLACE_CAP_LABEL,
     IN_PLACE_CAP_NO_PRICE,
     IN_PLACE_CAP_NO_T12,
+    cap_disclosures,
     entry_cap_cell,
     entry_cap_definition,
     entry_cap_refusal,
@@ -149,6 +150,14 @@ def _noi_behind(
     """HTML form of :func:`cap_tiles.noi_behind` (the refusal glyph and the
     figures carry no markup, so escaping the whole line is the same output)."""
     return html.escape(noi_behind(label, value, concept, what, _tile_usd_m, absent=absent))
+
+
+def _cap_disclosures_html(inv: dict[str, Any]) -> str:
+    """FON-130 — under the tiles: why the entry NOI is not the T-12's NOI."""
+    return "".join(
+        f'<p class="metric-note"><strong>{html.escape(label)}.</strong> {html.escape(text)}</p>\n'
+        for label, text in cap_disclosures(inv)
+    )
 
 
 def _entry_noi_behind(inv: dict[str, Any]) -> str:
@@ -267,6 +276,7 @@ h3.sub {
 .metric .v { font-size: 14pt; font-weight: 700; color: #1F2937; margin-top: 3pt; }
 .metric .d { font-size: 6.5pt; color: #9CA3AF; margin-top: 2pt; line-height: 1.3; }
 .metric .s { font-size: 7pt; color: #6B7280; margin-top: 2pt; }
+.metric-note { font-size: 7.5pt; color: #6B7280; margin: 4pt 0 0; line-height: 1.4; }
 .two-col {
     display: flex;
     gap: 10pt;
@@ -393,6 +403,7 @@ table.grid td.axis {
 table.grid td.cell-green { background: #BBF7D0; color: #065F46; font-weight: 600; }
 table.grid td.cell-amber { background: #FDE68A; color: #92400E; font-weight: 600; }
 table.grid td.cell-red { background: #FECACA; color: #991B1B; font-weight: 600; }
+.draft-flag { margin: 0 0 4px; font-size: 8.5pt; font-style: italic; color: #92400E; }
 .source-tag {
     display: inline-block;
     background: #E0E7FF;
@@ -1538,6 +1549,12 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
         else refuse(ReasonCode.NO_SOURCE, "no key count on the deal row", "deal.keys") + " Keys"
     )
 
+    flags = narrative.get("flags") or {}
+
+    def flag_html(section: str) -> str:
+        note = flags.get(section)
+        return f"<p class='draft-flag'>{html.escape(str(note))}.</p>" if note else ""
+
     # Highlights / risks: the effective lists in full (the tab shows up to six).
     highlight_items = "".join(f"<li>{html.escape(str(t))}</li>" for t in narrative.get("highlights") or [])
     risk_items = "".join(f"<li>{html.escape(str(t))}</li>" for t in narrative.get("risks") or [])
@@ -1662,7 +1679,7 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
 <h2>Executive Summary</h2>
 <div class="exec">
   <p>{exec_para}</p>
-  <p>{thesis_para}</p>
+  {flag_html("thesis")}<p>{thesis_para}</p>
   <p>{rec_para}</p>
 </div>
 
@@ -1673,14 +1690,16 @@ def _render_html_body(memo: dict[str, Any], model: dict[str, Any]) -> str:
   <div class="metric"><div class="k">{html.escape(IN_PLACE_CAP_LABEL)}</div><div class="d">{html.escape(IN_PLACE_CAP_DEFINITION)}</div><div class="v">{_in_place_cap_cell(inv)}</div><div class="s">{_t12_noi_behind(inv)}</div></div>
   <div class="metric"><div class="k">Levered IRR</div><div class="v">{_fmt_pct(ret.get('levered_irr'), code=ReasonCode.ENGINE_SKIPPED, concept='levered_irr')}</div></div>
 </div>
-
+{_cap_disclosures_html(inv)}
 <div class="two-col">
   <div class="col highlights">
     <h3>Investment Highlights</h3>
+    {flag_html("highlights")}
     <ul>{highlight_items}</ul>
   </div>
   <div class="col risks">
     <h3>Key Risks</h3>
+    {flag_html("risks")}
     <ul>{risk_items}</ul>
   </div>
 </div>

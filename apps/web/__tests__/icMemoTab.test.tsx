@@ -94,7 +94,7 @@ const fx = vi.hoisted(() => ({
 
 vi.mock('@/lib/hooks/useDeal', () => ({
   useDeal: () => ({
-    deal: { id: 'deal-uuid-1', name: 'Kimpton Angler', city: 'Miami Beach, FL', keys: 132, brand: 'Kimpton', status: fx.status, field_overrides: fx.fieldOverrides },
+    deal: { id: 'deal-uuid-1', name: 'Kimpton Angler', city: 'Miami Beach, FL', keys: 132, brand: 'Kimpton', status: fx.status, target_irr: 0.15, target_moic: 1.8, field_overrides: fx.fieldOverrides },
     status: null, loading: false, error: null, workerConfigured: true, refresh: fx.refreshDealSpy,
   }),
 }));
@@ -147,6 +147,8 @@ vi.mock('@/lib/api', async () => {
     isWorkerConnected: () => true,
     api: {
       ...actual.api,
+      // The memo's in-place pair (FON-130): no STR source on this deal.
+      market: { ...actual.api.market, overview: vi.fn(async () => ({})) },
       deals: {
         ...actual.api.deals,
         update: (...a: unknown[]) => updateSpy(...(a as [])),
@@ -183,7 +185,7 @@ describe('ICMemoTab — IC recommendation is a decision, not an inference', () =
   it('reads "Pending analyst decision" until a verdict is selected AND confirmed, persisting both steps', async () => {
     render(<ICMemoTab project={PROJECT} />);
 
-    // Strong returns → the MODEL says Proceed, but only on the assessment card.
+    // Both of the deal's own targets met → the MODEL says Proceed, but only on the assessment card.
     expect(screen.getByText('Clears Hurdles')).toBeInTheDocument();
     expect(screen.getByText(/Model-inferred: Proceed — the model.s assessment, not the IC decision/)).toBeInTheDocument();
     // The recommendation itself is pending — the inferred verdict is NOT shown as the decision.
@@ -303,19 +305,21 @@ describe('ICMemoTab — highlights: add + reorder', () => {
   it('appends a highlight and persists the list', async () => {
     render(<ICMemoTab project={PROJECT} />);
     // The first "+ Add point" belongs to Key highlights (rendered before risks).
+    await waitFor(() => expect(screen.getAllByText('+ Add point')).toHaveLength(2));
     const addButtons = screen.getAllByText('+ Add point');
     fireEvent.click(addButtons[0]);
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalled());
     const points = lastOverrides().memo_highlights as { t: string }[];
     expect(Array.isArray(points)).toBe(true);
-    // 5 derived highlights + 1 appended.
-    expect(points.length).toBe(6);
+    // 6 derived highlights + 1 appended.
+    expect(points.length).toBe(7);
     expect(points[points.length - 1].t).toMatch(/New highlight/);
   });
 
   it('reorders a highlight via the ••• Move down action', async () => {
     render(<ICMemoTab project={PROJECT} />);
+    await waitFor(() => expect(screen.getAllByText('+ Add point')).toHaveLength(2));
     // First highlight row's overflow menu.
     const more = screen.getAllByTitle('More')[0];
     fireEvent.click(more);

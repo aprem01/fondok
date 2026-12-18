@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildRecommendation, type DealMetrics } from '@/components/project/ICMemoTab';
+import { assessmentLine, buildRecommendation, inPlacePair, type DealMetrics } from '@/components/project/ICMemoTab';
 
 export const FIXTURE_PATH = path.resolve(__dirname, '../../worker/tests/fixtures/memo_narrative_parity.json');
 
@@ -41,6 +41,9 @@ const base: DealMetrics = {
   occupancy: null,
   t12Occupancy: null,
   t12Adr: null,
+  t12Source: null,
+  targetIrr: null,
+  targetMoic: null,
   leveredIrr: null,
   unleveredIrr: null,
   equityMultiple: null,
@@ -62,8 +65,8 @@ const base: DealMetrics = {
 /** Every branch of the rule set, plus the Kimpton QA copy as the web rendered it (2026-12-08). */
 export const CASES: { name: string; metrics: DealMetrics }[] = [
   {
-    // b67bfdee on 6614c498 — the strings the live IC Memo tab printed.
-    name: 'kimpton_b67_do_not_proceed_held_index',
+    // b67bfdee's figures. The deal sets no return target, so there is no verdict (FON-138).
+    name: 'kimpton_b67_no_target_held_index',
     metrics: {
       ...base,
       purchasePrice: 36_400_000,
@@ -80,6 +83,7 @@ export const CASES: { name: string; metrics: DealMetrics }[] = [
       occupancy: 0.6982,
       t12Occupancy: 0.8321,
       t12Adr: 232.77,
+      t12Source: 'pnl',
       leveredIrr: 0.06596549323317713,
       unleveredIrr: 0.068062224347751,
       equityMultiple: 1.358321363590246,
@@ -98,9 +102,11 @@ export const CASES: { name: string; metrics: DealMetrics }[] = [
     },
   },
   {
-    name: 'proceed_projected_year1_ample_coverage',
+    name: 'proceed_both_targets_met_full_house',
     metrics: {
       ...base,
+      targetIrr: 0.15,
+      targetMoic: 1.8,
       purchasePrice: 81_000_000,
       pricePerKey: 405_000,
       keys: 200,
@@ -122,9 +128,11 @@ export const CASES: { name: string; metrics: DealMetrics }[] = [
     },
   },
   {
-    name: 'conditions_earlier_run_basis_no_dscr',
+    name: 'conditions_irr_met_multiple_missed_earlier_run_basis_no_dscr',
     metrics: {
       ...base,
+      targetIrr: 0.13,
+      targetMoic: 1.8,
       purchasePrice: 18_250_000,
       pricePerKey: 182_500,
       keys: 100,
@@ -213,6 +221,70 @@ export const CASES: { name: string; metrics: DealMetrics }[] = [
       revenueCagr: 0.04,
     },
   },
+  {
+    // Sam's test deal shape: the one target it sets is missed.
+    name: 'do_not_proceed_only_target_missed_str_ttm',
+    metrics: {
+      ...base, targetIrr: 0.15, leveredIrr: 0.066, equityMultiple: 1.36, dscr: 0.62, debtYield: 0.049, holdYears: 5,
+      pricePerKey: 275_758, purchasePrice: 36_400_000, revpar: 175, occupancy: 0.698, adr: 251,
+      t12Occupancy: 0.829, t12Adr: 233.4, t12Source: 'str_ttm', renovation: 6_300_000, revenueCagr: 0.0834,
+    },
+  },
+  {
+    name: 'both_targets_missed_monthly_average',
+    metrics: {
+      ...base, targetIrr: 0.18, targetMoic: 2, leveredIrr: 0.11, equityMultiple: 1.5, dscr: 1.1, debtYield: 0.08, holdYears: 8,
+      t12Occupancy: 0.75, t12Adr: 180, t12Source: 'monthly_average', revpar: 130,
+    },
+  },
+  {
+    name: 'targets_met_but_debt_service_uncovered',
+    metrics: { ...base, targetIrr: 0.12, targetMoic: 1.7, leveredIrr: 0.16, equityMultiple: 1.9, dscr: 0.996, debtYield: 0.06, holdYears: 5 },
+  },
+  {
+    name: 'one_target_met_the_other_has_no_figure',
+    metrics: { ...base, targetIrr: 0.12, targetMoic: 1.7, leveredIrr: 0.16, dscr: 1.4, holdYears: 5 },
+  },
+  {
+    name: 'target_set_but_no_return_published',
+    metrics: { ...base, targetIrr: 0.12, revpar: 120, occupancy: 0.6, adr: 200 },
+  },
+  {
+    // 14.96% against 15% must not read "15.0% is below the 15.0% target".
+    name: 'near_miss_prints_the_decimal_that_tells_them_apart',
+    metrics: { ...base, targetIrr: 0.15, targetMoic: 1.8, leveredIrr: 0.1496, equityMultiple: 1.797, dscr: 1.3, debtYield: 0.1, holdYears: 5 },
+  },
+  {
+    name: 'exactly_on_target_meets_it',
+    metrics: { ...base, targetIrr: 0.15, targetMoic: 1.8, leveredIrr: 0.15, equityMultiple: 1.8 - 1e-12, dscr: 1, holdYears: 5 },
+  },
+  {
+    name: 'no_target_and_the_equity_does_not_come_back',
+    metrics: { ...base, leveredIrr: -0.124, equityMultiple: 0.54, dscr: 1.26, debtYield: 0.098, holdYears: 5 },
+  },
+  {
+    name: 'targets_met_on_a_negative_year_one_noi',
+    metrics: { ...base, targetIrr: 0.12, targetMoic: 1.7, leveredIrr: 0.16, equityMultiple: 1.9, dscr: null, debtYield: -0.012, loanAmount: 20_000_000, holdYears: 5 },
+  },
+  {
+    name: 'every_strength_is_listed_and_none_is_dropped',
+    metrics: {
+      ...base, targetIrr: 0.12, targetMoic: 1.7, leveredIrr: 0.16, equityMultiple: 1.9, dscr: 1.5, debtYield: 0.12, holdYears: 5,
+      pricePerKey: 200_000, purchasePrice: 20_000_000, revpar: 150, adr: 200, occupancy: 0.75, t12Occupancy: 0.74, t12Adr: 198, t12Source: 'pnl',
+    },
+  },
+  {
+    name: 'just_under_both_coverage_lines',
+    metrics: { ...base, leveredIrr: 0.12, equityMultiple: 1.6, dscr: 1.297, debtYield: 0.0996, holdYears: 5 },
+  },
+  {
+    name: 'a_target_under_one_is_met_but_the_equity_does_not_come_back',
+    metrics: { ...base, targetMoic: 0.9, leveredIrr: -0.01, equityMultiple: 0.95, dscr: 1.4, holdYears: 5 },
+  },
+  {
+    name: 'a_hair_under_one_prints_one_way',
+    metrics: { ...base, targetMoic: 0.9, leveredIrr: 0.001, equityMultiple: 0.997, dscr: 1.4, holdYears: 5 },
+  },
   { name: 'no_model_returns_null', metrics: { ...base, hasModel: false } },
 ];
 
@@ -232,37 +304,133 @@ describe('memo narrative parity fixture', () => {
     expect(committed).toEqual(generated);
   });
 
-  it('the Kimpton case reproduces the strings the live tab rendered on 2026-12-08', () => {
-    const rec = buildRecommendation(CASES[0].metrics);
-    expect(rec?.verdict).toBe('Do Not Proceed');
-    expect(rec?.thesis).toBe(
-      'At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.',
+  const recOf = (name: string) => buildRecommendation(CASES.find((c) => c.name === name)!.metrics)!;
+
+  it('FON-138: with no target on the Investment Profile there is no verdict and no hurdle in the prose', () => {
+    const rec = recOf('kimpton_b67_no_target_held_index');
+    expect(rec.verdict).toBeNull();
+    expect(rec.tone).toBe('neutral');
+    expect(rec.thesis).toBe(
+      'At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 with no closure or displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. No return target is set on the Investment Profile, so the model gives the figures without a verdict.',
     );
-    expect(rec?.highlights).toEqual([
-      'Levered IRR of 6.6% sits below a 15% target over a 5-year hold.',
-      'Equity multiple of 1.36x returns 1.36× invested capital across the hold.',
+    expect(rec.highlights).toEqual([
       'Entry basis of $276K/key ($36.4M total).',
-      'Year-1 DSCR of 0.62x provides thin debt-service coverage.',
       'Year 1 RevPAR of $175 at 70% occupancy ($251 ADR).',
       'In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L.',
     ]);
-    expect(rec?.risks).toEqual([
-      'Levered IRR of 6.6% is below our return hurdle — limited margin for underwriting slippage.',
-      'Year-1 DSCR of 0.62x is tight; a NOI shortfall would pressure debt service.',
+    expect(rec.risks).toEqual([
+      'Year-1 DSCR of 0.62x does not cover debt service; a reserve or more equity has to carry the gap.',
+      'Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit.',
       'Business plan requires $6.3M of renovation — execution, timing, and displacement risk to the ramp.',
       'Pro forma assumes an 8.3% revenue CAGR — a softer demand environment compresses returns.',
-      'Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit.',
     ]);
+  });
+
+  it('FON-138: no rule names a hurdle the deal did not set', () => {
+    for (const c of CASES) {
+      const rec = buildRecommendation({ ...c.metrics, targetIrr: null, targetMoic: null });
+      if (!rec) continue;
+      expect(rec.verdict).toBeNull();
+      expect(JSON.stringify(rec)).not.toMatch(/hurdle|% target|x target|below the|meets/);
+    }
+  });
+
+  it('FON-138: the verdict follows the targets', () => {
+    expect(recOf('proceed_both_targets_met_full_house').verdict).toBe('Proceed');
+    expect(recOf('conditions_irr_met_multiple_missed_earlier_run_basis_no_dscr').verdict).toBe('Proceed with Conditions');
+    expect(recOf('do_not_proceed_only_target_missed_str_ttm').verdict).toBe('Do Not Proceed');
+    expect(recOf('both_targets_missed_monthly_average').verdict).toBe('Do Not Proceed');
+    expect(recOf('one_target_met_the_other_has_no_figure').verdict).toBe('Proceed with Conditions');
+    expect(recOf('exactly_on_target_meets_it').verdict).toBe('Proceed');
+    const uncovered = recOf('targets_met_but_debt_service_uncovered');
+    expect(uncovered.verdict).toBe('Proceed with Conditions');
+    expect(uncovered.thesis).toContain('but does not cover Year-1 debt service (0.996x)');
+    const unmeasured = recOf('target_set_but_no_return_published');
+    expect(unmeasured.verdict).toBeNull();
+    expect(unmeasured.thesis).toContain('published no return to measure');
+  });
+
+  it('a multiple under 1.00x is a risk with or without a target, and is said once', () => {
+    const m = CASES.find((c) => c.name === 'no_target_and_the_equity_does_not_come_back')!.metrics;
+    expect(buildRecommendation(m)!.risks[0]).toBe('Equity multiple of 0.54x returns less than the equity invested.');
+    const withTarget = buildRecommendation({ ...m, targetMoic: 1.3 })!.risks.filter((r) => /Equity multiple/.test(r));
+    expect(withTarget).toEqual(['Equity multiple of 0.54x is below the 1.30x target.']);
+  });
+
+  it('a Year-1 NOI of zero or less covers no debt service: never a clean Proceed (review, 2026-12-17)', () => {
+    const rec = recOf('targets_met_on_a_negative_year_one_noi');
+    expect(rec.verdict).toBe('Proceed with Conditions');
+    expect(rec.thesis).toContain('but does not cover Year-1 debt service; that should');
+    expect(rec.risks[0]).toMatch(/^Year-1 NOI after the FF&E reserve is zero or negative/);
+    // All-equity: there is no debt service to cover.
+    const m = CASES.find((c) => c.name === 'targets_met_on_a_negative_year_one_noi')!.metrics;
+    expect(buildRecommendation({ ...m, loanAmount: 0, debtYield: null })!.verdict).toBe('Proceed');
+  });
+
+  it('every strength is listed; a figure beside its line prints the decimal that places it', () => {
+    const all = recOf('every_strength_is_listed_and_none_is_dropped').highlights;
+    expect(all).toHaveLength(7);
+    expect(all[6]).toBe('Year-1 debt yield of 12.0% on the loan.');
+    expect(recOf('just_under_both_coverage_lines').risks.slice(0, 2)).toEqual([
+      'Year-1 DSCR of 1.297x is tight; a NOI shortfall would pressure debt service.',
+      'Debt yield of 9.96% is thin — refinance risk if rates stay elevated at exit.',
+    ]);
+    const under = recOf('a_target_under_one_is_met_but_the_equity_does_not_come_back');
+    expect(under.highlights.join(' ')).not.toMatch(/Equity multiple/);
+    expect(under.risks).toContain('Equity multiple of 0.95x returns less than the equity invested.');
+  });
+
+  it('a multiple a hair under 1.00x has one spelling in the thesis and the risk', () => {
+    const rec = recOf('a_hair_under_one_prints_one_way');
+    expect(rec.thesis).toContain('a 0.997x equity multiple');
+    expect(rec.risks).toContain('Equity multiple of 0.997x returns less than the equity invested.');
+  });
+
+  it('FON-138: a near miss never prints the same figure on both sides', () => {
+    const rec = recOf('near_miss_prints_the_decimal_that_tells_them_apart');
+    expect(rec.thesis).toContain('underwrites to a 14.96% levered IRR and a 1.797x equity multiple');
+    expect(rec.risks.slice(0, 2)).toEqual([
+      'Levered IRR of 14.96% is below the 15.00% target.',
+      'Equity multiple of 1.797x is below the 1.800x target.',
+    ]);
+  });
+
+  it('FON-138: the assessment line shows a target only beside a figure that has one', () => {
+    const k = CASES[0].metrics;
+    expect(assessmentLine(k)).toBe('Levered IRR 6.6% · Equity multiple 1.36x · DSCR 0.62x');
+    expect(assessmentLine({ ...k, targetIrr: 0.15 })).toBe('Levered IRR 6.6% vs. 15.0% target · Equity multiple 1.36x · DSCR 0.62x');
+  });
+
+  it('FON-139: highlights carry no shortfall, and no point sits in both lists', () => {
+    for (const c of CASES) {
+      const rec = buildRecommendation(c.metrics);
+      if (!rec) continue;
+      expect(rec.highlights.join(' ')).not.toMatch(/below|thin|tight|does not|returns \d/);
+      const topics: [string, RegExp][] = [
+        ['irr', /^Levered IRR/], ['multiple', /^Equity multiple/], ['dscr', /DSCR/], ['debt yield', /debt yield/i], ['Year 1 occupancy', /Year 1 .*occupancy/],
+      ];
+      for (const [topic, re] of topics) {
+        const both = rec.highlights.some((h) => re.test(h)) && rec.risks.some((r) => re.test(r));
+        expect(both, `${c.name}: ${topic}`).toBe(false);
+      }
+    }
+  });
+
+  it('FON-130: the in-place pair is the STR trailing twelve when both figures are stated, else the T-12 P&L', () => {
+    expect(inPlacePair({ occupancy: 0.829, adr: 233.4, basis: 'str_ttm' }, 0.832, 232.77)).toEqual({ t12Occupancy: 0.829, t12Adr: 233.4, t12Source: 'str_ttm' });
+    expect(inPlacePair({ occupancy: 0.829, adr: null, basis: 'str_ttm' }, 0.832, 232.77)).toEqual({ t12Occupancy: 0.832, t12Adr: 232.77, t12Source: 'pnl' });
+    expect(inPlacePair(null, 0.832, 232.77).t12Source).toBe('pnl');
+    expect(inPlacePair(null, null, 232.77).t12Source).toBeNull();
+    // Not answered yet: no sentence, rather than one that changes source.
+    expect(inPlacePair(undefined, 0.832, 232.77)).toEqual({ t12Occupancy: null, t12Adr: null, t12Source: null });
   });
 
   it('omits the hold clause when the returns engine published no hold (review pass 4, F26)', () => {
     const noHold = CASES.find((c) => c.name === 'irr_only_no_cap_no_basis_fallback_risks')!;
     expect(noHold.metrics.holdYears).toBeNull();
-    const rec = buildRecommendation(noHold.metrics)!;
-    expect(rec.thesis).toBe(
-      'The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.',
-    );
-    expect(rec.highlights[0]).toBe('Levered IRR of 9.0% sits below a 15% target.');
+    const rec = buildRecommendation({ ...noHold.metrics, targetIrr: 0.08 })!;
+    expect(rec.thesis).toBe('The deal underwrites to a 9.0% levered IRR. The deal meets its target of an 8.0% levered IRR.');
+    expect(rec.highlights[0]).toBe('Levered IRR of 9.0% meets the 8.0% target.');
     expect(JSON.stringify(rec)).not.toMatch(/\d-year hold/);
   });
 

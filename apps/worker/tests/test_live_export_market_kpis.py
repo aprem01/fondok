@@ -68,6 +68,20 @@ async def test_deck_kpis_equal_the_overview_figure_on_a_stated_line_with_a_revpa
     assert raw is not None and f"{raw[0] * 100:.1f}%" != kpis["Subject T-12 occupancy"]
 
 
+async def test_fon130_the_memo_takes_the_same_trailing_pair_the_slide_prints(monkeypatch) -> None:
+    """``trailing_pair`` carries the read's unrounded figures and basis, and stays empty with no basis."""
+    blend = market_api.MarketTtmBlendBlock.of(_blend())
+    _patch(monkeypatch, rows=KIMPTON_MONTHS, blend=blend)
+    pair: dict = {}
+    await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach", trailing_pair=pair)  # type: ignore[arg-type]
+    occ, adr, basis = market_api.resolve_trailing_12(blend, KIMPTON_MONTHS)
+    assert pair == {"occupancy": occ, "adr": adr, "basis": basis} and basis == "str_ttm"
+    _patch(monkeypatch, rows=[], blend=None)
+    none: dict = {}
+    await live_payload._market_kpis(None, DEAL, TENANT, city="Miami Beach", trailing_pair=none)  # type: ignore[arg-type]
+    assert none == {}
+
+
 async def test_deck_kpis_use_the_complete_month_mean_when_no_line_is_stated(monkeypatch) -> None:
     rows = [_revpar_only("2024-09", 140.0), _revpar_only("2024-10", 150.0), *KIMPTON_MONTHS]
     _patch(monkeypatch, rows=rows, blend=None)

@@ -1,7 +1,7 @@
 {
   "cases": [
     {
-      "name": "kimpton_b67_do_not_proceed_held_index",
+      "name": "kimpton_b67_no_target_held_index",
       "metrics": {
         "propertyName": "Fixture Hotel",
         "location": null,
@@ -23,6 +23,9 @@
         "occupancy": 0.6982,
         "t12Occupancy": 0.8321,
         "t12Adr": 232.77,
+        "t12Source": "pnl",
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": 0.06596549323317713,
         "unleveredIrr": 0.068062224347751,
         "equityMultiple": 1.358321363590246,
@@ -41,28 +44,24 @@
         "hasModel": true
       },
       "expected": {
-        "verdict": "Do Not Proceed",
-        "tone": "red",
-        "thesis": "At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold, entering on a 6.8% entry cap against $2.5M of entry NOI (Year 1 with no closure or displacement · before FF&E reserve), not the $1.6M projected Year-1 NOI. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
         "highlights": [
-          "Levered IRR of 6.6% sits below a 15% target over a 5-year hold.",
-          "Equity multiple of 1.36x returns 1.36× invested capital across the hold.",
           "Entry basis of $276K/key ($36.4M total).",
-          "Year-1 DSCR of 0.62x provides thin debt-service coverage.",
           "Year 1 RevPAR of $175 at 70% occupancy ($251 ADR).",
           "In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L."
         ],
         "risks": [
-          "Levered IRR of 6.6% is below our return hurdle — limited margin for underwriting slippage.",
-          "Year-1 DSCR of 0.62x is tight; a NOI shortfall would pressure debt service.",
+          "Year-1 DSCR of 0.62x does not cover debt service; a reserve or more equity has to carry the gap.",
+          "Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit.",
           "Business plan requires $6.3M of renovation — execution, timing, and displacement risk to the ramp.",
-          "Pro forma assumes an 8.3% revenue CAGR — a softer demand environment compresses returns.",
-          "Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit."
+          "Pro forma assumes an 8.3% revenue CAGR — a softer demand environment compresses returns."
         ]
       }
     },
     {
-      "name": "proceed_projected_year1_ample_coverage",
+      "name": "proceed_both_targets_met_full_house",
       "metrics": {
         "propertyName": "Fixture Hotel",
         "location": null,
@@ -84,6 +83,9 @@
         "occupancy": 0.8,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.15,
+        "targetMoic": 1.8,
         "leveredIrr": 0.182,
         "unleveredIrr": null,
         "equityMultiple": 2.05,
@@ -104,13 +106,14 @@
       "expected": {
         "verdict": "Proceed",
         "tone": "green",
-        "thesis": "At an $81.0M basis ($405K/key), the deal underwrites to an 18.2% levered IRR and a 2.05x equity multiple over a 7-year hold, entering on an 8.0% entry cap against $6.5M of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
+        "thesis": "At an $81.0M basis ($405K/key), the deal underwrites to an 18.2% levered IRR and a 2.05x equity multiple over a 7-year hold, entering on an 8.0% entry cap against $6.5M of Year-1 NOI. The deal meets its targets of a 15.0% levered IRR and a 1.80x equity multiple.",
         "highlights": [
-          "Levered IRR of 18.2% clears a 15% target over a 7-year hold.",
-          "Equity multiple of 2.05x returns 2.05× invested capital across the hold.",
+          "Levered IRR of 18.2% meets the 15.0% target over a 7-year hold.",
+          "Equity multiple of 2.05x meets the 1.80x target.",
           "Entry basis of $405K/key ($81.0M total).",
-          "Year-1 DSCR of 1.62x provides ample debt-service coverage.",
-          "Year 1 RevPAR of $310 at 80% occupancy ($388 ADR)."
+          "Year-1 DSCR of 1.62x covers debt service with a 62% cushion.",
+          "Year 1 RevPAR of $310 ($388 ADR).",
+          "Year-1 debt yield of 11.2% on the loan."
         ],
         "risks": [
           "Year 1 occupancy of 80% leaves limited occupancy upside; RevPAR growth must come from ADR.",
@@ -120,7 +123,7 @@
       }
     },
     {
-      "name": "conditions_earlier_run_basis_no_dscr",
+      "name": "conditions_irr_met_multiple_missed_earlier_run_basis_no_dscr",
       "metrics": {
         "propertyName": "Fixture Hotel",
         "location": null,
@@ -142,6 +145,9 @@
         "occupancy": 0.7375,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.13,
+        "targetMoic": 1.8,
         "leveredIrr": 0.138,
         "unleveredIrr": null,
         "equityMultiple": 1.55,
@@ -162,18 +168,16 @@
       "expected": {
         "verdict": "Proceed with Conditions",
         "tone": "amber",
-        "thesis": "At an $18.3M basis ($183K/key), the deal underwrites to a 13.8% levered IRR and a 1.55x equity multiple over a 5-year hold, entering on a 7.1% entry cap against $1.3M of entry NOI (Entry NOI from a model run before the entry basis · re-run the model). Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "thesis": "At an $18.3M basis ($183K/key), the deal underwrites to a 13.8% levered IRR and a 1.55x equity multiple over a 5-year hold, entering on a 7.1% entry cap against $1.3M of entry NOI (Entry NOI from a model run before the entry basis · re-run the model). The deal meets its target of a 13.0% levered IRR but misses its target of a 1.80x equity multiple; that should be resolved before committing.",
         "highlights": [
-          "Levered IRR of 13.8% approaches a 15% target over a 5-year hold.",
-          "Equity multiple of 1.55x returns 1.55× invested capital across the hold.",
+          "Levered IRR of 13.8% meets the 13.0% target over a 5-year hold.",
           "Entry basis of $183K/key ($18.3M total).",
-          "Year 1 RevPAR of $118 at 74% occupancy ($160 ADR).",
-          "Year-1 debt yield of 9.5%."
+          "Year 1 RevPAR of $118 at 74% occupancy ($160 ADR)."
         ],
         "risks": [
-          "Levered IRR of 13.8% is near the low end of our return hurdle — limited margin for underwriting slippage.",
-          "Business plan requires $1.1M of renovation — execution, timing, and displacement risk to the ramp.",
-          "Debt yield of 9.5% is thin — refinance risk if rates stay elevated at exit."
+          "Equity multiple of 1.55x is below the 1.80x target.",
+          "Debt yield of 9.5% is thin — refinance risk if rates stay elevated at exit.",
+          "Business plan requires $1.1M of renovation — execution, timing, and displacement risk to the ramp."
         ]
       }
     },
@@ -200,6 +204,9 @@
         "occupancy": 0.682,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": 0.09,
         "unleveredIrr": null,
         "equityMultiple": null,
@@ -218,15 +225,13 @@
         "hasModel": true
       },
       "expected": {
-        "verdict": "Do Not Proceed",
-        "tone": "red",
-        "thesis": "The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.",
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The deal underwrites to a 9.0% levered IRR. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
         "highlights": [
-          "Levered IRR of 9.0% sits below a 15% target.",
           "Year 1 RevPAR of $96 at 68% occupancy ($140 ADR)."
         ],
         "risks": [
-          "Levered IRR of 9.0% is below our return hurdle — limited margin for underwriting slippage.",
           "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
           "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
         ]
@@ -255,6 +260,9 @@
         "occupancy": 0.5,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": 0.151,
         "unleveredIrr": null,
         "equityMultiple": 1.81,
@@ -273,15 +281,14 @@
         "hasModel": true
       },
       "expected": {
-        "verdict": "Proceed",
-        "tone": "green",
-        "thesis": "At an $11.0M basis ($110K/key), the deal underwrites to a 15.1% levered IRR and a 1.81x equity multiple over a 3-year hold, entering on a 0.0% entry cap against $0 of Year-1 NOI. Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.",
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "At an $11.0M basis ($110K/key), the deal underwrites to a 15.1% levered IRR and a 1.81x equity multiple over a 3-year hold, entering on a 0.0% entry cap against $0 of Year-1 NOI. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
         "highlights": [
-          "Levered IRR of 15.1% clears a 15% target over a 3-year hold.",
-          "Equity multiple of 1.81x returns 1.81× invested capital across the hold.",
           "Entry basis of $110K/key ($11.0M total).",
-          "Year-1 DSCR of 1.31x provides solid debt-service coverage.",
-          "Year 1 RevPAR of $80 at 50% occupancy ($160 ADR)."
+          "Year-1 DSCR of 1.31x covers debt service with a 31% cushion.",
+          "Year 1 RevPAR of $80 at 50% occupancy ($160 ADR).",
+          "Year-1 debt yield of 10.0% on the loan."
         ],
         "risks": [
           "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
@@ -312,6 +319,9 @@
         "occupancy": null,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": 0.125,
         "unleveredIrr": null,
         "equityMultiple": 1.42,
@@ -330,20 +340,16 @@
         "hasModel": true
       },
       "expected": {
-        "verdict": "Proceed with Conditions",
-        "tone": "amber",
-        "thesis": "The deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The deal underwrites to a 12.5% levered IRR and a 1.42x equity multiple over a 10-year hold. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
         "highlights": [
-          "Levered IRR of 12.5% approaches a 15% target over a 10-year hold.",
-          "Equity multiple of 1.42x returns 1.42× invested capital across the hold.",
-          "Year-1 DSCR of 1.25x provides thin debt-service coverage.",
-          "Year 1 RevPAR of $142.",
-          "Year-1 debt yield of 9.0%."
+          "Year 1 RevPAR of $142."
         ],
         "risks": [
-          "Levered IRR of 12.5% is near the low end of our return hurdle — limited margin for underwriting slippage.",
           "Year-1 DSCR of 1.25x is tight; a NOI shortfall would pressure debt service.",
-          "Debt yield of 9.0% is thin — refinance risk if rates stay elevated at exit."
+          "Debt yield of 9.0% is thin — refinance risk if rates stay elevated at exit.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple."
         ]
       }
     },
@@ -370,6 +376,9 @@
         "occupancy": 0.714,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": 0.14,
         "unleveredIrr": null,
         "equityMultiple": 1.6,
@@ -388,21 +397,768 @@
         "hasModel": true
       },
       "expected": {
-        "verdict": "Proceed with Conditions",
-        "tone": "amber",
-        "thesis": "The deal underwrites to a 14.0% levered IRR and a 1.60x equity multiple over a 5-year hold. Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.",
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The deal underwrites to a 14.0% levered IRR and a 1.60x equity multiple over a 5-year hold. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
         "highlights": [
-          "Levered IRR of 14.0% approaches a 15% target over a 5-year hold.",
-          "Equity multiple of 1.60x returns 1.60× invested capital across the hold.",
-          "Year-1 DSCR of 1.25x provides thin debt-service coverage.",
           "Year 1 RevPAR of $150 at 71% occupancy ($210 ADR).",
-          "Year-1 debt yield of 10.0% clears typical lender floors."
+          "Year-1 debt yield of 10.0% on the loan."
         ],
         "risks": [
-          "Levered IRR of 14.0% is near the low end of our return hurdle — limited margin for underwriting slippage.",
           "Year-1 DSCR of 1.25x is tight; a NOI shortfall would pressure debt service.",
           "Business plan requires $2.0M of renovation — execution, timing, and displacement risk to the ramp.",
           "Pro forma assumes a 4.0% revenue CAGR — a softer demand environment compresses returns."
+        ]
+      }
+    },
+    {
+      "name": "do_not_proceed_only_target_missed_str_ttm",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": 36400000,
+        "pricePerKey": 275758,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": 175,
+        "adr": 251,
+        "occupancy": 0.698,
+        "t12Occupancy": 0.829,
+        "t12Adr": 233.4,
+        "t12Source": "str_ttm",
+        "targetIrr": 0.15,
+        "targetMoic": null,
+        "leveredIrr": 0.066,
+        "unleveredIrr": null,
+        "equityMultiple": 1.36,
+        "dscr": 0.62,
+        "debtYield": 0.049,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": 6300000,
+        "revenueCagr": 0.0834,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Do Not Proceed",
+        "tone": "red",
+        "thesis": "At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR and a 1.36x equity multiple over a 5-year hold. The deal misses its target of a 15.0% levered IRR; it should be repriced or restructured before it can be advanced.",
+        "highlights": [
+          "Entry basis of $276K/key ($36.4M total).",
+          "Year 1 RevPAR of $175 at 70% occupancy ($251 ADR).",
+          "In-place (T-12) occupancy of 83% at $233 ADR, per the STR TTM."
+        ],
+        "risks": [
+          "Levered IRR of 6.6% is below the 15.0% target.",
+          "Year-1 DSCR of 0.62x does not cover debt service; a reserve or more equity has to carry the gap.",
+          "Debt yield of 4.9% is thin — refinance risk if rates stay elevated at exit.",
+          "Business plan requires $6.3M of renovation — execution, timing, and displacement risk to the ramp.",
+          "Pro forma assumes an 8.3% revenue CAGR — a softer demand environment compresses returns."
+        ]
+      }
+    },
+    {
+      "name": "both_targets_missed_monthly_average",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": 130,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": 0.75,
+        "t12Adr": 180,
+        "t12Source": "monthly_average",
+        "targetIrr": 0.18,
+        "targetMoic": 2,
+        "leveredIrr": 0.11,
+        "unleveredIrr": null,
+        "equityMultiple": 1.5,
+        "dscr": 1.1,
+        "debtYield": 0.08,
+        "equity": null,
+        "holdYears": 8,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Do Not Proceed",
+        "tone": "red",
+        "thesis": "The deal underwrites to an 11.0% levered IRR and a 1.50x equity multiple over an 8-year hold. The deal misses its targets of an 18.0% levered IRR and a 2.00x equity multiple; it should be repriced or restructured before it can be advanced.",
+        "highlights": [
+          "Year 1 RevPAR of $130.",
+          "In-place (T-12) occupancy of 75% at $180 ADR, per the mean of 12 complete STR rows."
+        ],
+        "risks": [
+          "Levered IRR of 11.0% is below the 18.0% target.",
+          "Equity multiple of 1.50x is below the 2.00x target.",
+          "Year-1 DSCR of 1.10x is tight; a NOI shortfall would pressure debt service.",
+          "Debt yield of 8.0% is thin — refinance risk if rates stay elevated at exit."
+        ]
+      }
+    },
+    {
+      "name": "targets_met_but_debt_service_uncovered",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.12,
+        "targetMoic": 1.7,
+        "leveredIrr": 0.16,
+        "unleveredIrr": null,
+        "equityMultiple": 1.9,
+        "dscr": 0.996,
+        "debtYield": 0.06,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed with Conditions",
+        "tone": "amber",
+        "thesis": "The deal underwrites to a 16.0% levered IRR and a 1.90x equity multiple over a 5-year hold. The deal meets its targets of a 12.0% levered IRR and a 1.70x equity multiple but does not cover Year-1 debt service (0.996x); that should be resolved before committing.",
+        "highlights": [
+          "Levered IRR of 16.0% meets the 12.0% target over a 5-year hold.",
+          "Equity multiple of 1.90x meets the 1.70x target."
+        ],
+        "risks": [
+          "Year-1 DSCR of 0.996x does not cover debt service; a reserve or more equity has to carry the gap.",
+          "Debt yield of 6.0% is thin — refinance risk if rates stay elevated at exit.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple."
+        ]
+      }
+    },
+    {
+      "name": "one_target_met_the_other_has_no_figure",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.12,
+        "targetMoic": 1.7,
+        "leveredIrr": 0.16,
+        "unleveredIrr": null,
+        "equityMultiple": null,
+        "dscr": 1.4,
+        "debtYield": null,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed with Conditions",
+        "tone": "amber",
+        "thesis": "The deal underwrites to a 16.0% levered IRR over a 5-year hold. The deal meets its target of a 12.0% levered IRR but has no figure for its other target; that should be resolved before committing.",
+        "highlights": [
+          "Levered IRR of 16.0% meets the 12.0% target over a 5-year hold.",
+          "Year-1 DSCR of 1.40x covers debt service with a 40% cushion."
+        ],
+        "risks": [
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "target_set_but_no_return_published",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": 120,
+        "adr": 200,
+        "occupancy": 0.6,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.12,
+        "targetMoic": null,
+        "leveredIrr": null,
+        "unleveredIrr": null,
+        "equityMultiple": null,
+        "dscr": null,
+        "debtYield": null,
+        "equity": null,
+        "holdYears": null,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The run published no return to measure against the target on the Investment Profile, so the model gives no verdict.",
+        "highlights": [
+          "Year 1 RevPAR of $120 at 60% occupancy ($200 ADR)."
+        ],
+        "risks": [
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "near_miss_prints_the_decimal_that_tells_them_apart",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.15,
+        "targetMoic": 1.8,
+        "leveredIrr": 0.1496,
+        "unleveredIrr": null,
+        "equityMultiple": 1.797,
+        "dscr": 1.3,
+        "debtYield": 0.1,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Do Not Proceed",
+        "tone": "red",
+        "thesis": "The deal underwrites to a 14.96% levered IRR and a 1.797x equity multiple over a 5-year hold. The deal misses its targets of a 15.00% levered IRR and a 1.800x equity multiple; it should be repriced or restructured before it can be advanced.",
+        "highlights": [
+          "Year-1 DSCR of 1.30x covers debt service with a 30% cushion.",
+          "Year-1 debt yield of 10.0% on the loan."
+        ],
+        "risks": [
+          "Levered IRR of 14.96% is below the 15.00% target.",
+          "Equity multiple of 1.797x is below the 1.800x target.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple."
+        ]
+      }
+    },
+    {
+      "name": "exactly_on_target_meets_it",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.15,
+        "targetMoic": 1.8,
+        "leveredIrr": 0.15,
+        "unleveredIrr": null,
+        "equityMultiple": 1.799999999999,
+        "dscr": 1,
+        "debtYield": null,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed",
+        "tone": "green",
+        "thesis": "The deal underwrites to a 15.0% levered IRR and a 1.80x equity multiple over a 5-year hold. The deal meets its targets of a 15.0% levered IRR and a 1.80x equity multiple.",
+        "highlights": [
+          "Levered IRR of 15.0% meets the 15.0% target over a 5-year hold.",
+          "Equity multiple of 1.80x meets the 1.80x target."
+        ],
+        "risks": [
+          "Year-1 DSCR of 1.00x is tight; a NOI shortfall would pressure debt service.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "no_target_and_the_equity_does_not_come_back",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
+        "leveredIrr": -0.124,
+        "unleveredIrr": null,
+        "equityMultiple": 0.54,
+        "dscr": 1.26,
+        "debtYield": 0.098,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The deal underwrites to a -12.4% levered IRR and a 0.54x equity multiple over a 5-year hold. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
+        "highlights": [],
+        "risks": [
+          "Equity multiple of 0.54x returns less than the equity invested.",
+          "Year-1 DSCR of 1.26x is tight; a NOI shortfall would pressure debt service.",
+          "Debt yield of 9.8% is thin — refinance risk if rates stay elevated at exit."
+        ]
+      }
+    },
+    {
+      "name": "targets_met_on_a_negative_year_one_noi",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": 0.12,
+        "targetMoic": 1.7,
+        "leveredIrr": 0.16,
+        "unleveredIrr": null,
+        "equityMultiple": 1.9,
+        "dscr": null,
+        "debtYield": -0.012,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": 20000000,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed with Conditions",
+        "tone": "amber",
+        "thesis": "The deal underwrites to a 16.0% levered IRR and a 1.90x equity multiple over a 5-year hold. The deal meets its targets of a 12.0% levered IRR and a 1.70x equity multiple but does not cover Year-1 debt service; that should be resolved before committing.",
+        "highlights": [
+          "Levered IRR of 16.0% meets the 12.0% target over a 5-year hold.",
+          "Equity multiple of 1.90x meets the 1.70x target."
+        ],
+        "risks": [
+          "Year-1 NOI after the FF&E reserve is zero or negative, so it covers none of the debt service; a reserve or more equity has to carry the gap.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "every_strength_is_listed_and_none_is_dropped",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": 20000000,
+        "pricePerKey": 200000,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": 150,
+        "adr": 200,
+        "occupancy": 0.75,
+        "t12Occupancy": 0.74,
+        "t12Adr": 198,
+        "t12Source": "pnl",
+        "targetIrr": 0.12,
+        "targetMoic": 1.7,
+        "leveredIrr": 0.16,
+        "unleveredIrr": null,
+        "equityMultiple": 1.9,
+        "dscr": 1.5,
+        "debtYield": 0.12,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed",
+        "tone": "green",
+        "thesis": "At a $20.0M basis ($200K/key), the deal underwrites to a 16.0% levered IRR and a 1.90x equity multiple over a 5-year hold. The deal meets its targets of a 12.0% levered IRR and a 1.70x equity multiple.",
+        "highlights": [
+          "Levered IRR of 16.0% meets the 12.0% target over a 5-year hold.",
+          "Equity multiple of 1.90x meets the 1.70x target.",
+          "Entry basis of $200K/key ($20.0M total).",
+          "Year-1 DSCR of 1.50x covers debt service with a 50% cushion.",
+          "Year 1 RevPAR of $150 at 75% occupancy ($200 ADR).",
+          "In-place (T-12) occupancy of 74% at $198 ADR, per the T-12 P&L.",
+          "Year-1 debt yield of 12.0% on the loan."
+        ],
+        "risks": [
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "just_under_both_coverage_lines",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
+        "leveredIrr": 0.12,
+        "unleveredIrr": null,
+        "equityMultiple": 1.6,
+        "dscr": 1.297,
+        "debtYield": 0.0996,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": null,
+        "tone": "neutral",
+        "thesis": "The deal underwrites to a 12.0% levered IRR and a 1.60x equity multiple over a 5-year hold. No return target is set on the Investment Profile, so the model gives the figures without a verdict.",
+        "highlights": [],
+        "risks": [
+          "Year-1 DSCR of 1.297x is tight; a NOI shortfall would pressure debt service.",
+          "Debt yield of 9.96% is thin — refinance risk if rates stay elevated at exit.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple."
+        ]
+      }
+    },
+    {
+      "name": "a_target_under_one_is_met_but_the_equity_does_not_come_back",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": 0.9,
+        "leveredIrr": -0.01,
+        "unleveredIrr": null,
+        "equityMultiple": 0.95,
+        "dscr": 1.4,
+        "debtYield": null,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed",
+        "tone": "green",
+        "thesis": "The deal underwrites to a -1.0% levered IRR and a 0.95x equity multiple over a 5-year hold. The deal meets its target of a 0.90x equity multiple.",
+        "highlights": [
+          "Year-1 DSCR of 1.40x covers debt service with a 40% cushion."
+        ],
+        "risks": [
+          "Equity multiple of 0.95x returns less than the equity invested.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
+        ]
+      }
+    },
+    {
+      "name": "a_hair_under_one_prints_one_way",
+      "metrics": {
+        "propertyName": "Fixture Hotel",
+        "location": null,
+        "propertyType": null,
+        "keys": 132,
+        "purchasePrice": null,
+        "pricePerKey": null,
+        "noi": null,
+        "capRate": null,
+        "capNa": null,
+        "capOnRunRate": false,
+        "entryBasis": "held_index",
+        "entryNoi": null,
+        "inPlaceCap": null,
+        "t12Ebitda": null,
+        "t12OutOfDate": null,
+        "revpar": null,
+        "adr": null,
+        "occupancy": null,
+        "t12Occupancy": null,
+        "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": 0.9,
+        "leveredIrr": 0.001,
+        "unleveredIrr": null,
+        "equityMultiple": 0.997,
+        "dscr": 1.4,
+        "debtYield": null,
+        "equity": null,
+        "holdYears": 5,
+        "renovation": null,
+        "revenueCagr": null,
+        "totalRevenue": null,
+        "totalCost": null,
+        "loanAmount": null,
+        "interestRate": null,
+        "noiMargin": null,
+        "exitValue": null,
+        "hasModel": true
+      },
+      "expected": {
+        "verdict": "Proceed",
+        "tone": "green",
+        "thesis": "The deal underwrites to a 0.1% levered IRR and a 0.997x equity multiple over a 5-year hold. The deal meets its target of a 0.90x equity multiple.",
+        "highlights": [
+          "Year-1 DSCR of 1.40x covers debt service with a 40% cushion."
+        ],
+        "risks": [
+          "Equity multiple of 0.997x returns less than the equity invested.",
+          "Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.",
+          "Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma."
         ]
       }
     },
@@ -429,6 +1185,9 @@
         "occupancy": null,
         "t12Occupancy": null,
         "t12Adr": null,
+        "t12Source": null,
+        "targetIrr": null,
+        "targetMoic": null,
         "leveredIrr": null,
         "unleveredIrr": null,
         "equityMultiple": null,

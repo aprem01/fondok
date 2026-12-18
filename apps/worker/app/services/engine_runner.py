@@ -127,6 +127,7 @@ from ..engines.comp_sales import (
     cap_rate_fraction,
     exit_cap_from_comps,
 )
+from ..engines.entry_disclosure import EntryContext
 from ..engines.stabilization import resolve_stabilized_year_index
 from ..engines.timeline import RENOVATION_START_OFFSET_MONTHS
 from ..tenants import TenantDataPolicies, load_tenant_data_policy
@@ -135,6 +136,7 @@ from fondok_schemas.underwriting import (
     PIPDisplacement,
     RenovationDisplacementPeriod,
     RevenueEngineInput,
+    RevenueProjectionYear,
     RevenueSegment,
     GrowthYear,
     ToplineDrivers,
@@ -519,6 +521,8 @@ DATA_POLICY_KEY = "__data_policy__"
 #: FON-116 / FON-117 — the loader-level ``topline_status`` block (served by
 #: ``GET /deals/{id}/assumption_sources``; ``services.topline``).
 TOPLINE_STATUS_KEY = "__topline_status__"
+#: FON-130 — the twelve-month basis statement's own revenue total and expense lines.
+T12_STATEMENT_KEY = "__t12_statement__"
 #: FON-116 staged rollout (temporary) — the topline mode the loader ran and
 #: the growth-only per-year growth record, for the revenue input builder.
 TOPLINE_MODE_KEY = "__topline_mode__"
@@ -2870,6 +2874,19 @@ async def _load_engine_inputs(
         # public ``assumption_sources.values`` (Phase 2.1 snapshot).
         if year_one.twelve and year_one.stated.get("ebitda") is not None:
             base["__t12_ebitda__"] = year_one.stated["ebitda"]
+        # FON-130 — the statement's own lines, for the sentences under the Entry
+        # NOI and on the T-12 NOI: what the T-12 paid in management fee, and
+        # whether its stated NOI foots. Never a fill, never an override.
+        if year_one.twelve:
+            base[T12_STATEMENT_KEY] = {
+                "total_revenue": year_one.stated.get("total_revenue"),
+                "fb_revenue": year_one.revenue.get("fb_revenue"),
+                "other_revenue": year_one.revenue.get("other_revenue"),
+                "lines": dict(year_one.expense),
+                # The statement's own pair, in either topline mode: never the
+                # loader's merged actuals, which fill a missing line from another year.
+                "level": _t12_reference(year_one.revenue, {}),
+            }
         if _closed_months_for(base) > 0 and year_one.twelve and year_one.period_end:
             base["t12_period_end"] = year_one.period_end
             base["t12_months_before_close"] = _t12_months_before_close(
@@ -9059,10 +9076,55 @@ def _entry_topline(topline: ToplineDrivers | None, hold_years: int) -> ToplineDr
     return topline.model_copy(update=update)
 
 
+def _entry_context(
+    base: dict[str, Any], topline: ToplineDrivers | None, entry_year: RevenueProjectionYear
+) -> EntryContext:
+    """FON-130 — the facts behind the sentences under the Entry NOI. The index is
+    claimed only when BOTH entry-year metrics are today's index × the benchmark's
+    own Year 1 level, checked by arithmetic: an explicit Year 1 value, a missing
+    index, the 95% occupancy cap or a RevPAR uplift each leave it unsaid."""
+    statement = base.get(T12_STATEMENT_KEY) or {}
+    t12 = statement.get("level")
+    fee_source = (base.get("__sources__") or {}).get("mgmt_fee_pct")
+    facts: dict[str, Any] = {}
+    bench = next((b for b in topline.benchmark_by_year if b.year == 1), None) if topline is not None else None
+    if topline is not None and bench is not None and topline.benchmark_level != "none":
+        occ, adr = topline.start_index_occ, topline.start_index_adr
+        held = (
+            occ is not None and adr is not None and bench.occupancy is not None and bench.adr is not None
+            and math.isclose(entry_year.occupancy, bench.occupancy * occ / 100.0, rel_tol=1e-6)
+            and math.isclose(entry_year.adr, bench.adr * adr / 100.0, rel_tol=1e-6)
+        )
+        if held:
+            facts = {
+                "index_occ": occ,
+                "index_adr": adr,
+                "benchmark": topline.benchmark_level.replace("_", " "),
+                "benchmark_grown": any(
+                    g.year == 1 and (g.occupancy_growth or g.adr_growth) for g in topline.growth_by_year
+                ),
+            }
+    return EntryContext(
+        entry_occupancy=entry_year.occupancy,
+        entry_adr=entry_year.adr,
+        t12_occupancy=t12.occupancy if t12 is not None else None,
+        t12_adr=t12.adr if t12 is not None else None,
+        fee_contractual=fee_source == SOURCE_MANAGEMENT_AGREEMENT,
+        fee_pct_analyst=fee_source == SOURCE_ANALYST_OVERRIDE,
+        fee_pct_portfolio=fee_source == SOURCE_PORTFOLIO_PNL,
+        t12_statement=bool(statement),
+        t12_total_revenue=statement.get("total_revenue"),
+        t12_fb_revenue=statement.get("fb_revenue"),
+        t12_other_revenue=statement.get("other_revenue"),
+        t12_lines=statement.get("lines") or {},
+        **facts,
+    )
+
+
 def _entry_basis(
     deal_id: str, base: dict[str, Any], accumulated: dict[str, BaseModel]
-) -> tuple[FBRevenueOutput | None, FBRevenueYear | None]:
-    """``(entry_revenue, seed_year_one)`` for ``ExpenseEngineInput``.
+) -> tuple[FBRevenueOutput | None, FBRevenueYear | None, EntryContext]:
+    """``(entry_revenue, seed_year_one, entry_context)`` for ``ExpenseEngineInput``.
 
     FON-122 (Sam, 2026-11-23) — the entry NOI's revenue is the deal's with the
     closure and every displacement lever off, built whenever anything suppresses
@@ -9080,16 +9142,19 @@ def _entry_basis(
     payload = _build_input_for("revenue", deal_id, base, accumulated)
     held = _entry_topline(payload.topline, payload.hold_years)
     if not closed and not displaced and held is None:
-        return None, None
+        return None, None, _entry_context(base, payload.topline, accumulated["revenue"].years[0])
+
+    entry_years: list[RevenueProjectionYear] = []
 
     def run(update: dict[str, Any]) -> FBRevenueOutput:
         revenue = RevenueEngine().run(payload.model_copy(update=update))
+        entry_years.append(revenue.years[0])  # the entry run is the last one made
         return FBRevenueEngine().run(_build_input_for("fb", deal_id, base, {"revenue": revenue}))
 
     undisplaced = run(_UNDISPLACED_REVENUE) if displaced or held is None else None
     entry = run({**_UNDISPLACED_REVENUE, "topline": held}) if held is not None else undisplaced
     seed = undisplaced.years[0] if displaced and undisplaced is not None else None
-    return entry, seed
+    return entry, seed, _entry_context(base, payload.topline, entry_years[-1])
 
 
 def _expense_revenue_basis(
@@ -9308,9 +9373,9 @@ def _build_input_for(
     if engine_name == "expense":
         expense_basis, open_shares, actual_revenue = _expense_revenue_basis(deal_id, base, accumulated)
         # FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry NOI's revenue: no
-        # closure, no displacement, Year 1 at the T-12's own index (no ramp),
+        # closure, no displacement, Year 1 at today's index (no ramp),
         # built when any of the three would move Year 1 (one path for all).
-        entry_revenue, seed_year_one = _entry_basis(deal_id, base, accumulated)
+        entry_revenue, seed_year_one, entry_context = _entry_basis(deal_id, base, accumulated)
         return ExpenseEngineInput(
             deal_id=deal_uuid,
             revenue=expense_basis["fb"],
@@ -9320,6 +9385,7 @@ def _build_input_for(
             # FON-122 — the basis statement's stated NOI before reserve (its
             # EBITDA line), for the in-place (T-12) cap; absent → no cap, never invented.
             t12_ebitda=_optional_float(base.get("__t12_ebitda__")),
+            entry_context=entry_context,
             actual_revenue=actual_revenue,
             actual_occupancy_by_year=_occupancy_by_year(accumulated) if actual_revenue is not None else None,
             entry_revenue=entry_revenue,

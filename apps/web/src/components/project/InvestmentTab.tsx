@@ -47,7 +47,7 @@ import RenovationBudgetSources from './RenovationBudgetSources';
 import PurchasePriceField, { type PurchasePriceRunner } from './PurchasePriceField';
 import CloseDateField, { closeDatePatch } from './CloseDateField';
 import { useDocuments } from '@/lib/hooks/useDocuments';
-import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryCapLabel, entryCapRefusalDefinition, entryNoiNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
+import { ENTRY_CAP_SUB, IN_PLACE_CAP_LABEL, IN_PLACE_CAP_MISSING, IN_PLACE_CAP_SUB, NOT_YET_OPEN, ON_EARLIER_RUN, ON_UNDISPLACED_YEAR_ONE, closedAtEntry, entryCapFallbackSub, entryCapLabel, entryCapRefusalDefinition, entryCapFormulaLine, entryNoiRowNote, inPlaceCap, missingIdentityInputs, resolvePurchasePrice } from '@/lib/purchasePrice';
 import RenovationDisplacementSchedule, {
   RENOVATION_SCHEDULE_KEY,
   parseRenovationSchedule,
@@ -64,6 +64,7 @@ import {
   InlineEditControls,
   inlineEditInputStyle,
 } from '@/components/design';
+import EntryNoiDisclosure from '@/components/project/EntryNoiDisclosure';
 import type { FieldUnit } from '@/lib/fieldValue';
 import {
   applyOverridePatch,
@@ -847,7 +848,7 @@ export default function InvestmentTab() {
             // ─── KPI tiles (5) — design/canonical `kpis` ──────────────
             const kpis = [
               { label: 'Total Cost Basis', value: mm(totalUses), sub: has(totalUsesPerKey) ? `${fmtCurrency(totalUsesPerKey)} / key` : '' },
-              // FON-122 — the entry cap on the entry NOI (Year 1 at T-12 occupancy and ADR, no displacement), and the in-place (T-12) cap beside it when the T-12 states one. QA round 6: "entry cap", the one name (it said "going-in").
+              // FON-122 — the entry cap on the entry NOI (Year 1, no closure or displacement), and the in-place (T-12) cap beside it when the T-12 states one. QA round 6: "entry cap", the one name (it said "going-in").
               { label: 'Purchase Price', value: mm(purchase), sub: has(entryCap) ? `${fmtPct(entryCap, 2)} entry cap${atEntry.normalized ? ` ${ON_UNDISPLACED_YEAR_ONE}` : atEntry.entryBasis === 'earlier_run' ? ` · ${ON_EARLIER_RUN}` : ''}${has(inPlace) ? ` · ${fmtPct(inPlace, 2)} in-place (T-12)` : ''}` : '' },
               // FON-101 — the tile names the source the budget is on (OM broker ·
               // PIP / CapEx document · analyst override) after the per-key figure.
@@ -889,7 +890,7 @@ export default function InvestmentTab() {
                 value: has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(entryNoi), link: { label: '→ P&L', tab: 'pl' },
                 // FON-44 — the headline NOI states its basis (full definition in Methodology);
                 // FON-122 — and that it is Year 1 with no closure and no displacement.
-                note: [wEntryNoi.basisConfirmed ? NOI_BEFORE_RESERVE_DEFINITION : null, entryNoiNote(atEntry)].filter(Boolean).join(' · ') || undefined,
+                note: entryNoiRowNote(atEntry, wEntryNoi.basisConfirmed ? NOI_BEFORE_RESERVE_DEFINITION : null) ?? undefined,
               },
               {
                 // QA round 6 (Sam, 2026-12-11; review F42) — ONE name for the entry cap: the row is
@@ -1233,9 +1234,13 @@ export default function InvestmentTab() {
             }[] = [
               {
                 title: 'Acquisition', note: `${TAB_LABEL.investment} owns these assumptions`, rows: acquisition,
-                formula: (!atEntry.closed && has(entryNoi) && has(entryCap) && has(purchase))
-                  ? `Entry NOI ${fmtCurrency(entryNoi)} ÷ Entry Cap ${fmtPct(entryCap, 2)} → Purchase Price ${fmtCurrency(purchase)}`
-                  : undefined,
+                // FON-147 — price in, cap out, on the entry NOI the cap was struck on (`atEntry.cap`),
+                // or the projected Year 1 when the run published no entry NOI (the cap's own fallback).
+                formula: capNa ? undefined : entryCapFormulaLine(
+                  atEntry.entryNoi ?? (atEntry.closed ? undefined : entryNoi), purchase, entryCap,
+                  { currency: (v) => fmtCurrency(v), pct: (v) => fmtPct(v, 2) },
+                ),
+                extra: <EntryNoiDisclosure outputs={outputs} style={{ marginTop: 8 }} />,
               },
               {
                 title: 'Exit / Reversion', note: 'One place for every exit assumption', rows: exit,

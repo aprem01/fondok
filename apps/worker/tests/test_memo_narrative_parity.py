@@ -2,8 +2,8 @@
 
 ``tests/fixtures/memo_narrative_parity.json`` is generated from the
 TypeScript rules (``apps/web/__tests__/memoNarrativeParity.test.ts``:
-``buildRecommendation`` over seven ``DealMetrics`` cases, case 0 being the
-Kimpton QA deal exactly as the live IC Memo tab rendered it on 2026-12-08).
+``buildRecommendation`` over its ``DealMetrics`` cases, case 0 being the
+Kimpton QA deal's figures).
 The Python port in ``app.export.memo_narrative`` must reproduce every
 ``expected`` block — verdict, tone, thesis, highlights and risks — exactly.
 
@@ -41,20 +41,20 @@ def test_port_reproduces_the_typescript_fixture(case: dict) -> None:
     assert build_recommendation(case["metrics"]) == case["expected"]
 
 
-def test_the_kimpton_case_is_the_one_the_live_tab_rendered() -> None:
-    """Case 0 pins the QA deal: the strings Sam saw on the IC Memo tab."""
+def test_the_kimpton_case_gives_no_verdict_without_a_target() -> None:
+    """Case 0 is the QA deal's figures; it sets no return target."""
     kimpton = CASES[0]
-    assert kimpton["name"] == "kimpton_b67_do_not_proceed_held_index"
+    assert kimpton["name"] == "kimpton_b67_no_target_held_index"
     rec = build_recommendation(kimpton["metrics"])
     assert rec is not None
-    assert rec["verdict"] == "Do Not Proceed"
+    assert rec["verdict"] is None and rec["tone"] == "neutral"  # no target on the deal (FON-138)
     assert rec["thesis"].startswith("At a $36.4M basis ($276K/key), the deal underwrites to a 6.6% levered IRR")
     assert "entering on a 6.8% entry cap against $2.5M of entry NOI" in rec["thesis"]
-    assert len(rec["highlights"]) == 6
-    assert len(rec["risks"]) == 5
+    assert len(rec["highlights"]) == 3
+    assert len(rec["risks"]) == 4
     assert rec["highlights"][-1] == "In-place (T-12) occupancy of 83% at $233 ADR, per the T-12 P&L."
     # Review pass 4 (F26): the live deal's hold is the engine's (5 years) —
-    # the hold clause stays, and these strings are the 2026-12-08 ones.
+    # the hold clause stays.
     assert kimpton["metrics"]["holdYears"] == 5
     assert "equity multiple over a 5-year hold" in rec["thesis"]
 
@@ -65,14 +65,12 @@ def test_no_hold_omits_the_hold_clause_rather_than_inventing_one() -> None:
     hold" — never a default 10. Same case the web test pins."""
     case = next(c for c in CASES if c["name"] == "irr_only_no_cap_no_basis_fallback_risks")
     assert case["metrics"]["holdYears"] is None
-    rec = build_recommendation(case["metrics"])
+    rec = build_recommendation(dict(case["metrics"], targetIrr=0.08))
     assert rec is not None
     assert rec["thesis"] == (
-        "The deal underwrites to a 9.0% levered IRR. On the current underwriting the deal "
-        "does not clear our return or coverage hurdles; it should be repriced or restructured "
-        "before it can be advanced."
+        "The deal underwrites to a 9.0% levered IRR. The deal meets its target of an 8.0% levered IRR."
     )
-    assert rec["highlights"][0] == "Levered IRR of 9.0% sits below a 15% target."
+    assert rec["highlights"][0] == "Levered IRR of 9.0% meets the 8.0% target."
     assert "-year hold" not in json.dumps(rec)
 
 

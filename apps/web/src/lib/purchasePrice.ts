@@ -134,8 +134,8 @@ export type EntryCapRate =
  */
 /**
  * FON-122 (Sam, 2026-11-23 / 2026-11-26): every deal's entry cap is struck on
- * Year 1 at the T-12's own occupancy and ADR (the penetration held at today's
- * index — no ramp toward the stabilized target), NO closure, NO displacement,
+ * Year 1 at today's index to the benchmark (no ramp toward the stabilized
+ * target), NO closure, NO displacement,
  * NOI before the FF&E reserve on Year 1's cost structure — the expense engine's
  * `run_rate_noi_at_entry` (the name is kept for payload compatibility; a deal
  * none of the three moves reads its own Year 1 there) — never on a closed,
@@ -150,9 +150,12 @@ export const NOT_YET_OPEN = 'n/a, not yet open';
 /**
  * The entry NOI's basis, in plain sight under every row and tile that carries
  * the entry cap — ONE string on this side (the worker's `labels.ENTRY_NOI_BASIS`
- * is the same words).
+ * is the same words). FON-130 (Sam, 2026-12-17): it used to say "at T-12
+ * occupancy and ADR", but what is held is today's INDEX on the benchmark's Year 1
+ * level, and a deal with no index holds none. It says only what is true of every
+ * deal; the level this deal ran at is the run's own sentence (`entryNoiDisclosureLines`).
  */
-export const ENTRY_NOI_BASIS = 'Year 1 at T-12 occupancy and ADR · no displacement · before FF&E reserve';
+export const ENTRY_NOI_BASIS = 'Year 1 with no closure or displacement · before FF&E reserve';
 /**
  * Under the Entry Cap row: the formula in brief. The basis sentence itself
  * sits ONCE, on the Entry NOI row above it (review 2026-11-27: the two
@@ -250,7 +253,7 @@ export const ENTRY_CAP_NO_PRICE_DEFINITION = 'No purchase price to strike a cap 
 /** The cap cell for a closed hotel's no-price refusal (the worker's `ENTRY_CAP_NO_PRICE_NA`). */
 export const NO_PRICE_NA = 'n/a, no purchase price';
 /** Said beside a cap whose entry NOI is NOT the projected Year 1 (a closure, a displacement or the ramp was taken out). */
-export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 at T-12 occupancy and ADR, without the closure, displacement or ramp';
+export const ON_UNDISPLACED_YEAR_ONE = 'on Year 1 without the closure, displacement or ramp';
 /** @deprecated the "closing for renovation" wording is retired; the old name maps to the new text. */
 export const ON_RUN_RATE_CLOSING = ON_UNDISPLACED_YEAR_ONE;
 // QA round 6 review (F6) — one casing on every surface: the worker's `cap_tiles.IN_PLACE_CAP_LABEL`
@@ -293,7 +296,7 @@ export function t12OutOfDate(
 export interface ClosedAtEntry {
   /** The hotel is closed at purchase. */
   closed: boolean;
-  /** Year 1 at T-12 occupancy and ADR, no closure, no displacement, before FF&E reserve — the entry NOI the cap is struck on. */
+  /** Year 1 at today's index (no ramp), no closure, no displacement, before FF&E reserve — the entry NOI the cap is struck on. */
   entryNoi: number | undefined;
   /** Entry NOI ÷ price, when the T-12 is current. */
   cap: number | undefined;
@@ -313,7 +316,7 @@ export interface ClosedAtEntry {
 
 /**
  * The entry basis (FON-122). `runRateNoi` is the engine's entry NOI — Year 1 at
- * the T-12's own occupancy and ADR, unclosed, undisplaced — and is preferred
+ * today's index to the benchmark, unclosed, undisplaced — and is preferred
  * whenever present; a run before this rule
  * published it only for a closed hotel, so an open hotel without it falls back
  * to its own Year 1 on the caller's side (`entryNoi` undefined here). `year1Noi`
@@ -361,6 +364,67 @@ export function entryNoiNote(atEntry: Pick<ClosedAtEntry, 'entryBasis'>): string
     case 'projected': return ENTRY_NOI_PROJECTED_NOTE;
     default: return null;
   }
+}
+
+/**
+ * FON-147 (Sam, 2026-12-17) — the sentence under an Entry NOI ROW: the NOI's own
+ * definition, then the basis. The basis string already ends "before FF&E
+ * reserve", so the definition's "before the FF&E reserve" is dropped beside it:
+ * the line said it twice.
+ */
+export function entryNoiRowNote(
+  atEntry: Pick<ClosedAtEntry, 'entryBasis'>,
+  noiDefinition: string | null,
+  separator = ' · ',
+): string | null {
+  const basis = entryNoiNote(atEntry);
+  const definition = noiDefinition && basis && /before (the )?FF&E reserve/i.test(basis)
+    ? noiDefinition.replace(/,?\s*before (the )?FF&E reserve/i, '')
+    : noiDefinition;
+  return [definition, basis].filter(Boolean).join(separator) || null;
+}
+
+/**
+ * FON-130 — the engine's own sentences on why the entry NOI is not the T-12's
+ * (`expense.entry_noi_disclosures`) and where the T-12's lines do not foot to its
+ * stated NOI (`expense.t12_noi_disclosure`), as labelled lines. The entry ones only
+ * beside a stamped entry NOI. Mirrors the worker's `cap_tiles.cap_disclosures`.
+ */
+export function entryNoiDisclosureLines(run: {
+  basisStamp?: string | null;
+  entryNoi?: number | null;
+  entrySentences?: unknown;
+  t12Sentence?: unknown;
+  t12Noi?: number | null;
+}): { label: string; text: string }[] {
+  const out: { label: string; text: string }[] = [];
+  const entry = Array.isArray(run.entrySentences)
+    ? run.entrySentences.filter((s): s is string => typeof s === 'string' && s !== '')
+    : [];
+  if (entry.length && run.basisStamp === ENTRY_NOI_BASIS_STAMP && run.entryNoi != null) {
+    out.push({ label: 'Entry NOI', text: `${entry.join('. ')}.` });
+  }
+  if (typeof run.t12Sentence === 'string' && run.t12Sentence && run.t12Noi != null) {
+    out.push({ label: 'T-12 NOI', text: `${run.t12Sentence}.` });
+  }
+  return out;
+}
+
+/**
+ * FON-147 — the CAPEX Acquisition formula strip. The price is an input and the
+ * cap is calculated from it (never the other way round), on the SAME entry NOI
+ * the cap above it was struck on — it used to print the projected Year 1's NOI
+ * beside that cap, so the line did not divide. Undefined unless all three print.
+ */
+export function entryCapFormulaLine(
+  entryNoi: number | null | undefined,
+  price: number | null | undefined,
+  cap: number | null | undefined,
+  fmt: { currency: (v: number) => string; pct: (v: number) => string },
+): string | undefined {
+  const ok = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
+  if (!ok(entryNoi) || !ok(price) || price <= 0 || !ok(cap)) return undefined;
+  return `Entry NOI ${fmt.currency(entryNoi)} ÷ Purchase Price ${fmt.currency(price)} → Entry Cap ${fmt.pct(cap)}`;
 }
 
 /**

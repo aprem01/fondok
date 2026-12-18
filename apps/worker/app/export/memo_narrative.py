@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any
 
@@ -51,18 +52,22 @@ from .labels import (
 
 # ─────────────────────────── web constants mirrored ───────────────────────────
 
-#: ``ICMemoTab.IN_PLACE_T12_SOURCE`` — the in-place sentence names its source.
-IN_PLACE_T12_SOURCE = ", per the T-12 P&L"
+#: ``ICMemoTab.IN_PLACE_SOURCE`` — the in-place sentence names the source its figures came from.
+IN_PLACE_SOURCE: dict[str, str] = {
+    "str_ttm": ", per the STR TTM",
+    "monthly_average": ", per the mean of 12 complete STR rows",
+    "pnl": ", per the T-12 P&L",
+}
 #: ``purchasePrice.NOT_YET_OPEN`` / ``NO_PRICE_NA`` — what the web prints for the cap.
 NOT_YET_OPEN = "n/a, not yet open"
 NO_PRICE_NA = "n/a, no purchase price"
 
-IRR_STRONG = 0.15
-IRR_FLOOR = 0.12
-MULT_STRONG = 1.8
-MULT_FLOOR = 1.4
-DSCR_STRONG = 1.3
-DSCR_FLOOR = 1.2
+#: FON-138 / FON-139 — not hurdles and no part of the verdict, whose hurdles are the
+#: deal's own targets: these decide whether a coverage figure is a strength or a risk.
+DSCR_STRENGTH = 1.3
+DEBT_YIELD_STRENGTH = 0.1
+#: Where cash flow covers debt service: arithmetic, not a hurdle.
+DSCR_BREAK_EVEN = 1.0
 
 VERDICT_PROCEED = "Proceed"
 VERDICT_CONDITIONS = "Proceed with Conditions"
@@ -79,7 +84,8 @@ IRR_SENTINEL_LOW = -0.9999
 DEAL_METRICS_KEYS: tuple[str, ...] = (
     "propertyName", "location", "propertyType", "keys", "purchasePrice", "pricePerKey",
     "noi", "capRate", "capNa", "capOnRunRate", "entryBasis", "entryNoi", "inPlaceCap",
-    "t12Ebitda", "t12OutOfDate", "revpar", "adr", "occupancy", "t12Occupancy", "t12Adr",
+    "t12Ebitda", "t12OutOfDate", "revpar", "adr", "occupancy", "t12Occupancy", "t12Adr", "t12Source",
+    "targetIrr", "targetMoic",
     "leveredIrr", "unleveredIrr", "equityMultiple", "dscr", "debtYield", "equity",
     "holdYears", "renovation", "revenueCagr", "totalRevenue", "totalCost", "loanAmount",
     "interestRate", "noiMargin", "exitValue", "hasModel",
@@ -202,11 +208,45 @@ def with_article(phrase: str) -> str:
 # ─────────────────────────── the rule set ───────────────────────────
 
 
+def _printed_pair(actual: float, target: float, kind: str, digits: int) -> tuple[str, str]:
+    """``ICMemoTab.printedPair`` — both figures printed, with more decimals while
+    they differ but read the same ("15.0% is below the 15.0% target")."""
+
+    def show(v: float, d: int) -> str:
+        return fmt_pct(v, d) if kind == "pct" else f"{to_fixed(v, d)}x"
+
+    for d in range(digits, digits + 3):
+        if show(actual, d) != show(target, d) or actual == target:
+            return show(actual, d), show(target, d)
+    return show(actual, digits), show(target, digits)
+
+
+def target_checks(m: dict[str, Any]) -> list[dict[str, Any]]:
+    """``ICMemoTab.targetChecks`` — every target the deal sets that the run has a figure for."""
+    out: list[dict[str, Any]] = []
+    for name, noun, actual, target, kind, digits in (
+        ("Levered IRR", "levered IRR", m.get("leveredIrr"), m.get("targetIrr"), "pct", 1),
+        ("Equity multiple", "equity multiple", m.get("equityMultiple"), m.get("targetMoic"), "multiple", 2),
+    ):
+        if actual is None or target is None:
+            continue
+        a, t = _printed_pair(actual, target, kind, digits)
+        out.append({"name": name, "noun": noun, "actual": a, "target": t, "met": actual >= target or a == t})
+    return out
+
+
+def _target_phrase(checks: list[dict[str, Any]]) -> str:
+    joined = " and ".join(with_article(f"{c['target']} {c['noun']}") for c in checks)
+    return f"its target{'s' if len(checks) > 1 else ''} of {joined}"
+
+
 def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
     """``ICMemoTab.buildRecommendation`` over a ``DealMetrics`` dict.
 
     Returns ``{"verdict", "tone", "thesis", "highlights", "risks"}`` or
-    ``None`` when the deal has no model (``hasModel`` false). Every branch,
+    ``None`` when the deal has no model (``hasModel`` false). ``verdict`` is
+    ``None`` and ``tone`` ``"neutral"`` when the deal sets no return target
+    (FON-138) or the run has no figure for one. Every branch,
     threshold and sentence is the web's.
     """
     if not m.get("hasModel"):
@@ -216,23 +256,38 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
     mult = m.get("equityMultiple")
     dscr = m.get("dscr")
 
-    fails_hurdle = (
-        (irr is not None and irr < IRR_FLOOR)
-        or (mult is not None and mult < MULT_FLOOR)
-        or (dscr is not None and dscr < DSCR_FLOOR)
+    checks = target_checks(m)
+    missed = [c for c in checks if not c["met"]]
+    met_targets = [c for c in checks if c["met"]]
+    targets_set = sum(m.get(k) is not None for k in ("targetIrr", "targetMoic"))
+    coverage, break_even = (
+        _printed_pair(dscr, DSCR_BREAK_EVEN, "multiple", 2) if dscr is not None else ("", "")
     )
-    clears_strong = (
-        irr is not None and irr >= IRR_STRONG
-        and mult is not None and mult >= MULT_STRONG
-        and (dscr is None or dscr >= DSCR_STRONG)
-    )
-    if fails_hurdle:
+    debt_yield = m.get("debtYield")
+    loan = m.get("loanAmount")
+    # The debt engine publishes no DSCR when Year-1 NOI is zero or negative: nothing
+    # covers the debt service then, which is worse than a low ratio, never better.
+    no_income = dscr is None and debt_yield is not None and debt_yield <= 0 and loan is not None and loan > 0
+    uncovered = no_income or (dscr is not None and dscr < DSCR_BREAK_EVEN and coverage != break_even)
+    # Strength or risk is decided on the figures as printed, so "1.30x is tight" never prints beside a 1.30x line.
+    dscr_text, dscr_line = _printed_pair(dscr, DSCR_STRENGTH, "multiple", 2) if dscr is not None else ("", "")
+    dscr_strong = dscr is not None and (dscr >= DSCR_STRENGTH or dscr_text == dscr_line)
+    dy_text, dy_line = _printed_pair(debt_yield, DEBT_YIELD_STRENGTH, "pct", 1) if debt_yield is not None else ("", "")
+    dy_strong = debt_yield is not None and (debt_yield >= DEBT_YIELD_STRENGTH or dy_text == dy_line)
+    # Under 1.00x the equity does not come back: never a strength, whatever the target.
+    mult_text_one, mult_one = _printed_pair(mult, 1.0, "multiple", 2) if mult is not None else ("", "")
+    loses_equity = mult is not None and mult < 1 and mult_text_one != mult_one
+
+    verdict: str | None
+    if not checks:
+        verdict = None
+    elif not met_targets:
         verdict = VERDICT_DO_NOT
-    elif clears_strong:
-        verdict = VERDICT_PROCEED
-    else:
+    elif missed or len(checks) < targets_set or uncovered:
         verdict = VERDICT_CONDITIONS
-    tone = _TONE[verdict]
+    else:
+        verdict = VERDICT_PROCEED
+    tone = _TONE[verdict] if verdict else "neutral"
 
     # Review pass 4 (F26): the hold is a deal fact from the returns engine. When
     # it published none, the clause is omitted — never a default year.
@@ -250,13 +305,21 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
     if purchase is not None:
         amount = fmt_currency(purchase, compact=True)
         thesis_bits.append(f"At {with_article(amount)} basis{f' ({basis})' if basis else ''}")
+    # The return as its target check printed it, so a near miss reads 14.96% in both sentences.
+    printed = {c["name"]: c["actual"] for c in checks}
+    missed_mult = any(c["name"] == "Equity multiple" for c in missed)
+    irr_text = printed.get("Levered IRR") or (fmt_pct(irr, 1) if irr is not None else "")
     if irr is not None and mult is not None:
+        mult_text = printed.get("Equity multiple") or f"{to_fixed(mult, 2)}x"
+        if loses_equity and not missed_mult:
+            # A met target under 1.00x takes the risk sentence's print: one figure, one spelling.
+            mult_text = mult_text_one
         thesis_bits.append(
-            f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR and "
-            f"{with_article(f'{to_fixed(mult, 2)}x')} equity multiple{hold_phrase}"
+            f"the deal underwrites to {with_article(irr_text)} levered IRR and "
+            f"{with_article(mult_text)} equity multiple{hold_phrase}"
         )
     elif irr is not None:
-        thesis_bits.append(f"the deal underwrites to {with_article(fmt_pct(irr, 1))} levered IRR{hold_phrase}")
+        thesis_bits.append(f"the deal underwrites to {with_article(irr_text)} levered IRR{hold_phrase}")
     if cap_rate is not None:
         cap = f"entering on {with_article(fmt_pct(cap_rate, 1))} entry cap"
         if m.get("capOnRunRate") and entry_noi is not None:
@@ -280,72 +343,96 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
     if thesis_bits:
         thesis_bits[0] = thesis_bits[0][:1].upper() + thesis_bits[0][1:]
     thesis = f"{', '.join(thesis_bits)}. " if thesis_bits else ""
-    if verdict == VERDICT_PROCEED:
+    if verdict is None:
         thesis += (
-            "Returns clear our institutional hurdles with debt-service coverage in hand — "
-            "the basis and cash flow support a recommendation to advance."
+            "The run published no return to measure against the target on the Investment Profile, "
+            "so the model gives no verdict."
+            if targets_set
+            else "No return target is set on the Investment Profile, "
+            "so the model gives the figures without a verdict."
         )
-    elif verdict == VERDICT_CONDITIONS:
+    elif verdict == VERDICT_PROCEED:
+        thesis += f"The deal meets {_target_phrase(checks)}."
+    elif verdict == VERDICT_DO_NOT:
         thesis += (
-            "Returns are attractive but sit inside the band where terms, capital plan, or "
-            "downside protection should be firmed up before committing."
-        )
-    else:
-        thesis += (
-            "On the current underwriting the deal does not clear our return or coverage hurdles; "
+            f"The deal misses {_target_phrase(checks)}; "
             "it should be repriced or restructured before it can be advanced."
         )
+    else:
+        still_open: list[str] = []
+        if missed:
+            still_open.append(f"misses {_target_phrase(missed)}")
+        if len(checks) < targets_set:
+            still_open.append("has no figure for its other target")
+        if uncovered:
+            still_open.append(f"does not cover Year-1 debt service{f' ({coverage})' if coverage else ''}")
+        thesis += (
+            f"The deal meets {_target_phrase(met_targets)} but {' and '.join(still_open)}; "
+            "that should be resolved before committing."
+        )
 
+    # FON-139 — highlights are the case FOR the deal; a shortfall is said under
+    # risks only, and no point sits in both lists.
     highlights: list[str] = []
-    if irr is not None:
-        verb = "clears" if irr >= IRR_STRONG else ("approaches" if irr >= IRR_FLOOR else "sits below")
-        highlights.append(
-            f"Levered IRR of {fmt_pct(irr, 1)} {verb} {with_article(f'{round(IRR_STRONG * 100)}%')} "
-            f"target{hold_phrase}."
-        )
-    if mult is not None:
-        highlights.append(
-            f"Equity multiple of {to_fixed(mult, 2)}x returns {to_fixed(mult, 2)}× invested capital across the hold."  # noqa: RUF001 — the web's glyph
-        )
+    for c in met_targets:
+        if c["name"] == "Equity multiple" and loses_equity:
+            continue
+        tail = hold_phrase if c["name"] == "Levered IRR" else ""
+        highlights.append(f"{c['name']} of {c['actual']} meets the {c['target']} target{tail}.")
     if basis:
         total = f" ({fmt_currency(purchase, compact=True)} total)" if purchase is not None else ""
         highlights.append(f"Entry basis of {basis}{total}.")
-    if dscr is not None:
-        quality = "ample" if dscr >= 1.5 else ("solid" if dscr >= DSCR_STRONG else "thin")
-        highlights.append(f"Year-1 DSCR of {to_fixed(dscr, 2)}x provides {quality} debt-service coverage.")
+    if dscr is not None and dscr_strong:
+        highlights.append(
+            f"Year-1 DSCR of {dscr_text} covers debt service with "
+            f"{with_article(fmt_pct(dscr - 1, 0))} cushion."
+        )
     revpar = m.get("revpar")
     occupancy = m.get("occupancy")
     adr = m.get("adr")
+    # The occupancy clause is dropped when the risk list says it leaves no upside.
+    full_house = occupancy is not None and occupancy >= 0.8
     if revpar is not None:
-        occ_txt = f" at {fmt_pct(occupancy, 0)} occupancy" if occupancy is not None else ""
+        occ_txt = f" at {fmt_pct(occupancy, 0)} occupancy" if occupancy is not None and not full_house else ""
         adr_txt = f" ({fmt_currency(adr)} ADR)" if adr is not None else ""
         highlights.append(f"Year 1 RevPAR of {fmt_currency(revpar)}{occ_txt}{adr_txt}.")
     t12_occ = m.get("t12Occupancy")
     t12_adr = m.get("t12Adr")
     if t12_occ is not None and t12_adr is not None:
         highlights.append(
-            f"In-place (T-12) occupancy of {fmt_pct(t12_occ, 0)} at {fmt_currency(t12_adr)} ADR{IN_PLACE_T12_SOURCE}."
+            f"In-place (T-12) occupancy of {fmt_pct(t12_occ, 0)} at {fmt_currency(t12_adr)} ADR{IN_PLACE_SOURCE.get(m.get('t12Source') or '', '')}."
         )
-    debt_yield = m.get("debtYield")
-    if debt_yield is not None and len(highlights) < 5:
-        floors = " clears typical lender floors" if debt_yield >= 0.1 else ""
-        highlights.append(f"Year-1 debt yield of {fmt_pct(debt_yield, 1)}{floors}.")
+    if dy_strong:
+        highlights.append(f"Year-1 debt yield of {dy_text} on the loan.")
 
     risks: list[str] = []
-    if irr is not None and irr < IRR_STRONG:
-        where = "below" if irr < IRR_FLOOR else "near the low end of"
+    for c in missed:
+        risks.append(f"{c['name']} of {c['actual']} is below the {c['target']} target.")
+    if loses_equity and not missed_mult:
+        risks.append(f"Equity multiple of {mult_text_one} returns less than the equity invested.")
+    if no_income:
         risks.append(
-            f"Levered IRR of {fmt_pct(irr, 1)} is {where} our return hurdle — limited margin for underwriting slippage."
+            "Year-1 NOI after the FF&E reserve is zero or negative, so it covers none of the debt service; "
+            "a reserve or more equity has to carry the gap."
         )
-    if dscr is not None and dscr < DSCR_STRONG:
-        risks.append(f"Year-1 DSCR of {to_fixed(dscr, 2)}x is tight; a NOI shortfall would pressure debt service.")
+    elif uncovered:
+        risks.append(
+            f"Year-1 DSCR of {coverage} does not cover debt service; "
+            "a reserve or more equity has to carry the gap."
+        )
+    elif dscr is not None and not dscr_strong:
+        risks.append(f"Year-1 DSCR of {dscr_text} is tight; a NOI shortfall would pressure debt service.")
+    if debt_yield is not None and not dy_strong and not no_income:
+        risks.append(
+            f"Debt yield of {dy_text} is thin — refinance risk if rates stay elevated at exit."
+        )
     renovation = m.get("renovation")
     if renovation is not None and renovation > 0:
         risks.append(
             f"Business plan requires {fmt_currency(renovation, compact=True)} of renovation — "
             "execution, timing, and displacement risk to the ramp."
         )
-    if occupancy is not None and occupancy >= 0.8:
+    if full_house:
         risks.append(
             f"Year 1 occupancy of {fmt_pct(occupancy, 0)} leaves limited occupancy upside; "
             "RevPAR growth must come from ADR."
@@ -355,10 +442,6 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
         risks.append(
             f"Pro forma assumes {with_article(fmt_pct(cagr, 1))} revenue CAGR — "
             "a softer demand environment compresses returns."
-        )
-    if debt_yield is not None and debt_yield < 0.1:
-        risks.append(
-            f"Debt yield of {fmt_pct(debt_yield, 1)} is thin — refinance risk if rates stay elevated at exit."
         )
     if len(risks) < 3:
         risks.append(
@@ -371,7 +454,7 @@ def build_recommendation(m: dict[str, Any]) -> dict[str, Any] | None:
         "verdict": verdict,
         "tone": tone,
         "thesis": thesis,
-        "highlights": highlights[:6],
+        "highlights": highlights,
         "risks": risks[:6],
     }
 
@@ -417,6 +500,18 @@ def _closed_at_entry(inv: dict[str, Any]) -> bool:
     )
 
 
+def _in_place_pair(
+    trailing: Any, pnl_occupancy: float | None, pnl_adr: float | None
+) -> tuple[float | None, float | None, str | None]:
+    """``ICMemoTab.inPlacePair`` — the STR trailing twelve when it states BOTH
+    figures (FON-130: the Overview's own pair), else the run's T-12 P&L reference."""
+    if isinstance(trailing, dict):
+        occupancy, adr, basis = _num(trailing.get("occupancy")), _num(trailing.get("adr")), trailing.get("basis")
+        if occupancy is not None and adr is not None and basis in ("str_ttm", "monthly_average"):
+            return occupancy, adr, basis
+    return pnl_occupancy, pnl_adr, "pnl" if pnl_occupancy is not None and pnl_adr is not None else None
+
+
 def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -> dict[str, Any]:
     """The web's ``extractMetrics`` over the export payload.
 
@@ -450,7 +545,9 @@ def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -
     t12OutOfDate            closedAtEntry().outOfDate                       investment_engine.entry_cap_t12_out_of_date
     revpar / adr /          revenue.years[0].revpar / adr / occupancy       revenue_engine.year1_revpar_usd / year1_adr_usd /
     occupancy               (adr null when occupancy is 0)                  year1_occupancy (same rule)
-    t12Occupancy / t12Adr   revenue.topline_by_year[0].t12_occupancy/_adr   revenue_engine.t12_occupancy / t12_adr
+    t12Occupancy / t12Adr   /market/overview trailing_12_* when both are    model["trailing_12"] (same reader), else
+    / t12Source             stated, else revenue.topline_by_year[0].t12_*   revenue_engine.t12_occupancy / t12_adr
+    targetIrr / targetMoic  deal.target_irr / deal.target_moic              deal["target_irr"] / deal["target_moic"]
     leveredIrr/unleveredIrr headlineReturns(returns) (sentinel-free)         returns_engine.levered_irr / unlevered_irr
     equityMultiple          returns.equity_multiple                         returns_engine.equity_multiple
     holdYears               returns.hold_years                              returns_engine.hold_years
@@ -544,6 +641,10 @@ def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -
     type_parts = [p for p in (brand, service) if isinstance(p, str) and p]
     property_type = " · ".join(type_parts) if type_parts else (service if isinstance(service, str) else None)
 
+    t12_occupancy, t12_adr, t12_source = _in_place_pair(
+        model.get("trailing_12"), _num(rev.get("t12_occupancy")), _num(rev.get("t12_adr"))
+    )
+
     name = deal.get("name") or model.get("deal_name") or "Untitled deal"
     location = deal.get("city") or deal.get("location") or model.get("location")
 
@@ -566,8 +667,11 @@ def extract_metrics(model: dict[str, Any], deal: dict[str, Any] | None = None) -
         "revpar": revpar,
         "adr": adr,
         "occupancy": occupancy,
-        "t12Occupancy": _num(rev.get("t12_occupancy")),
-        "t12Adr": _num(rev.get("t12_adr")),
+        "t12Occupancy": t12_occupancy,
+        "t12Adr": t12_adr,
+        "t12Source": t12_source,
+        "targetIrr": _num(deal.get("target_irr")),
+        "targetMoic": _num(deal.get("target_moic")),
         "leveredIrr": levered,
         "unleveredIrr": unlevered,
         "equityMultiple": equity_multiple,
@@ -595,10 +699,37 @@ NARRATIVE_EMPTY_DETAIL = (
 )
 
 
+#: ``DRAFT_RULES`` in ICMemoTab.tsx — the rule set a saved draft was written by.
+DRAFT_RULES = "|rules:2"
+#: ``FRESHNESS_NOTE`` in ICMemoTab.tsx.
+FRESHNESS_STALE = "drafted against an earlier model run, return target or drafting rule"
+FRESHNESS_UNKNOWN = "the run it was drafted against was never recorded"
+
+
+def draft_signature(run_ids: Iterable[str | None], irr: float | None, moic: float | None) -> str | None:
+    """``runSig`` (ICMemoTab): what a section drafted now would be stamped with."""
+    run = "|".join(sorted({r.strip() for r in run_ids if isinstance(r, str) and r.strip()}))
+    if not run:
+        return None
+    if irr is None and moic is None:
+        return f"{run}{DRAFT_RULES}"
+    targets = "/".join(js_number_str(t) if t is not None else "" for t in (irr, moic))
+    return f"{run}{DRAFT_RULES}|targets:{targets}"
+
+
+def freshness_note(stamp: Any, signature: str | None) -> str | None:
+    """``freshnessOf`` for a saved section, as the tab's chip and note: ``None`` when it is this draft's."""
+    text = stamp.strip() if isinstance(stamp, str) else ""
+    if not text or not signature:
+        return f"Run not recorded: {FRESHNESS_UNKNOWN}"
+    return None if text == signature else f"Earlier draft: {FRESHNESS_STALE}"
+
+
 def effective_narrative(
     model: dict[str, Any],
     overrides: dict[str, Any] | None,
     deal: dict[str, Any] | None = None,
+    run_ids: Iterable[str | None] = (),
 ) -> dict[str, Any]:
     """The narrative the IC Memo tab shows, with its precedence.
 
@@ -612,7 +743,8 @@ def effective_narrative(
     from ..memo_overrides import _clean_str, _points
 
     ovr = overrides if isinstance(overrides, dict) else {}
-    rec = build_recommendation(extract_metrics(model, deal))
+    metrics = extract_metrics(model, deal)
+    rec = build_recommendation(metrics)
 
     thesis_override = _clean_str(ovr.get("memo_thesis"))
     highlights_override = _points(ovr.get("memo_highlights"))
@@ -621,6 +753,13 @@ def effective_narrative(
     thesis = thesis_override or (rec["thesis"] if rec else "")
     highlights = highlights_override or (list(rec["highlights"]) if rec else [])
     risks = risks_override or (list(rec["risks"]) if rec else [])
+
+    signature = draft_signature(run_ids, metrics.get("targetIrr"), metrics.get("targetMoic"))
+    flags = {
+        name: freshness_note(ovr.get(f"memo_{name}_run_id"), signature)
+        for name, saved in (("thesis", thesis_override), ("highlights", highlights_override), ("risks", risks_override))
+        if saved
+    }
 
     def src(override_present: bool, generated_present: bool) -> str | None:
         if override_present:
@@ -633,6 +772,9 @@ def effective_narrative(
         "risks": risks,
         "verdict": rec["verdict"] if rec else None,
         "tone": rec["tone"] if rec else None,
+        # Saved sections the tab flags, with the tab's words: an export never
+        # prints an earlier draft as if it were this run's.
+        "flags": {name: note for name, note in flags.items() if note},
         "source": {
             "thesis": src(thesis_override is not None, bool(rec and rec["thesis"])),
             "highlights": src(bool(highlights_override), bool(rec and rec["highlights"])),
@@ -653,7 +795,7 @@ def narrative_for(model: dict[str, Any], deal: dict[str, Any] | None = None) -> 
 
 __all__ = [
     "DEAL_METRICS_KEYS",
-    "IN_PLACE_T12_SOURCE",
+    "IN_PLACE_SOURCE",
     "NARRATIVE_EMPTY_DETAIL",
     "build_recommendation",
     "effective_narrative",
@@ -664,6 +806,7 @@ __all__ = [
     "irr_value",
     "js_number_str",
     "narrative_for",
+    "target_checks",
     "to_fixed",
     "with_article",
 ]

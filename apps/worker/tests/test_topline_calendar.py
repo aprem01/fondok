@@ -215,3 +215,37 @@ async def test_real_close_date_puts_year_one_on_twelve_months_from_the_close() -
     # Year 2 = Oct 2026–Sep 2027: ¼ × +1.8% (2026) + ¾ × −0.6% (2027) = 0.0%.
     b2 = st["benchmark_by_year"][1]
     assert b2["adr"] == pytest.approx(b1["adr"], rel=1e-9)
+
+
+@pytest.mark.asyncio
+async def test_fon130_the_exports_carry_the_runs_sentences_and_the_in_place_pair(tmp_path) -> None:
+    """Documents to a run to the live payload to the workbook: the in-place sentence quotes
+    the STR pair, and the Entry NOI note reaches the sheet wrapped, with the cover pointing at it."""
+    from uuid import uuid4
+
+    from openpyxl import load_workbook
+
+    from app.database import get_session_factory
+    from app.export.excel import build_excel
+    from app.export.live_payload import load_live_payload
+    from app.services.engine_runner import run_all_engines
+
+    deal_id, tenant_id = await _docs_deal()
+    async with get_session_factory()() as s:
+        await run_all_engines(s, deal_id=deal_id, tenant_id=tenant_id, run_id=str(uuid4()))
+        await s.commit()
+        _deal, model, _memo = await load_live_payload(s, deal_id, tenant_id)
+
+    assert model["trailing_12"]["basis"] == "str_ttm"
+    assert any(h.endswith("at $233 ADR, per the STR TTM.") for h in model["memo_narrative"]["highlights"])
+    sentences = model["investment_engine"]["entry_noi_disclosures"]
+    assert len(sentences) == 2
+
+    build_excel(deal_id, model, tmp_path / "x.xlsx")
+    wb = load_workbook(tmp_path / "x.xlsx")
+    cover = next(r for r in wb["Cover"].iter_rows() if str(r[0].value).startswith("Entry NOI"))
+    assert cover[3].value == "Why it is not the T-12's NOI: see Assumptions"
+    sheet = wb["Assumptions"]
+    note = next(r for r in sheet.iter_rows() if str(r[0].value).startswith("Entry NOI"))[2]
+    assert all(x in note.value for x in sentences)
+    assert note.alignment.wrap_text and sheet.row_dimensions[note.row].height >= 45

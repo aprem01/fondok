@@ -100,9 +100,10 @@ import { useTraceGraph } from '@/lib/hooks/useValueTrace';
 import { api, isWorkerConnected, userMessage } from '@/lib/api';
 import { setDealStatus } from '@/lib/dealStatus';
 import { isProjectStatus } from '@/lib/catalogs';
-import type { ValueState } from '@/lib/api';
+import type { MarketOverviewResult, ValueState } from '@/lib/api';
 import type { Project } from '@/lib/project';
 import { ProvenanceDot, palette } from '@/components/design';
+import EntryNoiDisclosure from '@/components/project/EntryNoiDisclosure';
 import { useToast } from '@/components/ui/Toast';
 import { openLineage } from '@/components/project/LineageDrawer';
 import { Refused } from '@/components/help/Refused';
@@ -139,7 +140,7 @@ export interface DealMetrics {
   entryBasis: EntryBasis;
   /**
    * FON-122 (Sam, 2026-11-26) — the entry NOI the entry cap is struck on
-   * (`expense.run_rate_noi_at_entry`: Year 1 at T-12 occupancy and ADR, no
+   * (`expense.run_rate_noi_at_entry`: Year 1 at today's index, no
    * displacement, before FF&E reserve); null when the run did not publish it.
    */
   entryNoi: number | null;
@@ -160,9 +161,20 @@ export interface DealMetrics {
    * (82.9% / $233.45), which the Overview and Index Analysis print. Null on a
    * run that carries none. The run publishes no T-12 RevPAR here, so none is
    * derived.
+   *
+   * FON-130 (Sam, 2026-12-17) — that pair is now only the FALLBACK. The memo
+   * quotes the same trailing twelve the Overview prints (the STR report's stated
+   * TTM line, else its monthly mean), and `t12Source` names which one it is.
    */
   t12Occupancy: number | null;
   t12Adr: number | null;
+  t12Source: InPlaceSource | null;
+  /**
+   * FON-138 (Sam, 2026-12-17) — the deal's own return targets (Overview →
+   * Investment Profile). Null = not set, and then nothing is measured against one.
+   */
+  targetIrr: number | null;
+  targetMoic: number | null;
   leveredIrr: number | null;
   unleveredIrr: number | null;
   equityMultiple: number | null;
@@ -185,10 +197,40 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+export type InPlaceSource = 'str_ttm' | 'monthly_average' | 'pnl';
+
+/** The Overview's trailing-twelve pair, as `/market/overview` answered it. */
+export interface TrailingTwelve {
+  occupancy: number | null;
+  adr: number | null;
+  basis: 'str_ttm' | 'monthly_average' | null;
+}
+
+/**
+ * FON-130 — the in-place pair and its source: the STR trailing twelve when it
+ * states BOTH figures, else the run's T-12 P&L reference. `undefined` = the STR
+ * read has not answered yet: no sentence, rather than one that changes source.
+ */
+export function inPlacePair(
+  trailing: TrailingTwelve | null | undefined,
+  pnlOccupancy: number | null,
+  pnlAdr: number | null,
+): Pick<DealMetrics, 't12Occupancy' | 't12Adr' | 't12Source'> {
+  if (trailing === undefined) return { t12Occupancy: null, t12Adr: null, t12Source: null };
+  if (trailing?.basis && trailing.occupancy != null && trailing.adr != null) {
+    return { t12Occupancy: trailing.occupancy, t12Adr: trailing.adr, t12Source: trailing.basis };
+  }
+  return {
+    t12Occupancy: pnlOccupancy, t12Adr: pnlAdr,
+    t12Source: pnlOccupancy != null && pnlAdr != null ? 'pnl' : null,
+  };
+}
+
 function extractMetrics(
   outputs: ReturnType<typeof useEngineOutputs>['outputs'],
   deal: ReturnType<typeof useDeal>['deal'],
   project: Project,
+  trailing: TrailingTwelve | null | undefined,
 ): DealMetrics {
   const g = <T,>(engine: Parameters<typeof getEngineField>[1], ...path: string[]) =>
     getEngineField<T>(outputs, engine, ...path);
@@ -212,7 +254,7 @@ function extractMetrics(
 
   const noi = y1exp ? num(y1exp.noi_institutional) ?? num(y1exp.noi) : null;
   // FON-122 (Sam, 2026-11-23 / 2026-11-26) — the entry cap is on the entry
-  // NOI (Year 1 at T-12 occupancy and ADR, no closure, no displacement)
+  // NOI (Year 1 at today's index, no closure, no displacement)
   // whenever the run published that figure; the in-place (T-12) cap sits beside it.
   const atEntry = closedAtEntry(
     g<number>('revenue', 'closed_months'),
@@ -240,8 +282,11 @@ function extractMetrics(
   const totalRevenue = y1rev ? num(y1rev.total_revenue) : null;
   // The run's T-12 reference (P&L actuals), when the run published it (topline v2+).
   const toplineY1 = ((g<Record<string, unknown>[]>('revenue', 'topline_by_year') ?? []) as Record<string, unknown>[])[0] ?? null;
-  const t12Occupancy = toplineY1 ? num(toplineY1.t12_occupancy) : null;
-  const t12Adr = toplineY1 ? num(toplineY1.t12_adr) : null;
+  const inPlaceFigures = inPlacePair(
+    trailing,
+    toplineY1 ? num(toplineY1.t12_occupancy) : null,
+    toplineY1 ? num(toplineY1.t12_adr) : null,
+  );
 
   const brand = deal?.brand ?? null;
   const service = deal?.service ?? null;
@@ -267,8 +312,9 @@ function extractMetrics(
     revpar,
     adr: y1rev && y1rev.occupancy !== 0 ? num(y1rev.adr) : null,
     occupancy: y1rev ? num(y1rev.occupancy) : null,
-    t12Occupancy,
-    t12Adr,
+    ...inPlaceFigures,
+    targetIrr: num(deal?.target_irr),
+    targetMoic: num(deal?.target_moic),
     leveredIrr,
     unleveredIrr: returnsHead.unleveredIrr,
     equityMultiple,
@@ -293,33 +339,107 @@ function extractMetrics(
 // verdict + narrative that the analyst may then override.
 
 type Verdict = 'Proceed' | 'Proceed with Conditions' | 'Do Not Proceed';
-type Tone = 'green' | 'amber' | 'red';
+
+/** Review 13 (nit D) / FON-130 — the in-place sentence names its source, the one its figures came from. */
+export const IN_PLACE_SOURCE: Record<InPlaceSource, string> = {
+  str_ttm: ', per the STR TTM',
+  monthly_average: ', per the mean of 12 complete STR rows',
+  pnl: ', per the T-12 P&L',
+};
+
+/** `neutral` — no verdict: the deal carries no return target to measure against. */
+type Tone = 'green' | 'amber' | 'red' | 'neutral';
 
 export interface Recommendation {
-  verdict: Verdict;
+  /** Null when no return target is set (or the run has no figure for one). */
+  verdict: Verdict | null;
   tone: Tone;
   thesis: string;
   highlights: string[];
   risks: string[];
 }
 
-const IRR_STRONG = 0.15;
-const IRR_FLOOR = 0.12;
-const MULT_STRONG = 1.8;
-const MULT_FLOOR = 1.4;
-const DSCR_STRONG = 1.3;
-const DSCR_FLOOR = 1.2;
+/*
+ * FON-138 (Sam, 2026-12-17) — the hurdles are the deal's own: Target LIRR and
+ * Target MOIC on the Investment Profile. The memo used to carry its own
+ * (15% / 12% IRR, 1.8x / 1.4x, a 1.20x DSCR minimum), which no one had set and no
+ * one could find. With no target there is no verdict. There is no DSCR target on
+ * the Investment Profile, so DSCR is only held to 1.00x, where cash flow covers
+ * debt service: arithmetic, not a hurdle.
+ *
+ * The two below are NOT hurdles and move no verdict: they decide whether a
+ * coverage figure is listed as a strength or as a risk (FON-139).
+ */
+const DSCR_STRENGTH = 1.3;
+const DEBT_YIELD_STRENGTH = 0.1;
+const DSCR_BREAK_EVEN = 1.0;
 
-function toneForVerdict(v: Verdict): Tone {
-  return v === 'Proceed' ? 'green' : v === 'Do Not Proceed' ? 'red' : 'amber';
-}
+const VERDICT_TONE: Record<Verdict, Tone> = {
+  Proceed: 'green', 'Proceed with Conditions': 'amber', 'Do Not Proceed': 'red',
+};
 
 const ASSESS_LABEL: Record<Tone, string> = {
   green: 'Clears Hurdles',
   amber: 'Clears with Conditions',
   red: 'Below Hurdles',
+  neutral: 'No target set',
 };
-const TONE_COLOR: Record<Tone, string> = { green: GREEN, amber: AMBER, red: RED };
+const TONE_COLOR: Record<Tone, string> = { green: GREEN, amber: AMBER, red: RED, neutral: '#c9cfdd' };
+
+interface TargetCheck {
+  /** "Levered IRR of 6.6%" opens a sentence; `noun` sits inside one. */
+  name: 'Levered IRR' | 'Equity multiple';
+  noun: 'levered IRR' | 'equity multiple';
+  actual: string;
+  target: string;
+  met: boolean;
+}
+
+/**
+ * The two figures of one target check, printed. When they round to the same
+ * words without being equal ("15.0% is below the 15.0% target"), both take more
+ * decimals until they differ.
+ */
+function printedPair(actual: number, target: number, print: (v: number, d: number) => string, digits: number): [string, string] {
+  for (let d = digits; d < digits + 3; d += 1) {
+    if (print(actual, d) !== print(target, d) || actual === target) return [print(actual, d), print(target, d)];
+  }
+  return [print(actual, digits), print(target, digits)];
+}
+
+const printPct = (v: number, d: number): string => fmtPct(v, d);
+const printMultiple = (v: number, d: number): string => `${v.toFixed(d)}x`;
+
+/** Every target the deal sets that the run has a figure for. A figure that differs from its target only beyond the decimals above meets it. */
+export function targetChecks(m: Pick<DealMetrics, 'leveredIrr' | 'equityMultiple' | 'targetIrr' | 'targetMoic'>): TargetCheck[] {
+  const out: TargetCheck[] = [];
+  const add = (name: TargetCheck['name'], noun: TargetCheck['noun'], actual: number | null, target: number | null, print: (v: number, d: number) => string, digits: number) => {
+    if (actual == null || target == null) return;
+    const [a, t] = printedPair(actual, target, print, digits);
+    out.push({ name, noun, actual: a, target: t, met: actual >= target || a === t });
+  };
+  add('Levered IRR', 'levered IRR', m.leveredIrr, m.targetIrr, printPct, 1);
+  add('Equity multiple', 'equity multiple', m.equityMultiple, m.targetMoic, printMultiple, 2);
+  return out;
+}
+
+/** "its targets of a 15.0% levered IRR and a 1.80x equity multiple" */
+const targetPhrase = (checks: TargetCheck[]): string =>
+  `its target${checks.length > 1 ? 's' : ''} of ${checks.map((c) => withArticle(`${c.target} ${c.noun}`)).join(' and ')}`;
+
+/** The Model Assessment card's figures line: each return beside its target when one is set, then DSCR as a figure. */
+export function assessmentLine(m: DealMetrics): string {
+  const checks = targetChecks(m);
+  const vs = (name: TargetCheck['name'], fallback: string): string => {
+    const c = checks.find((x) => x.name === name);
+    return c ? `${name} ${c.actual} vs. ${c.target} target` : `${name} ${fallback}`;
+  };
+  return [
+    vs('Levered IRR', pctOr(m.leveredIrr)),
+    vs('Equity multiple', xMult(m.equityMultiple)),
+    `DSCR ${xMult(m.dscr)}`,
+  ].join(' · ');
+}
 
 export function buildRecommendation(m: DealMetrics): Recommendation | null {
   if (!m.hasModel) return null;
@@ -328,20 +448,31 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
   const mult = m.equityMultiple;
   const dscr = m.dscr;
 
-  const failsHurdle =
-    (irr != null && irr < IRR_FLOOR) ||
-    (mult != null && mult < MULT_FLOOR) ||
-    (dscr != null && dscr < DSCR_FLOOR);
-  const clearsStrong =
-    irr != null && irr >= IRR_STRONG &&
-    mult != null && mult >= MULT_STRONG &&
-    (dscr == null || dscr >= DSCR_STRONG);
+  const checks = targetChecks(m);
+  const missed = checks.filter((c) => !c.met);
+  const metTargets = checks.filter((c) => c.met);
+  const targetsSet = (m.targetIrr != null ? 1 : 0) + (m.targetMoic != null ? 1 : 0);
+  // Printed against 1.00x by the same rule: 0.996x never reads "1.00x does not cover".
+  const [coverage, breakEven] = dscr != null ? printedPair(dscr, DSCR_BREAK_EVEN, printMultiple, 2) : ['', ''];
+  // The debt engine publishes no DSCR when Year-1 NOI is zero or negative: nothing
+  // covers the debt service then, which is worse than a low ratio, never better.
+  const noIncome = dscr == null && m.debtYield != null && m.debtYield <= 0 && m.loanAmount != null && m.loanAmount > 0;
+  const uncovered = noIncome || (dscr != null && dscr < DSCR_BREAK_EVEN && coverage !== breakEven);
+  // Strength or risk is decided on the figures as printed, so "1.30x is tight" never prints beside a 1.30x line.
+  const [dscrText, dscrLine] = dscr != null ? printedPair(dscr, DSCR_STRENGTH, printMultiple, 2) : ['', ''];
+  const dscrStrong = dscr != null && (dscr >= DSCR_STRENGTH || dscrText === dscrLine);
+  const [dyText, dyLine] = m.debtYield != null ? printedPair(m.debtYield, DEBT_YIELD_STRENGTH, printPct, 1) : ['', ''];
+  const dyStrong = m.debtYield != null && (m.debtYield >= DEBT_YIELD_STRENGTH || dyText === dyLine);
+  // Under 1.00x the equity does not come back: never a strength, whatever the target.
+  const [multText, multOne] = mult != null ? printedPair(mult, 1, printMultiple, 2) : ['', ''];
+  const losesEquity = mult != null && mult < 1 && multText !== multOne;
 
-  let verdict: Verdict;
-  if (failsHurdle) verdict = 'Do Not Proceed';
-  else if (clearsStrong) verdict = 'Proceed';
-  else verdict = 'Proceed with Conditions';
-  const tone = toneForVerdict(verdict);
+  let verdict: Verdict | null;
+  if (!checks.length) verdict = null;
+  else if (!metTargets.length) verdict = 'Do Not Proceed';
+  else if (missed.length || checks.length < targetsSet || uncovered) verdict = 'Proceed with Conditions';
+  else verdict = 'Proceed';
+  const tone: Tone = verdict ? VERDICT_TONE[verdict] : 'neutral';
 
   // Review pass 4 (F26): the hold is a deal fact from the returns engine. When
   // it published none, the clause is omitted — never a default year.
@@ -355,12 +486,18 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
     const amount = fmtCurrency(m.purchasePrice, { compact: true });
     thesisBits.push(`At ${withArticle(amount)} basis${basis ? ` (${basis})` : ''}`);
   }
+  // The return as its target check printed it, so a near miss reads 14.96% in both sentences.
+  const printed = (name: TargetCheck['name'], plain: string): string => checks.find((c) => c.name === name)?.actual ?? plain;
+  const irrText = printed('Levered IRR', pctOr(irr));
+  // A met target under 1.00x takes the risk sentence's print: one figure, one spelling.
+  const missedMult = missed.some((c) => c.name === 'Equity multiple');
+  const multPrinted = losesEquity && !missedMult ? multText : printed('Equity multiple', xMult(mult));
   if (irr != null && mult != null) {
     thesisBits.push(
-      `the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR and ${withArticle(`${mult.toFixed(2)}x`)} equity multiple${holdPhrase}`,
+      `the deal underwrites to ${withArticle(irrText)} levered IRR and ${withArticle(multPrinted)} equity multiple${holdPhrase}`,
     );
   } else if (irr != null) {
-    thesisBits.push(`the deal underwrites to ${withArticle(fmtPct(irr, 1))} levered IRR${holdPhrase}`);
+    thesisBits.push(`the deal underwrites to ${withArticle(irrText)} levered IRR${holdPhrase}`);
   }
   if (m.capRate != null) {
     // FON-122 — the cap names the entry NOI it is struck on; when that is not
@@ -388,66 +525,81 @@ export function buildRecommendation(m: DealMetrics): Recommendation | null {
   // no purchase price the first is "the deal underwrites to…".
   if (thesisBits.length) thesisBits[0] = thesisBits[0].charAt(0).toUpperCase() + thesisBits[0].slice(1);
   let thesis = thesisBits.length ? `${thesisBits.join(', ')}. ` : '';
-  thesis +=
-    verdict === 'Proceed'
-      ? 'Returns clear our institutional hurdles with debt-service coverage in hand — the basis and cash flow support a recommendation to advance.'
-      : verdict === 'Proceed with Conditions'
-        ? 'Returns are attractive but sit inside the band where terms, capital plan, or downside protection should be firmed up before committing.'
-        : 'On the current underwriting the deal does not clear our return or coverage hurdles; it should be repriced or restructured before it can be advanced.';
-
-  const highlights: string[] = [];
-  if (irr != null) {
-    highlights.push(
-      `Levered IRR of ${fmtPct(irr, 1)} ${irr >= IRR_STRONG ? 'clears' : irr >= IRR_FLOOR ? 'approaches' : 'sits below'} ${withArticle(`${Math.round(IRR_STRONG * 100)}%`)} target${holdPhrase}.`,
-    );
+  if (verdict == null) {
+    thesis += targetsSet
+      ? 'The run published no return to measure against the target on the Investment Profile, so the model gives no verdict.'
+      : 'No return target is set on the Investment Profile, so the model gives the figures without a verdict.';
+  } else if (verdict === 'Proceed') {
+    thesis += `The deal meets ${targetPhrase(checks)}.`;
+  } else if (verdict === 'Do Not Proceed') {
+    thesis += `The deal misses ${targetPhrase(checks)}; it should be repriced or restructured before it can be advanced.`;
+  } else {
+    const open: string[] = [];
+    if (missed.length) open.push(`misses ${targetPhrase(missed)}`);
+    if (checks.length < targetsSet) open.push('has no figure for its other target');
+    if (uncovered) open.push(`does not cover Year-1 debt service${coverage ? ` (${coverage})` : ''}`);
+    thesis += `The deal meets ${targetPhrase(metTargets)} but ${open.join(' and ')}; that should be resolved before committing.`;
   }
-  if (mult != null) highlights.push(`Equity multiple of ${mult.toFixed(2)}x returns ${mult.toFixed(2)}× invested capital across the hold.`);
+
+  // FON-139 (Sam, 2026-12-17) — highlights are the case FOR the deal: a target
+  // met, coverage in hand, the basis and the hotel's positioning. A shortfall is a
+  // risk and is said there only; no point sits in both lists.
+  const highlights: string[] = [];
+  for (const c of metTargets) {
+    if (c.name === 'Equity multiple' && losesEquity) continue;
+    highlights.push(`${c.name} of ${c.actual} meets the ${c.target} target${c.name === 'Levered IRR' ? holdPhrase : ''}.`);
+  }
   if (basis) highlights.push(`Entry basis of ${basis}${m.purchasePrice != null ? ` (${fmtCurrency(m.purchasePrice, { compact: true })} total)` : ''}.`);
-  if (m.dscr != null) {
-    highlights.push(
-      `Year-1 DSCR of ${m.dscr.toFixed(2)}x provides ${m.dscr >= 1.5 ? 'ample' : m.dscr >= DSCR_STRONG ? 'solid' : 'thin'} debt-service coverage.`,
-    );
+  if (dscr != null && dscrStrong) {
+    highlights.push(`Year-1 DSCR of ${dscrText} covers debt service with ${withArticle(fmtPct(dscr - 1, 0))} cushion.`);
   }
   // QA round 5 (Sam, 2026-12-07) — these are the PROJECTED Year-1 figures
   // (displaced where the plan displaces), so the sentence says "Year 1";
   // the hotel's own trading is the separate T-12 sentence, printed only when
   // the run published it. Nothing here is derived.
+  // The occupancy clause is dropped when the risk list says it leaves no upside.
+  const fullHouse = m.occupancy != null && m.occupancy >= 0.8;
   if (m.revpar != null) {
     highlights.push(
-      `Year 1 RevPAR of ${fmtCurrency(m.revpar)}${m.occupancy != null ? ` at ${fmtPct(m.occupancy, 0)} occupancy` : ''}${m.adr != null ? ` (${fmtCurrency(m.adr)} ADR)` : ''}.`,
+      `Year 1 RevPAR of ${fmtCurrency(m.revpar)}${m.occupancy != null && !fullHouse ? ` at ${fmtPct(m.occupancy, 0)} occupancy` : ''}${m.adr != null ? ` (${fmtCurrency(m.adr)} ADR)` : ''}.`,
     );
   }
   if (m.t12Occupancy != null && m.t12Adr != null) {
     // Review 13 (nit D): name the source, as the Overview row and the deck name theirs.
-    highlights.push(`In-place (T-12) occupancy of ${fmtPct(m.t12Occupancy, 0)} at ${fmtCurrency(m.t12Adr)} ADR${IN_PLACE_T12_SOURCE}.`);
+    highlights.push(`In-place (T-12) occupancy of ${fmtPct(m.t12Occupancy, 0)} at ${fmtCurrency(m.t12Adr)} ADR${m.t12Source ? IN_PLACE_SOURCE[m.t12Source] : ''}.`);
   }
-  if (m.debtYield != null && highlights.length < 5) {
-    highlights.push(`Year-1 debt yield of ${fmtPct(m.debtYield, 1)}${m.debtYield >= 0.1 ? ' clears typical lender floors' : ''}.`);
+  if (dyStrong) {
+    highlights.push(`Year-1 debt yield of ${dyText} on the loan.`);
   }
 
   const risks: string[] = [];
-  if (irr != null && irr < IRR_STRONG) {
-    risks.push(
-      `Levered IRR of ${fmtPct(irr, 1)} is ${irr < IRR_FLOOR ? 'below' : 'near the low end of'} our return hurdle — limited margin for underwriting slippage.`,
-    );
+  for (const c of missed) risks.push(`${c.name} of ${c.actual} is below the ${c.target} target.`);
+  if (losesEquity && !missedMult) {
+    risks.push(`Equity multiple of ${multText} returns less than the equity invested.`);
   }
-  if (m.dscr != null && m.dscr < DSCR_STRONG) risks.push(`Year-1 DSCR of ${m.dscr.toFixed(2)}x is tight; a NOI shortfall would pressure debt service.`);
+  if (noIncome) {
+    risks.push('Year-1 NOI after the FF&E reserve is zero or negative, so it covers none of the debt service; a reserve or more equity has to carry the gap.');
+  } else if (uncovered) {
+    risks.push(`Year-1 DSCR of ${coverage} does not cover debt service; a reserve or more equity has to carry the gap.`);
+  } else if (dscr != null && !dscrStrong) {
+    risks.push(`Year-1 DSCR of ${dscrText} is tight; a NOI shortfall would pressure debt service.`);
+  }
+  if (m.debtYield != null && !dyStrong && !noIncome) risks.push(`Debt yield of ${dyText} is thin — refinance risk if rates stay elevated at exit.`);
   if (m.renovation != null && m.renovation > 0) {
     risks.push(
       `Business plan requires ${fmtCurrency(m.renovation, { compact: true })} of renovation — execution, timing, and displacement risk to the ramp.`,
     );
   }
-  if (m.occupancy != null && m.occupancy >= 0.8) {
-    risks.push(`Year 1 occupancy of ${fmtPct(m.occupancy, 0)} leaves limited occupancy upside; RevPAR growth must come from ADR.`);
+  if (fullHouse) {
+    risks.push(`Year 1 occupancy of ${fmtPct(m.occupancy as number, 0)} leaves limited occupancy upside; RevPAR growth must come from ADR.`);
   }
   if (m.revenueCagr != null && m.revenueCagr > 0) {
     risks.push(`Pro forma assumes ${withArticle(fmtPct(m.revenueCagr, 1))} revenue CAGR — a softer demand environment compresses returns.`);
   }
-  if (m.debtYield != null && m.debtYield < 0.1) risks.push(`Debt yield of ${fmtPct(m.debtYield, 1)} is thin — refinance risk if rates stay elevated at exit.`);
   if (risks.length < 3) risks.push('Exit value depends on cap-rate assumptions at sale; cap-rate expansion would compress the equity multiple.');
   if (risks.length < 3) risks.push('Returns are levered to RevPAR performance; a demand or new-supply shock pressures the pro forma.');
 
-  return { verdict, tone, thesis, highlights: highlights.slice(0, 6), risks: risks.slice(0, 6) };
+  return { verdict, tone, thesis, highlights, risks: risks.slice(0, 6) };
 }
 
 // ─────────────────────────── formatting helpers ───────────────────────────
@@ -565,8 +717,8 @@ function runSignature(
  *
  *   `derived`  nothing is pinned — the section renders live from this run's
  *              outputs, so it cannot disagree with them.
- *   `current`  pinned prose whose stamp IS this run.
- *   `stale`    pinned prose stamped with a DIFFERENT run — Sam's defect.
+ *   `current`  pinned prose whose stamp IS this run, its targets and the rules.
+ *   `stale`    pinned prose stamped with a DIFFERENT one — Sam's defect.
  *   `unknown`  pinned prose with no stamp (written before this shipped), or a
  *              run that cannot be named. Not provably stale, and not provably
  *              current either — so it is disclosed, never assumed fresh.
@@ -579,18 +731,25 @@ function freshnessOf(pinned: boolean, stamp: string | null, runSig: string | nul
   return stamp === runSig ? 'current' : 'stale';
 }
 
+/**
+ * FON-138 — the rule set a draft was written by, carried in its stamp with the
+ * return targets it was measured on. Bump it when the drafted wording's MEANING
+ * changes: pinned drafts from the earlier rules are then flagged, not served.
+ */
+const DRAFT_RULES = '|rules:2';
+
 /** A section whose currency cannot be demonstrated must be shown as such. */
 const isFlagged = (f: Freshness): boolean => f === 'stale' || f === 'unknown';
 
 /** The chip each flagged state wears — neither claims more than it knows. */
 const FRESHNESS_CHIP: Record<'stale' | 'unknown', string> = {
-  stale: 'Earlier model run',
+  stale: 'Earlier draft',
   unknown: 'Run not recorded',
 };
 
 /** How each flagged state is spelled out in the banner's section list. */
 const FRESHNESS_NOTE: Record<'stale' | 'unknown', string> = {
-  stale: 'drafted against an earlier model run',
+  stale: 'drafted against an earlier model run, return target or drafting rule',
   unknown: 'the run it was drafted against was never recorded',
 };
 
@@ -674,11 +833,16 @@ function MemoNarrativeStaleBanner({
   freshness,
   regenerating,
   onRegenerate,
+  analystOwned,
+  onChecked,
 }: {
   sections: readonly AiSectionKey[];
   freshness: Record<AiSectionKey, Freshness>;
   regenerating: boolean;
   onRegenerate: () => void;
+  /** Sections in the analyst's own words: only these can be marked as checked. */
+  analystOwned: readonly AiSectionKey[];
+  onChecked: (k: AiSectionKey) => void;
 }) {
   if (sections.length === 0) return null;
   const many = sections.length > 1;
@@ -693,8 +857,8 @@ function MemoNarrativeStaleBanner({
         <div className="flex-1 min-w-0">
           <div className="text-[13.5px] font-semibold text-warn-700">
             {many
-              ? `${sections.length} narrative sections cannot be shown to match the current model run`
-              : `${AI_SECTION_LABEL[sections[0]]} cannot be shown to match the current model run`}
+              ? `${sections.length} narrative sections cannot be shown to match the current model run and targets`
+              : `${AI_SECTION_LABEL[sections[0]]} cannot be shown to match the current model run and targets`}
           </div>
           <p className="text-[12px] text-warn-700/80 mt-0.5">{REASONS.stale_run.explanation}</p>
           <p className="text-[12px] text-warn-700/80 mt-1.5">
@@ -708,6 +872,17 @@ function MemoNarrativeStaleBanner({
             {sections.map((k) => (
               <li key={k} className="text-[12px] font-semibold text-warn-700">
                 {AI_SECTION_LABEL[k]} — {FRESHNESS_NOTE[freshness[k] as 'stale' | 'unknown']}
+                {analystOwned.includes(k) && (
+                  <button
+                    type="button"
+                    disabled={regenerating}
+                    onClick={() => onChecked(k)}
+                    data-testid={`memo-checked-${k}`}
+                    className="ml-2 underline font-medium disabled:opacity-60"
+                  >
+                    I checked my text against this run
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -807,8 +982,6 @@ function RegenerateConfirm({
 
 // ═══════════════════════════════ view ═════════════════════════════════════
 
-/** Review 13 (nit D) — the in-place sentence names its source (the run's T-12 P&L actuals). */
-export const IN_PLACE_T12_SOURCE = ', per the T-12 P&L';
 
 export default function ICMemoTab({ project }: { project: Project }) {
   const params = useParams();
@@ -818,15 +991,34 @@ export default function ICMemoTab({ project }: { project: Project }) {
   const liveMode = isWorkerConnected() && !isMock;
 
   const { outputs } = useEngineOutputs(dealId);
-  const { deal, refresh } = useDeal(dealId);
+  const { deal, error: dealError, refresh } = useDeal(dealId);
   const variance = useVariance(dealId);
 
-  const metrics = useMemo(() => extractMetrics(outputs, deal, project), [outputs, deal, project]);
+  // FON-130 — the Overview's own trailing twelve. `undefined` until it answers;
+  // a failed read, or a deal with no STR source, falls back to the T-12 P&L pair.
+  const [trailing, setTrailing] = useState<TrailingTwelve | null | undefined>(liveMode ? undefined : null);
+  useEffect(() => {
+    if (!liveMode) { setTrailing(null); return; }
+    setTrailing(undefined);
+    const ac = new AbortController();
+    api.market.overview(dealId, ac.signal)
+      .then((d) => {
+        const o = (d ?? {}) as MarketOverviewResult;
+        setTrailing({ occupancy: num(o.trailing_12_occupancy), adr: num(o.trailing_12_adr), basis: o.trailing_12_basis ?? null });
+      })
+      .catch(() => { if (!ac.signal.aborted) setTrailing(null); });
+    return () => ac.abort();
+  }, [dealId, liveMode]);
+
+  const metrics = useMemo(() => extractMetrics(outputs, deal, project, trailing), [outputs, deal, project, trailing]);
   // FON-118 — the compact returns-by-exit-year table under the Returns group.
   // Same rows the Returns section prints; the headline above is unchanged.
   const returnsHead = useMemo(() => headlineReturns(getEngineField<unknown>(outputs, 'returns')), [outputs]);
   const projectionDealYears = asDealYears(getEngineField<unknown>(outputs, 'revenue', 'projection_deal_years'));
   const rec = useMemo(() => buildRecommendation(metrics), [metrics]);
+  // Until the deal row is read its targets and saved memo are unknown, not absent.
+  const dealUnread = liveMode && deal == null;
+  const inPlaceUnread = liveMode && trailing === undefined;
 
   // ── Export deliverables (FON-54; PDF/PPTX re-gated FON-54b) — render the LIVE deal via the worker's
   // authenticated export routes, stream the file back and trigger a browser
@@ -973,7 +1165,9 @@ export default function ICMemoTab({ project }: { project: Project }) {
   const persist = useCallback(
     (patch: Record<string, unknown>): Promise<void> => {
       if (!liveMode) return Promise.resolve(); // mock / preview deals edit locally only
-      const next = { ...((deal?.field_overrides ?? {}) as Record<string, unknown>), ...patch };
+      // The PATCH replaces the whole `field_overrides` map: without the row it would erase every saved override.
+      if (!deal) return Promise.resolve();
+      const next = { ...((deal.field_overrides ?? {}) as Record<string, unknown>), ...patch };
       return api.deals
         .update(dealId, { field_overrides: next })
         .then(() => refresh())
@@ -1027,7 +1221,14 @@ export default function ICMemoTab({ project }: { project: Project }) {
   // ── FON-54: is each drafted section provably the CURRENT underwriting? ──
   // `runSig` is read from the outputs the figures above came from, so the
   // comparison is between the prose and the very numbers on screen.
-  const runSig = useMemo(() => runSignature(outputs), [outputs]);
+  // FON-138 — the drafted prose also quotes the deal's return targets, so a
+  // target that is set or changed after the draft flags it like a new run does.
+  const runId = useMemo(() => runSignature(outputs), [outputs]);
+  const runSig = useMemo(() => {
+    const targets = [metrics.targetIrr, metrics.targetMoic];
+    const measured = targets.some((t) => t != null) ? `|targets:${targets.map((t) => t ?? '').join('/')}` : '';
+    return runId && `${runId}${DRAFT_RULES}${measured}`;
+  }, [runId, metrics.targetIrr, metrics.targetMoic]);
   // "Pinned" = prose persisted on the deal, which from that moment wins over
   // the live `rec` synthesis for ever. Empty prose pins nothing (it renders
   // no figure, and the worker's `has_memo_overrides` ignores it too).
@@ -1165,6 +1366,19 @@ export default function ICMemoTab({ project }: { project: Project }) {
   const analystOwned = AI_SECTION_ORDER.filter((k) => edited[k] && pinned[k]);
 
   /**
+   * The analyst states that their own wording holds for this run: the one way to
+   * clear the flag without losing the words. Never offered on an unedited draft.
+   */
+  const markChecked = (k: AiSectionKey) => {
+    if (!runSig) {
+      toast('The current run cannot be identified yet. Run the model, then try again.', { type: 'info' });
+      return;
+    }
+    setStamps((s) => ({ ...s, [k]: runSig }));
+    void persist({ [AI_RUN_KEY[k]]: runSig });
+  };
+
+  /**
    * Redraft the narrative from the current run.
    *
    * `keep-edits` leaves analyst-owned sections exactly as they are — with
@@ -1213,6 +1427,10 @@ export default function ICMemoTab({ project }: { project: Project }) {
   /** The Regenerate affordance — asks first when it would destroy prose. */
   const regenerateNarrative = () => {
     if (!rec || regenerating) return;
+    if (inPlaceUnread) {
+      toast('Still reading the STR report for this memo. Try again in a moment.', { type: 'info' });
+      return;
+    }
     if (analystOwned.length) {
       setRegenPrompt(true);
       // Opened from the thesis card, the prompt renders above the fold — take
@@ -1423,7 +1641,11 @@ export default function ICMemoTab({ project }: { project: Project }) {
         </span>
       </div>
 
-      {!rec ? (
+      {dealUnread ? (
+        <div data-testid="memo-deal-unread" role="status" style={{ ...card(), padding: '28px 24px', textAlign: 'center', fontSize: 12.5, color: palette.textSecondary }}>
+          {dealError ? 'The deal could not be read, so the memo is not shown. Reload the page to try again.' : 'Reading the deal…'}
+        </div>
+      ) : !rec ? (
         <PendingBanner metrics={metrics} />
       ) : (
         <>
@@ -1433,6 +1655,8 @@ export default function ICMemoTab({ project }: { project: Project }) {
             freshness={fresh}
             regenerating={regenerating}
             onRegenerate={regenerateNarrative}
+            analystOwned={analystOwned}
+            onChecked={markChecked}
           />
           {regenPrompt && (
             <div ref={regenPromptRef}>
@@ -1475,13 +1699,17 @@ export default function ICMemoTab({ project }: { project: Project }) {
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 16, fontWeight: 600, color: TONE_COLOR[rec.tone] }}>
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: TONE_COLOR[rec.tone], display: 'inline-block' }} />
-                  {ASSESS_LABEL[rec.tone]}
+                  {rec.verdict == null && (metrics.targetIrr != null || metrics.targetMoic != null) ? 'Not assessed' : ASSESS_LABEL[rec.tone]}
                 </span>
                 <span style={{ fontSize: 10.5, color: '#6b7794', maxWidth: 220, lineHeight: 1.45 }}>
-                  Levered IRR {pctOr(metrics.leveredIrr)} vs. ≥{Math.round(IRR_STRONG * 100)}% target · DSCR {xMult(metrics.dscr)} vs. ≥{DSCR_FLOOR.toFixed(2)}x minimum
+                  {assessmentLine(metrics)}
                 </span>
                 <span style={{ fontSize: 10.5, color: '#6b7794', maxWidth: 220, lineHeight: 1.45 }}>
-                  Model-inferred: {rec.verdict} — the model&apos;s assessment, not the IC decision
+                  {rec.verdict != null
+                    ? `Model-inferred: ${rec.verdict} — the model's assessment, not the IC decision`
+                    : metrics.targetIrr == null && metrics.targetMoic == null
+                      ? 'Set Target LIRR or Target MOIC on Overview → Investment Profile for a model verdict'
+                      : 'The run published no figure to measure against the target'}
                 </span>
               </div>
               {/* IC recommendation — a DECISION: select a verdict, then confirm. */}
@@ -1569,6 +1797,8 @@ export default function ICMemoTab({ project }: { project: Project }) {
                   <SnapshotTile key={m.label} m={m} first={i === 0} dealId={dealId} />
                 ))}
               </div>
+              {/* FON-130 — why the two caps above differ, in the engine's own words. */}
+              <EntryNoiDisclosure outputs={outputs} style={{ marginTop: 12 }} />
             </div>
           )}
 
@@ -1636,6 +1866,7 @@ export default function ICMemoTab({ project }: { project: Project }) {
                 titleColor={GREEN}
                 items={effHighlights}
                 freshness={fresh.highlights}
+                reading={inPlaceUnread && !pinned.highlights}
                 listKey="highlights"
                 rowMenu={rowMenu}
                 setRowMenu={setRowMenu}
@@ -2098,6 +2329,8 @@ interface MemoListProps {
   items: MemoPoint[];
   /** FON-54 — whether this list is provably the current run's (see `Freshness`). */
   freshness: Freshness;
+  /** The draft is still missing a figure it quotes: nothing to read or edit yet. */
+  reading?: boolean;
   listKey: ListKey;
   rowMenu: string | null;
   setRowMenu: (v: string | null) => void;
@@ -2113,7 +2346,8 @@ interface MemoListProps {
 }
 
 function MemoList(props: MemoListProps) {
-  const { title, titleColor, items, freshness, listKey, rowMenu, setRowMenu, rowRefs, onMove, onRemove, onAdd, onEditText, onFocusRow, drag, setDrag, onDropAt } = props;
+  const { title, titleColor, items: drafted, freshness, reading, listKey, rowMenu, setRowMenu, rowRefs, onMove, onRemove, onAdd, onEditText, onFocusRow, drag, setDrag, onDropAt } = props;
+  const items = reading ? [] : drafted;
   return (
     <div style={{ ...card(), display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '11px 16px', borderBottom: '1px solid #f2f1ec', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
@@ -2129,7 +2363,7 @@ function MemoList(props: MemoListProps) {
             </span>
           )}
         </span>
-        <span style={{ fontSize: 10.5, color: palette.textFaint }}>{items.length} points</span>
+        <span style={{ fontSize: 10.5, color: palette.textFaint }}>{reading ? '' : `${items.length} points`}</span>
       </div>
       <div style={{ padding: '4px 16px 10px', flex: 1 }}>
         {items.map((it, i) => {
@@ -2192,9 +2426,15 @@ function MemoList(props: MemoListProps) {
             </div>
           );
         })}
-        <div role="button" tabIndex={0} onClick={() => onAdd(listKey)} style={{ fontSize: 11.5, color: LINK, fontWeight: 600, cursor: 'pointer', padding: '10px 0 2px' }}>
-          + Add point
-        </div>
+        {reading ? (
+          <div role="status" data-testid={`memo-reading-${listKey}`} style={{ fontSize: 12, color: palette.textSecondary, padding: '10px 0 2px' }}>
+            Reading in-place occupancy and ADR…
+          </div>
+        ) : (
+          <div role="button" tabIndex={0} onClick={() => onAdd(listKey)} style={{ fontSize: 11.5, color: LINK, fontWeight: 600, cursor: 'pointer', padding: '10px 0 2px' }}>
+            + Add point
+          </div>
+        )}
       </div>
     </div>
   );

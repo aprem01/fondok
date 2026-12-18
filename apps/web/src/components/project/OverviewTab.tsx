@@ -114,7 +114,7 @@ import {
   ENTRY_CAP_T12_OUT_OF_DATE_DEFINITION,
   entryCapSub,
   entryNoiInputLabel,
-  entryNoiNote,
+  entryNoiRowNote,
   ENTRY_NOI_BASIS,
   IN_PLACE_CAP_LABEL,
   IN_PLACE_CAP_MISSING,
@@ -139,6 +139,7 @@ import {
   InlineEditControls,
   type WhereThisCameFromProps,
 } from '@/components/design';
+import EntryNoiDisclosure from '@/components/project/EntryNoiDisclosure';
 import { isNoOpEdit } from '@/lib/fieldValue';
 import { applyOverridePatch, overrideEnvelope, overrideNoteFor, NOTE_REQUIRED_MESSAGE } from '@/lib/overrideNote';
 import { DEAL_TYPE_OPTIONS, normalizeDealType, isDevelopmentLike, dealTypeLabel, type DealTypeId } from '@/lib/dealTypes';
@@ -422,6 +423,8 @@ interface RowsSection {
    * at six dashes what to do about it.
    */
   banner?: { testId: string; text: string };
+  /** FON-130 — the engine's sentences on the Entry NOI, under the section's rows. */
+  entryDisclosure?: boolean;
   rows: RowDef[];
 }
 interface SuSection { kind: 'su'; title: string }
@@ -1139,7 +1142,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       // no displacement; the popover states that basis.
       // Review 2026-11-27 (nit 4) — on a projected fallback the popover says
       // what the figure is and asks for a re-run instead of claiming the basis.
-      lnk('entryNOI', 'Run-Rate / Entry NOI (before FF&E reserve)', has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(y1Noi), '→ P&L', 'pl', { linkSub: 'historicals', sub: `${[NOI_BEFORE_RESERVE_DEFINITION, entryNoiNote(atEntry)].filter(Boolean).join('. ')}.`, labelSub: NOI_BEFORE_RESERVE_DEFINITION }),
+      lnk('entryNOI', 'Run-Rate / Entry NOI (before FF&E reserve)', has(atEntry.entryNoi) ? money(atEntry.entryNoi) : atEntry.closed ? NOT_YET_OPEN : money(y1Noi), '→ P&L', 'pl', { linkSub: 'historicals', sub: `${entryNoiRowNote(atEntry, NOI_BEFORE_RESERVE_DEFINITION, '. ')}.`, labelSub: NOI_BEFORE_RESERVE_DEFINITION }),
       // W5 "price" — one-way dependency: the Purchase Price is an INPUT
       // (editable here and on CAPEX, one shared editor + save path) and the
       // Entry Cap Rate is calculated from it. A missing input is a reasoned dash.
@@ -1469,7 +1472,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
       return [
         { kind: 'rows', title: 'Property', note: 'Extracted from diligence documents — override where needed', rows: propertyRows() },
         { kind: 'su', title: 'Transaction Sources & Uses' },
-        { kind: 'rows', title: 'Entry', rows: entryRows() },
+        { kind: 'rows', title: 'Entry', rows: entryRows(), entryDisclosure: true },
         { kind: 'rows', title: 'Capitalization', action: { label: 'View Financing details →', tab: 'debt' }, rows: capitalizationRows() },
         { kind: 'rows', title: 'Exit', rows: exitRows() },
         { kind: 'timeline', title: 'Transaction Timeline' },
@@ -1479,7 +1482,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
     return [
       { kind: 'rows', title: 'Property', note: 'Extracted from diligence documents — override where needed', rows: propertyRows() },
       { kind: 'su', title: 'Transaction Sources & Uses' },
-      { kind: 'rows', title: 'Entry Valuation', rows: entryRows() },
+      { kind: 'rows', title: 'Entry Valuation', rows: entryRows(), entryDisclosure: true },
       { kind: 'rows', title: 'Renovation / CapEx', action: { label: 'View renovation details →', tab: 'investment' }, rows: renovationRows() },
       { kind: 'rows', title: 'Capitalization', action: { label: 'View Financing details →', tab: 'debt' }, rows: capitalizationRows() },
       { kind: 'rows', title: 'Stabilization', action: { label: `View ${PL_SUB_LABEL.projections} →`, tab: 'pl', sub: 'projections' }, banner: stabilizationBanner(), rows: stabilizationRows() },
@@ -1500,7 +1503,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
     if (!reviewOnly) return sections;
     return sections
       .filter((s): s is RowsSection => s.kind === 'rows')
-      .map((s) => ({ ...s, action: undefined, note: undefined, banner: undefined, rows: s.rows.filter((r) => r.state === 'needs_review') }))
+      .map((s) => ({ ...s, action: undefined, note: undefined, banner: undefined, entryDisclosure: undefined, rows: s.rows.filter((r) => r.state === 'needs_review') }))
       .filter((s) => s.rows.length > 0);
   }, [reviewOnly, sections]);
 
@@ -2171,6 +2174,7 @@ export default function OverviewTab({ projectId }: { projectId: number | string 
                 </>
               );
             })()}
+            {s.entryDisclosure && <EntryNoiDisclosure outputs={outputs} style={{ marginTop: 10 }} />}
           </SectionCard>
         );
       })}
