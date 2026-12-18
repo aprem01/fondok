@@ -1374,6 +1374,10 @@ export interface EngineNotApplicable {
   message: string;
   missing: string[];
   incomplete: string[];
+  /** Set only when the stored GP / LP ownership is what blocks the engine
+   *  (the pair does not add up to 100%, or a share is outside 0% to 100%):
+   *  the two shares exactly as the deal stores them, `null` when not stored. */
+  ownership?: { gp: number | null; lp: number | null } | null;
 }
 
 // ─────────────────── Cash Flow Statement (Move 2) ───────────────────

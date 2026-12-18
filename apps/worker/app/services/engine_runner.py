@@ -121,6 +121,7 @@ from ..engines.debt import funded_junior_tranches
 from ..engines.price_sizing import debt_sizing_inputs, returns_financing_inputs
 from ..engines.partnership import (
     NO_PARTNERSHIP_TERMS_REASON,
+    ownership_range_error,
     ownership_sum_error,
     promote_tier_label,
 )
@@ -685,6 +686,10 @@ class EngineNotApplicable(BaseModel):
     message: str
     missing: list[str] = []
     incomplete: list[str] = []
+    # Set only when the stored GP / LP ownership is what blocks the engine:
+    # the two shares exactly as the deal stores them (``None`` = not stored),
+    # so the tab shows the values that fail rather than a derived complement.
+    ownership: dict[str, float | None] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
@@ -4571,6 +4576,8 @@ class PartnershipTerms:
     # Set when the deal stores BOTH ownership shares and they do not add up to
     # 100%: the engine is refused with this sentence rather than rescaling.
     ownership_error: str | None = None
+    # The (GP, LP) shares exactly as stored, set only with ``ownership_error``.
+    stored_ownership: tuple[float | None, float | None] | None = None
 
     @property
     def applicable(self) -> bool:
@@ -4617,16 +4624,25 @@ def partnership_terms(base: Mapping[str, Any]) -> PartnershipTerms:
     """
     gp = _num_or_none(base.get("gp_equity_pct"))
     lp = _num_or_none(base.get("lp_equity_pct"))
-    if gp is not None and lp is None:
-        lp = round(1.0 - gp, 6)
-    elif lp is not None and gp is None:
-        gp = round(1.0 - lp, 6)
+    # The values as the deal stores them, before a complement is derived: a
+    # refusal reports these so the tab can show what fails to add up.
+    stored = (gp, lp)
+    # A share outside 0..1 (10 typed for 10%) is refused in words. No
+    # complement is derived from it: 1 - 10 would be a negative share.
+    ownership_error = ownership_range_error(gp, lp)
+    if ownership_error is None:
+        if gp is not None and lp is None:
+            lp = round(1.0 - gp, 6)
+        elif lp is not None and gp is None:
+            gp = round(1.0 - lp, 6)
     pref = _num_or_none(base.get("pref_rate"))
     overrides = base.get("partnership_waterfall_overrides") or {}
     tier_count = base.get("partnership_waterfall_tier_count")
     tiers = tuple(_build_partnership_waterfall(overrides, tier_count))
     missing: list[str] = []
-    if gp is None:
+    # A stored share that is out of range is a split the deal carries (and
+    # must fix), not a missing one.
+    if gp is None and ownership_error is None:
         missing.append("split")
     if pref is None:
         missing.append("pref_rate")
@@ -4635,13 +4651,13 @@ def partnership_terms(base: Mapping[str, Any]) -> PartnershipTerms:
     # Both sides stored: they are one split and must add up to 100%. The check
     # lives here, where the terms are resolved, so every caller refuses the
     # same way. One side stored is its complement above and always adds up.
-    ownership_error = (
-        ownership_sum_error(gp, lp) if gp is not None and lp is not None else None
-    )
+    if ownership_error is None and gp is not None and lp is not None:
+        ownership_error = ownership_sum_error(gp, lp)
     return PartnershipTerms(
         gp, lp, pref, tiers, tuple(missing),
         incomplete=tuple(_incomplete_tiers(overrides, tier_count)),
         ownership_error=ownership_error,
+        stored_ownership=stored if ownership_error is not None else None,
     )
 
 
@@ -10410,6 +10426,11 @@ async def run_single_engine(
                     message=terms.refusal_message(),
                     missing=list(terms.missing),
                     incomplete=list(terms.incomplete),
+                    ownership=(
+                        {"gp": terms.stored_ownership[0], "lp": terms.stored_ownership[1]}
+                        if terms.stored_ownership is not None
+                        else None
+                    ),
                 ),
             )
 

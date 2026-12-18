@@ -1790,10 +1790,10 @@ describe('PartnershipTab — a run saved before pari passu is not described in p
     activeOutputs = withPartnershipOutputs({ waterfall_convention: undefined });
     render(<PartnershipTab />);
     expect(notice()).toHaveTextContent(
-      'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.',
+      "This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule. After a re-run each tier's GP share is read as promote paid before the split by ownership, so check the tier terms first.",
     );
     expect(LEGACY_WATERFALL_NOTICE).toBe(
-      'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.',
+      "This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule. After a re-run each tier's GP share is read as promote paid before the split by ownership, so check the tier terms first.",
     );
     const tiers = screen.getByTestId('summary-waterfall-tiers');
     expect(within(tiers).getByText('GP split')).toBeInTheDocument();

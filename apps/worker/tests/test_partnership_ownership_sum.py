@@ -107,3 +107,36 @@ def test_every_step_of_the_walk_uses_one_pair_of_shares() -> None:
     assert out.gp.contributed_equity + out.lp.contributed_equity == pytest.approx(drawn, abs=0.01)
     assert out.gp.contributed_equity / out.lp.contributed_equity == pytest.approx(0.3333 / 0.6666)
     assert out.gp.distributions + out.lp.distributions == pytest.approx(2_000_000.0, abs=0.01)
+
+
+# ─────────────── a share stored as a percent, not a fraction ───────────────
+
+
+def test_percent_style_pair_is_refused_by_range_not_as_ten_thousand_percent() -> None:
+    """GP 10 / LP 90 used to read "They add up to 10000%"."""
+    terms = partnership_terms(_base(gp_equity_pct=10, lp_equity_pct=90))
+    assert not terms.applicable and terms.carries_any
+    assert terms.refusal_message() == (
+        "GP ownership must be between 0% and 100%. LP ownership must be between 0% and 100%."
+    )
+    assert "10000" not in terms.refusal_message()
+    assert terms.stored_ownership == (10.0, 90.0)
+
+
+def test_one_percent_style_side_is_refused_and_no_negative_complement_is_derived() -> None:
+    """GP 10 alone used to become LP -9 and fail as a run error."""
+    terms = partnership_terms(_base(gp_equity_pct=10))
+    assert not terms.applicable and terms.carries_any
+    assert terms.refusal_message() == "GP ownership must be between 0% and 100%."
+    assert terms.lp_equity_pct is None  # never 1 - 10
+    assert terms.stored_ownership == (10.0, None)
+    lp_only = partnership_terms(_base(lp_equity_pct=-0.2))
+    assert lp_only.refusal_message() == "LP ownership must be between 0% and 100%."
+    assert lp_only.gp_equity_pct is None
+
+
+def test_a_valid_split_reports_no_stored_ownership() -> None:
+    assert partnership_terms(_base(gp_equity_pct=0.10, lp_equity_pct=0.90)).stored_ownership is None
+    assert partnership_terms(_base(gp_equity_pct=0.0, lp_equity_pct=1.0)).applicable
+    # The values that fail to add up are reported as stored, not as a complement.
+    assert partnership_terms(_base(gp_equity_pct=0.10, lp_equity_pct=0.85)).stored_ownership == (0.10, 0.85)

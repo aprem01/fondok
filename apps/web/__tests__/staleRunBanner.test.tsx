@@ -99,7 +99,7 @@ describe('StaleRunBanner', () => {
     );
     const headline = screen.getByTestId('stale-run-headline').textContent ?? '';
     expect(headline).toBe(
-      'This deal’s saved model is older than the current version — 1 figure on P&L shows “—” until you re-run.',
+      'This deal’s saved model is older than the current version: 1 figure on P&L shows “—” until you re-run.',
     );
     expect(headline).not.toMatch(DEVELOPER_TOKEN);
     const banner = screen.getByTestId('stale-run-banner');
@@ -118,7 +118,7 @@ describe('StaleRunBanner', () => {
     );
     const headline = screen.getByTestId('stale-run-headline').textContent ?? '';
     expect(headline).toBe(
-      'This deal’s saved model is older than the current version — the Entry NOI basis on P&L needs a re-run.',
+      'This deal’s saved model is older than the current version: the Entry NOI basis on P&L needs a re-run.',
     );
     expect(headline).not.toContain('“—”');
     expect(headline).not.toMatch(DEVELOPER_TOKEN);
@@ -127,10 +127,10 @@ describe('StaleRunBanner', () => {
     // Beside real missing figures the dash sentence stands (the marker is not a figure, and
     // its tab is not the figures' tab) and the marker sentence is appended.
     expect(staleRunHeadline({ expense: ['run_rate_noi_basis'], capital: ['renovation_base_usd'] })).toBe(
-      'This deal’s saved model is older than the current version — 1 figure on CAPEX shows “—” until you re-run; the Entry NOI basis on P&L needs a re-run.',
+      'This deal’s saved model is older than the current version: 1 figure on CAPEX shows “—” until you re-run; the Entry NOI basis on P&L needs a re-run.',
     );
     expect(staleRunHeadline({ expense: ['run_rate_noi_basis', 'stabilization'] })).toBe(
-      'This deal’s saved model is older than the current version — 1 figure on P&L shows “—” until you re-run; the Entry NOI basis on P&L needs a re-run.',
+      'This deal’s saved model is older than the current version: 1 figure on P&L shows “—” until you re-run; the Entry NOI basis on P&L needs a re-run.',
     );
     expect(staleTabs({ expense: ['run_rate_noi_basis'], capital: ['renovation_base_usd'] })).toEqual(['CAPEX']);
   });
@@ -138,11 +138,11 @@ describe('StaleRunBanner', () => {
   it('a partnership run without the waterfall rule stamp asks for a re-run, and counts no dash', () => {
     // The tab keeps the earlier wording beside such a run; nothing shows a dash for it.
     expect(staleRunHeadline({ partnership: ['waterfall_convention'] })).toBe(
-      'This deal’s saved model is older than the current version — the Waterfall rule on Partnership needs a re-run.',
+      'This deal’s saved model is older than the current version: the Waterfall rule on Partnership needs a re-run.',
     );
     expect(staleSections({ partnership: ['waterfall_convention'] })).toEqual(['Waterfall rule']);
     expect(staleRunHeadline({ partnership: ['waterfall_convention', 'deal_equity_multiple'] })).toBe(
-      'This deal’s saved model is older than the current version — 1 figure on Partnership shows “—” until you re-run; the Waterfall rule on Partnership needs a re-run.',
+      'This deal’s saved model is older than the current version: 1 figure on Partnership shows “—” until you re-run; the Waterfall rule on Partnership needs a re-run.',
     );
   });
 
@@ -150,7 +150,7 @@ describe('StaleRunBanner', () => {
     const missing = { sensitivity: ['price_basis', 'unavailable_matrices'] };
     const headline = staleRunHeadline(missing) ?? '';
     expect(headline).toBe(
-      'This deal’s saved model is older than the current version — the Purchase-price and loan sensitivity on Scenario Analysis needs a re-run.',
+      'This deal’s saved model is older than the current version: the Purchase-price and loan sensitivity on Scenario Analysis needs a re-run.',
     );
     expect(headline).not.toContain('“—”');
     expect(headline).not.toMatch(DEVELOPER_TOKEN);
@@ -168,7 +168,7 @@ describe('StaleRunBanner', () => {
     );
     const headline = screen.getByTestId('stale-run-headline').textContent ?? '';
     expect(headline).toBe(
-      'This deal’s saved model is older than the current version — 17 figures across P&L, CAPEX, Financing, Returns and Partnership show “—” until you re-run.',
+      'This deal’s saved model is older than the current version: 17 figures across P&L, CAPEX, Financing, Returns and Partnership show “—” until you re-run.',
     );
     expect(headline).not.toMatch(DEVELOPER_TOKEN);
   });

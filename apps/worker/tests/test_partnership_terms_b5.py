@@ -338,7 +338,38 @@ async def test_ownership_that_does_not_add_up_blocks_the_waterfall_in_plain_word
     rec = part["not_applicable"]
     assert rec["reason"] == "awaiting_analyst"
     assert rec["message"] == "GP and LP ownership must add up to 100%. They add up to 90%."
+    # The record carries the two shares as stored, so the tab can show them.
+    assert rec["ownership"] == {"gp": overrides["gp_equity_pct"], "lp": overrides["lp_equity_pct"]}
     # The rest of the model still runs.
+    assert results["returns"]["status"] == "complete"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ownership,message,stored",
+    [
+        (
+            {"gp_equity_pct": 10, "lp_equity_pct": 90},
+            "GP ownership must be between 0% and 100%. LP ownership must be between 0% and 100%.",
+            {"gp": 10.0, "lp": 90.0},
+        ),
+        ({"gp_equity_pct": 10}, "GP ownership must be between 0% and 100%.", {"gp": 10.0, "lp": None}),
+    ],
+)
+async def test_percent_style_ownership_is_a_terms_refusal_not_a_run_error(
+    ownership: dict, message: str, stored: dict
+) -> None:
+    overrides = kimpton_partnership_field_overrides()
+    overrides.pop("gp_equity_pct", None)
+    overrides.pop("lp_equity_pct", None)
+    overrides.update(ownership)
+    results, *_ = await _run(overrides)
+    part = results["partnership"]
+    assert part["status"] == "not_applicable", part
+    rec = part["not_applicable"]
+    assert rec["reason"] == "awaiting_analyst"
+    assert rec["message"] == message
+    assert rec["ownership"] == stored
     assert results["returns"]["status"] == "complete"
 
 

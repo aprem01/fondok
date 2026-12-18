@@ -146,6 +146,8 @@ const OUTPUTS = {
     },
   },
 } as unknown as EngineOutputsResponse;
+/** The envelope the tabs read; a test swaps it and `beforeEach` puts it back. */
+let activeOutputs: EngineOutputsResponse = OUTPUTS;
 
 const TIMELINE = {
   deal_id: 'deal-uuid-1',
@@ -162,7 +164,7 @@ vi.mock('@/lib/hooks/useEngineOutputs', async () => {
   return {
     ...actual,
     useEngineOutputs: () => ({
-      outputs: OUTPUTS, previous: null, loading: false, settled: true, error: null, lastRunAt: null, refresh: vi.fn(async () => {}),
+      outputs: activeOutputs, previous: null, loading: false, settled: true, error: null, lastRunAt: null, refresh: vi.fn(async () => {}),
     }),
   };
 });
@@ -229,6 +231,7 @@ beforeEach(() => {
   refreshDealSpy.mockClear();
   toastSpy.mockClear();
   mockDeal.field_overrides = {};
+  activeOutputs = OUTPUTS;
 });
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -360,6 +363,71 @@ describe('Partnership complement key', () => {
     expect(updateSpy).not.toHaveBeenCalled();
     expect(JSON.stringify(updateSpy.mock.calls)).not.toContain('gp_equity_pct');
     expect(JSON.stringify(updateSpy.mock.calls)).not.toContain('lp_equity_pct');
+  });
+
+  describe('while the worker refuses the stored ownership (GP 10% / LP 85%)', () => {
+    /** The partnership row as the worker reports it: not run, with the pair as stored. */
+    const refused = (): EngineOutputsResponse => {
+      const base = OUTPUTS as unknown as { engines: Record<string, Record<string, unknown>> };
+      return {
+        ...base,
+        engines: {
+          ...base.engines,
+          partnership: {
+            ...base.engines.partnership,
+            status: 'not_applicable',
+            outputs: null,
+            not_applicable: {
+              engine: 'partnership',
+              reason: 'awaiting_analyst',
+              message: 'GP and LP ownership must add up to 100%. They add up to 95%.',
+              missing: [],
+              incomplete: [],
+              ownership: { gp: 0.1, lp: 0.85 },
+            },
+          },
+        },
+      } as unknown as EngineOutputsResponse;
+    };
+
+    it('the rows show the stored values that fail to add up, not a derived complement', () => {
+      mockDeal.field_overrides = { gp_equity_pct: 0.1, lp_equity_pct: 0.85 };
+      activeOutputs = refused();
+      render(<PartnershipTab />);
+      expect(within(rowFor('GP / Sponsor Ownership')).getByText('10%')).toBeInTheDocument();
+      expect(within(rowFor('LP Investor Ownership')).getByText('85%')).toBeInTheDocument();
+      expect(within(rowFor('LP Investor Ownership')).queryByText('90%')).toBeNull();
+    });
+
+    it('re-saving the SAME GP share writes GP and its complement, so the pair is repaired', async () => {
+      mockDeal.field_overrides = { gp_equity_pct: 0.1, lp_equity_pct: 0.85 };
+      activeOutputs = refused();
+      render(<PartnershipTab />);
+      const input = openPartnershipEditor('GP / Sponsor Ownership');
+      expect(input.value).toBe('10');
+      justify();
+      fireEvent.click(saveBtn());
+      await waitFor(() => expect(updateSpy).toHaveBeenCalled());
+      const body = patchedOverrides();
+      expect(body['gp_equity_pct']).toBeCloseTo(0.1);
+      expect(body['lp_equity_pct']).toBeCloseTo(0.9);
+      expect(toastSpy).not.toHaveBeenCalledWith(NO_OP_EDIT_MESSAGE, { type: 'info' });
+    });
+
+    it('a share stored out of range is shown as stored; the other side stays a dash', () => {
+      mockDeal.field_overrides = { gp_equity_pct: 10 };
+      const base = refused() as unknown as { engines: { partnership: { not_applicable: Record<string, unknown> } } };
+      base.engines.partnership.not_applicable = {
+        ...base.engines.partnership.not_applicable,
+        message: 'GP ownership must be between 0% and 100%.',
+        ownership: { gp: 10, lp: null },
+      };
+      activeOutputs = base as unknown as EngineOutputsResponse;
+      render(<PartnershipTab />);
+      expect(screen.getByTestId('partnership-terms-incomplete')).toHaveTextContent('GP ownership must be between 0% and 100%.');
+      expect(within(rowFor('GP / Sponsor Ownership')).getByText(/^1,?000%$/)).toBeInTheDocument();
+      expect(within(rowFor('LP Investor Ownership')).getByText('—')).toBeInTheDocument();
+    });
   });
 
   it('a CHANGED GP ownership still writes both sides together', async () => {

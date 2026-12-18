@@ -498,6 +498,19 @@ def ownership_sum_error(gp_pct: float, lp_pct: float) -> str | None:
     return f"GP and LP ownership must add up to 100%. They add up to {shown}%."
 
 
+def ownership_range_error(gp_pct: float | None, lp_pct: float | None) -> str | None:
+    """The plain-English refusal when a stored ownership share is not a
+    fraction between 0 and 1 (a share typed as 10 instead of 0.10 lands here),
+    else ``None``. Checked before the sum so the analyst is told which value
+    is out of range rather than that the pair adds up to 10000%."""
+    problems = [
+        f"{name} ownership must be between 0% and 100%."
+        for name, value in (("GP", gp_pct), ("LP", lp_pct))
+        if value is not None and not 0.0 <= value <= 1.0
+    ]
+    return " ".join(problems) or None
+
+
 def _capital_shares(gp_pct: float, lp_pct: float) -> tuple[float, float]:
     """Each class's share of the members' capital (FON-146): the ownership
     split. The input is refused unless the two add up to 100%, so this only

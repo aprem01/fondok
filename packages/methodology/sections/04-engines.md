@@ -257,7 +257,7 @@ figure beside its own when they differ. Every run is stamped with the rule its t
 by; a run saved before the stamp existed keeps the wording of the earlier class split on the
 tab and in the workbook, and says a re-run applies the current rule. When a deal stores both
 ownership shares and they do not add up to 100%, the waterfall is not run and the tab says what
-they add up to. The Partner Cash Flows schedule and the Cash
+they add up to. A share outside 0% to 100% is refused the same way. The Partner Cash Flows schedule and the Cash
 Flow statement show the partner flows by deal year, on the same year boundaries as the Returns
 engine's annual series, and the statement withholds its distribution rows — with the reason —
 when no waterfall ran, or when LP + GP does not add up to the series the waterfall ran on (the

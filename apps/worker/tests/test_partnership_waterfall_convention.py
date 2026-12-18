@@ -31,7 +31,9 @@ from tests.fixtures.kimpton_export_payload import kimpton_model
 
 _NOTICE = (
     "This run was saved before the waterfall moved to pari passu. Its figures "
-    "split each tier by class. Re-run the model to apply the current rule."
+    "split each tier by class. Re-run the model to apply the current rule. "
+    "After a re-run each tier's GP share is read as promote paid before the "
+    "split by ownership, so check the tier terms first."
 )
 
 

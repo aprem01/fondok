@@ -132,7 +132,7 @@ export function staleRunHeadline(
   const count = staleFigureCount(missingBlocks);
   const markers = staleMarkerLabels(missingBlocks);
   if (count === 0 && markers.length === 0) return null;
-  const lead = 'This deal’s saved model is older than the current version —';
+  const lead = 'This deal’s saved model is older than the current version:';
   // The marker sentence: nothing shows a dash for a missing marker; the marked
   // figure needs the re-run to carry its basis. Its tabs are the markers' own.
   const markerSentence = (): string => {

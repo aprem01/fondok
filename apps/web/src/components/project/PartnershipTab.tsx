@@ -459,8 +459,11 @@ export default function PartnershipTab() {
 
   // Commit the inline editor: `raw` (whole-percent string) → fraction, routed to
   // the given override key(s). Complementary keys derive `1 - fraction`.
+  // `force` skips the unchanged-value guard: used while the worker refuses the
+  // stored ownership pair, where re-saving the same GP share must still write
+  // GP and its complement so the pair adds up again.
   const commitPct = useCallback(
-    (primaryKey: string, complementKey?: string) => {
+    (primaryKey: string, complementKey?: string, force = false) => {
       const close = () => { editStartRef.current = null; setEditing(null); setDraft(''); setNote(''); };
       const t = draft.trim();
       if (t === '') { close(); return; }
@@ -471,7 +474,7 @@ export default function PartnershipTab() {
       // value the editor opened on. An unchanged GP ownership must write
       // NEITHER gp nor lp: deriving the complement off a no-op was minting two
       // phantom overrides per stray Save.
-      if (isNoOpEdit(frac, editStartRef.current, 'pct_fraction')) {
+      if (!force && isNoOpEdit(frac, editStartRef.current, 'pct_fraction')) {
         close();
         toast(NO_OP_EDIT_MESSAGE, { type: 'info' });
         return;
@@ -883,8 +886,17 @@ export default function PartnershipTab() {
   const gpPctComputed = (has(gpEquity) && has(lpEquity) && gpEquity + lpEquity > 0)
     ? gpEquity / (gpEquity + lpEquity)
     : undefined;
-  const gpPct: number | undefined = gpPctOverride ?? gpPctComputed ?? carriedGpPct;
-  const lpPct = has(gpPct) ? 1 - gpPct : undefined;
+  // While the worker refuses the stored ownership (the pair does not add up,
+  // or a share is out of range) the rows show the two shares exactly as
+  // stored. A derived complement would hide the very values that fail.
+  const refusedOwnership = notApplicable?.ownership ?? null;
+  const ownershipRefused = refusedOwnership !== null;
+  const gpPct: number | undefined = ownershipRefused
+    ? (refusedOwnership.gp ?? undefined)
+    : (gpPctOverride ?? gpPctComputed ?? carriedGpPct);
+  const lpPct = ownershipRefused
+    ? (refusedOwnership.lp ?? undefined)
+    : (has(gpPct) ? 1 - gpPct : undefined);
 
   const prefOverrideRaw = readOverrideNum(overrides, 'pref_rate', NaN);
   const prefOverride = Number.isFinite(prefOverrideRaw) ? prefOverrideRaw : undefined;
@@ -1177,7 +1189,7 @@ export default function PartnershipTab() {
                     onStart={() => startEdit('gpPct-sum', gpPct ?? null)}
                     onClear={hasOverride('gp_equity_pct') || hasOverride('lp_equity_pct') ? () => onClearOverride(['gp_equity_pct', 'lp_equity_pct']) : undefined}
                     onDraft={setDraft}
-                    onCommit={() => commitPct('gp_equity_pct', 'lp_equity_pct')}
+                    onCommit={() => commitPct('gp_equity_pct', 'lp_equity_pct', ownershipRefused)}
                     onCancel={cancelEdit}
                     requireNote={requiresNote('gp_equity_pct')}
                     justification={note}
@@ -1422,7 +1434,7 @@ export default function PartnershipTab() {
                     onStart={() => startEdit('gpPct-wf', gpPct ?? null)}
                     onClear={hasOverride('gp_equity_pct') || hasOverride('lp_equity_pct') ? () => onClearOverride(['gp_equity_pct', 'lp_equity_pct']) : undefined}
                     onDraft={setDraft}
-                    onCommit={() => commitPct('gp_equity_pct', 'lp_equity_pct')}
+                    onCommit={() => commitPct('gp_equity_pct', 'lp_equity_pct', ownershipRefused)}
                     onCancel={cancelEdit}
                     requireNote={requiresNote('gp_equity_pct')}
                     justification={note}
@@ -2020,7 +2032,7 @@ export const NEW_TIER_NOTE_PROMPT =
  *  take). */
 export const WATERFALL_CONVENTION_PARI_PASSU = 'pari_passu';
 export const LEGACY_WATERFALL_NOTICE =
-  'This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule.';
+  "This run was saved before the waterfall moved to pari passu. Its figures split each tier by class. Re-run the model to apply the current rule. After a re-run each tier's GP share is read as promote paid before the split by ownership, so check the tier terms first.";
 /** True when the run on screen has partnership figures that were NOT computed
  *  under the pari passu rule. Read from the engine's own stamp, never inferred
  *  from which other fields the run happens to carry. */
@@ -2590,7 +2602,7 @@ function PartnerCashFlows({
         bg: r.bg,
         cells: r.cells.map((c) => ({ text: c.text, color: c.color })),
       }))}
-      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${scheduleEnding}${netOnlyNote ? ` ${netOnlyNote}` : ''}`}
+      footnote={`Contributions and distributions are shown separately. A contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${scheduleEnding}${netOnlyNote ? ` ${netOnlyNote}` : ''}`}
     />
   );
 }
