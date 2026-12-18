@@ -223,6 +223,10 @@ export const ENGINE_SECTION_LABEL: Record<string, string> = {
   'partnership.gp_additional_contributions': 'Additional contributions',
   'partnership.lp_additional_contributions': 'Additional contributions',
   'partnership.additional_contributions_by_year': 'Additional contributions',
+  'partnership.gp_gross_contributions': 'Partner cash flows by year',
+  'partnership.lp_gross_contributions': 'Partner cash flows by year',
+  'partnership.gp_gross_distributions': 'Partner cash flows by year',
+  'partnership.lp_gross_distributions': 'Partner cash flows by year',
   'partnership.tiers': 'Promote tiers',
   'partnership.waterfall': 'Partnership waterfall',
   // sensitivity

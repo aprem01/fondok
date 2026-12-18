@@ -34,7 +34,9 @@ reads one consistent snapshot.
   to unreturned capital, and is reported as additional contributions. Return of capital and the
   preferred return go to all contributed equity pro-rata, and each promote tier is pari passu: the
   GP's promote comes off the top and the rest goes to all capital pro-rata, so the GP's co-invest
-  earns the same return as LP capital. The waterfall runs monthly
+  earns the same return as LP capital. The Partner Cash Flows table shows each year's contributions
+  and distributions separately, so a year with both a distribution and a capital call shows both.
+  The waterfall runs monthly
   by default, on the same monthly cash flows and the same month grid as the deal IRR, so the partner
   IRRs differ from it by the waterfall alone and an investor can reconcile the two;
   the Partnership and Cash Flow tabs say so beside the figures, and say when a run fell back to
@@ -230,7 +232,11 @@ schedule, deferred capital, or a stored acquisition month offset on a deal witho
 (calendar-stub years), and the row says so. Rows that do not add up to the levered cash flow the
 waterfall ran on are withheld with the reason rather than shown wrong. A first band with no promote
 up to its hurdle (a "preferred to 10%" band) is applied after return of capital and the pro-rata
-preferred return, on both paths alike, and goes to all capital pro-rata. The Partner Cash Flows schedule and the Cash
+preferred return, on both paths alike, and goes to all capital pro-rata. The Partner Cash Flows
+schedule prints each year's contributions and distributions separately, as gross amounts: a year
+with both a distribution and a capital call shows both, and the GP and LP distribution columns add
+up to total distributions. A run saved before these gross figures existed shows the net amount for
+such a year, says so under the table, and is flagged for a re-run. The Partner Cash Flows schedule and the Cash
 Flow statement show the partner flows by deal year, on the same year boundaries as the Returns
 engine's annual series, and the statement withholds its distribution rows — with the reason —
 when no waterfall ran, or when LP + GP does not add up to the series the waterfall ran on (the
@@ -327,7 +333,11 @@ web app reads them via /deals/\{id\}/engine_outputs.
   `lp_cash_flows` on Returns' `12k − offset` year boundaries (`_rollup_by_year(stream, offset,
   years)` — exactly `len(cash_flows)` rows, months past the last year-end folded into the final
   year; what the Year N schedule and `cash_flow.distributions` read, both periods) and the monthly
-  streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`, plus `exit_year`, the deal year
+  streams in `gp_cash_flows_monthly` / `lp_cash_flows_monthly`, the gross halves of the roll-up
+  in `gp_gross_contributions` / `lp_gross_contributions` / `gp_gross_distributions` /
+  `lp_gross_distributions` (same rows; distributions less contributions = the net row; the
+  Partner Cash Flows table and its tie-out read these, the IRRs and `cash_flow` keep the net
+  streams), plus `exit_year`, the deal year
   the sale lands in (the last row on an annual run; on a monthly run with an off-cycle exit an
   earlier row, the later rows being zero) — what the Partnership tab's "Exit distributions" and
   "/ Exit" row read. `cash_flow` checks LP + GP per year against the series the waterfall ran on

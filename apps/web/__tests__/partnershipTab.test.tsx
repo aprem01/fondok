@@ -237,6 +237,8 @@ import PartnershipTab, {
   gpShareKnownAwaitingWaterfall,
   lpShareKnownAwaitingWaterfall,
   promoteCompositionNote,
+  partnerGrossStreams,
+  PARTNER_CASH_FLOWS_NET_ONLY_NOTE,
 } from '@/components/project/PartnershipTab';
 import { ProvenanceProvider } from '@/lib/hooks/useDealProvenance';
 import { resetRouter } from './helpers/mockRouter';
@@ -1474,5 +1476,129 @@ describe('PartnershipTab — promote composition + single-tier hurdle (QA round 
     expect(await screen.findByText('$3,000,000')).toBeInTheDocument();
     expect(screen.queryByTestId('metric-note')).toBeNull();
     expect(screen.getByText(/Co-invest of 10% plus the promote earned through the waterfall\./)).toBeInTheDocument();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
+// FON-131 — a deal year with both a distribution and a capital call reached
+// the tab as one net number: the distribution column showed less than was
+// paid, the contribution column a dash, and the GP / LP distribution columns
+// no longer summed to the Total row. The engine now publishes the gross
+// streams per deal year and the table prints those; a run from before the
+// change has none and keeps the earlier behaviour, with a notice.
+// ─────────────────────────────────────────────────────────────────────────
+describe('PartnershipTab — Partner Cash Flows read the gross streams (FON-131)', () => {
+  // The ticket's repro on the base fixture: Year 1 distributes $400,000 and
+  // calls $150,000 (10 / 90), so its net is $250,000. Totals are unchanged
+  // (GP $4,583,668, LP $26,753,008).
+  const NET = {
+    gp_cash_flows: [25_000, 200_000, 300_000, 400_000, 3_643_668],
+    lp_cash_flows: [225_000, 600_000, 700_000, 800_000, 24_293_008],
+  };
+  const GROSS = {
+    ...NET,
+    gp_gross_contributions: [15_000, 0, 0, 0, 0],
+    lp_gross_contributions: [135_000, 0, 0, 0, 0],
+    gp_gross_distributions: [40_000, 200_000, 300_000, 400_000, 3_643_668],
+    lp_gross_distributions: [360_000, 600_000, 700_000, 800_000, 24_293_008],
+  };
+  // A StatementTable row is a `display: contents` div: the rowheader, then its cells.
+  const yearRow = (label: string) => screen.getByText(label).closest('[role="rowheader"]')!.parentElement as HTMLElement;
+  const open = () => fireEvent.click(screen.getByRole('tab', { name: 'Cash Flows' }));
+
+  it('a year with a distribution AND a call shows both, and the columns tie to the Total row', () => {
+    activeOutputs = withPartnershipOutputs(GROSS);
+    render(<PartnershipTab />);
+    open();
+    const y1 = yearRow('Year 1');
+    expect(within(y1).getByText('$250,000')).toBeInTheDocument(); // total deal cash flow, net
+    expect(within(y1).getByText('$15,000')).toBeInTheDocument(); // GP contribution
+    expect(within(y1).getByText('$135,000')).toBeInTheDocument(); // LP contribution
+    expect(within(y1).getByText('$40,000')).toBeInTheDocument(); // GP distribution, gross
+    expect(within(y1).getByText('$360,000')).toBeInTheDocument(); // LP distribution, gross
+    expect(within(y1).queryByText('$25,000')).toBeNull();
+    expect(within(y1).queryByText('$225,000')).toBeNull();
+    // A year without a call keeps the dash in its contribution columns.
+    expect(within(yearRow('Year 2')).getAllByText('—').length).toBe(2);
+    expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(PARTNER_CASH_FLOWS_NET_ONLY_NOTE.slice(0, 40)))).toBeNull();
+  });
+
+  it('a year that is only a call keeps the dash in its distribution columns', () => {
+    activeOutputs = withPartnershipOutputs({
+      gp_cash_flows: [100_000, -100_000, 300_000, 400_000, 3_783_668],
+      lp_cash_flows: [500_000, -900_000, 700_000, 800_000, 24_753_008],
+      gp_gross_contributions: [0, 100_000, 0, 0, 0],
+      lp_gross_contributions: [0, 900_000, 0, 0, 0],
+      gp_gross_distributions: [100_000, 0, 300_000, 400_000, 3_783_668],
+      lp_gross_distributions: [500_000, 0, 700_000, 800_000, 24_753_008],
+    });
+    render(<PartnershipTab />);
+    open();
+    const y2 = yearRow('Year 2');
+    expect(within(y2).getByText('$100,000')).toBeInTheDocument();
+    expect(within(y2).getByText('$900,000')).toBeInTheDocument();
+    expect(within(y2).getAllByText('—').length).toBe(2);
+    expect(within(y2).queryByText('$0')).toBeNull();
+  });
+
+  it('an envelope from before the change falls back to the net columns and says so; nothing is derived', () => {
+    activeOutputs = withPartnershipOutputs(NET);
+    render(<PartnershipTab />);
+    open();
+    const y1 = yearRow('Year 1');
+    // The earlier behaviour, unchanged: the net amount as the distribution, a dash as the contribution.
+    expect(within(y1).getByText('$25,000')).toBeInTheDocument();
+    expect(within(y1).getByText('$225,000')).toBeInTheDocument();
+    expect(within(y1).getAllByText('—').length).toBe(2);
+    expect(within(y1).queryByText('$15,000')).toBeNull();
+    expect(within(y1).queryByText('$40,000')).toBeNull();
+    expect(screen.getByText(new RegExp(PARTNER_CASH_FLOWS_NET_ONLY_NOTE.slice(0, 60)))).toBeInTheDocument();
+    // The engine flag still earns the footer on such a run, as before.
+    expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+    cleanup();
+    // Without the flag the legacy schedule tie-out applies: the net columns are short, so no claim.
+    activeOutputs = withPartnershipOutputs({ ...NET, reconciles: undefined });
+    render(<PartnershipTab />);
+    open();
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
+    cleanup();
+    // The same run WITH gross streams and no flag: the gross columns tie, so the claim is earned.
+    activeOutputs = withPartnershipOutputs({ ...GROSS, reconciles: undefined });
+    render(<PartnershipTab />);
+    open();
+    expect(screen.getByText(DISTRIBUTIONS_RECONCILE_NOTE)).toBeInTheDocument();
+  });
+
+  it('gross columns that do not sum to the partner totals withhold the reconciliation footer, flag or not', () => {
+    activeOutputs = withPartnershipOutputs({ ...GROSS, gp_gross_distributions: [40_000, 200_000, 300_000, 400_000, 3_000_000] });
+    render(<PartnershipTab />);
+    open();
+    expect(screen.queryByText(DISTRIBUTIONS_RECONCILE_NOTE)).not.toBeInTheDocument();
+  });
+
+  it('exit distributions are the exit year\'s gross distributions, not net of a call in that year', () => {
+    activeOutputs = withPartnershipOutputs({
+      gp_cash_flows: [100_000, 200_000, 300_000, 400_000, 3_573_668],
+      lp_cash_flows: [500_000, 600_000, 700_000, 800_000, 24_063_008],
+      gp_gross_contributions: [0, 0, 0, 0, 10_000],
+      lp_gross_contributions: [0, 0, 0, 0, 90_000],
+      gp_gross_distributions: [100_000, 200_000, 300_000, 400_000, 3_583_668],
+      lp_gross_distributions: [500_000, 600_000, 700_000, 800_000, 24_153_008],
+    });
+    render(<PartnershipTab />);
+    open();
+    const exitRow = screen.getByText('Exit distributions').parentElement as HTMLElement;
+    expect(within(exitRow).getByText('$27,736,676')).toBeInTheDocument(); // 3,583,668 + 24,153,008
+  });
+
+  it('partnerGrossStreams: all four streams, one finite non-negative number per row, or nothing', () => {
+    const ok = partnerGrossStreams(2, [0, 1], [0, 2], [3, 4], [5, 6]);
+    expect(ok).toEqual({ gpIn: [0, 1], lpIn: [0, 2], gpOut: [3, 4], lpOut: [5, 6] });
+    expect(partnerGrossStreams(2, undefined, [0, 2], [3, 4], [5, 6])).toBeUndefined();
+    expect(partnerGrossStreams(2, [0], [0, 2], [3, 4], [5, 6])).toBeUndefined(); // wrong length
+    expect(partnerGrossStreams(2, [0, 1], [0, 2], [3, -4], [5, 6])).toBeUndefined(); // negative
+    expect(partnerGrossStreams(2, [0, 1], [0, 2], [3, null], [5, 6])).toBeUndefined();
+    expect(partnerGrossStreams(0, [], [], [], [])).toBeUndefined();
   });
 });

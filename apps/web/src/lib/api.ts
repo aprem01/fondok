@@ -4602,6 +4602,16 @@ export interface PartnershipOutputExtras {
   gp_cash_flows_monthly?: number[];
   /** The monthly LP stream (index 0 = close); empty on an annual run. */
   lp_cash_flows_monthly?: number[];
+  /** FON-131 — GROSS partner streams by deal year (same rows as
+   *  `gp_cash_flows` / `lp_cash_flows`, the close draw excluded): what each
+   *  partner paid in (deficit draws and capital calls) and what the waterfall
+   *  paid out, each >= 0. Row by row, distributions less contributions equals
+   *  the net stream. Absent on runs predating them: the tab then splits the
+   *  net stream by sign, and the stale-run notice suggests a re-run. */
+  gp_gross_contributions?: number[];
+  lp_gross_contributions?: number[];
+  gp_gross_distributions?: number[];
+  lp_gross_distributions?: number[];
 }
 
 // ─── Document Coverage (ROADMAP #7) ─────────────────────────────────

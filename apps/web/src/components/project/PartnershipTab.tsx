@@ -248,6 +248,38 @@ const multv = (v: number | undefined): string => (has(v) ? `${v.toFixed(2)}x` : 
  *  its card header and the Distributions footer all read this. */
 export const partnerFlowsAreUsable = (gpFlows: number[] | undefined, lpFlows: number[] | undefined): boolean =>
   Array.isArray(gpFlows) && Array.isArray(lpFlows) && gpFlows.length > 0 && gpFlows.length === lpFlows.length;
+/**
+ * FON-131 — the engine's GROSS partner streams by deal year: what each partner
+ * paid in (deficit draws and capital calls) and what the waterfall paid out,
+ * kept apart. The net streams (`gp_cash_flows` / `lp_cash_flows`) show a year
+ * holding both a distribution and a call as one smaller number.
+ */
+export interface PartnerGrossStreams {
+  gpIn: number[];
+  lpIn: number[];
+  gpOut: number[];
+  lpOut: number[];
+}
+/**
+ * The gross streams when the run published all four, each a finite number per
+ * row of the net schedule on screen; otherwise `undefined` and every reader
+ * falls back to the net streams exactly as before (a run from before FON-131
+ * has no gross streams, and none are derived for it).
+ */
+export function partnerGrossStreams(
+  rows: number,
+  gpIn: unknown, lpIn: unknown, gpOut: unknown, lpOut: unknown,
+): PartnerGrossStreams | undefined {
+  const ok = (v: unknown): v is number[] =>
+    Array.isArray(v) && v.length === rows && v.every((x) => has(x) && x >= 0);
+  if (rows <= 0 || !ok(gpIn) || !ok(lpIn) || !ok(gpOut) || !ok(lpOut)) return undefined;
+  return { gpIn, lpIn, gpOut, lpOut };
+}
+/** Under the Partner Cash Flows table on a complete run that predates the
+ *  gross streams: the columns are the net figures, and the notice says so. */
+export const PARTNER_CASH_FLOWS_NET_ONLY_NOTE =
+  'This run was saved before contributions and distributions were reported separately by year. A year with both a distribution and a capital call shows the net amount, so the distribution columns may not add up to the Total row. Re-run the model to see both.';
+const sumAll = (flows: number[]): number => flows.reduce((acc, v) => acc + v, 0);
 /** Distributions only — a negative entry in the same stream is a capital
  *  call (see PartnerCashFlows), which `gp.distributions` never nets. The
  *  worker nets a call against the same month's take before rolling up, so a
@@ -641,6 +673,18 @@ export default function PartnershipTab() {
   // The same test `PartnerCashFlows` applies before it draws a row — the card
   // header may only describe a schedule that is on screen.
   const partnerFlowsUsable = partnerFlowsAreUsable(wGpFlows, wLpFlows);
+  // FON-131 — gross contributions / distributions by deal year. Undefined on a
+  // run that predates them: the table and the tie-out then read the net
+  // streams as before, and the stale-run notice suggests a re-run.
+  const grossStreams = partnerFlowsUsable
+    ? partnerGrossStreams(
+      wGpFlows!.length,
+      getEngineField<number[]>(outputs, 'partnership', 'gp_gross_contributions'),
+      getEngineField<number[]>(outputs, 'partnership', 'lp_gross_contributions'),
+      getEngineField<number[]>(outputs, 'partnership', 'gp_gross_distributions'),
+      getEngineField<number[]>(outputs, 'partnership', 'lp_gross_distributions'),
+    )
+    : undefined;
   const promote = getEngineField<number>(outputs, 'partnership', 'promote_amount')
     ?? getEngineField<number>(outputs, 'partnership', 'promote_earned');
 
@@ -733,12 +777,19 @@ export default function PartnershipTab() {
   // Walk-fix 5 — the Distributions footer may claim reconciliation only when
   // the schedule it points at is on screen and the figures tie: the engine's
   // flag when it carries one, else GP + LP = total within a dollar.
+  // FON-131 — with the gross streams, the distribution columns on screen must
+  // themselves sum to the partner totals before the footer may claim the tie.
+  // Without them (an earlier run) the check is what it always was.
+  const grossScheduleTies = grossStreams !== undefined && has(gpDist) && has(lpDist)
+    && Math.abs(sumAll(grossStreams.gpOut) - gpDist) < 1 && Math.abs(sumAll(grossStreams.lpOut) - lpDist) < 1;
   const distributionsReconcile = has(gpDist) && has(lpDist) && partnerFlowsUsable && (
-    reconcilesFlag === true
+    (reconcilesFlag === true && (grossStreams === undefined || grossScheduleTies))
     || (reconcilesFlag === undefined && has(totalDistributableFlat)
       && Math.abs(gpDist + lpDist - totalDistributableFlat) < 1
       // "… to the deal cash flow above": the schedule on screen must sum to the same figures.
-      && Math.abs(sumFlows(wGpFlows) - gpDist) < 1 && Math.abs(sumFlows(wLpFlows) - lpDist) < 1)
+      && (grossStreams !== undefined
+        ? grossScheduleTies
+        : Math.abs(sumFlows(wGpFlows) - gpDist) < 1 && Math.abs(sumFlows(wLpFlows) - lpDist) < 1))
   );
   const dealMoic = has(dealMoicEngine)
     ? dealMoicEngine
@@ -831,9 +882,12 @@ export default function PartnershipTab() {
   // carries cash.
   const wExitYear = getEngineField<number>(outputs, 'partnership', 'exit_year');
   const exitIndex = partnerExitIndex(wGpFlows, wLpFlows, wExitYear);
-  const exitDist = exitIndex !== undefined
-    ? (wGpFlows![exitIndex] ?? 0) + (wLpFlows![exitIndex] ?? 0)
-    : undefined;
+  // FON-131 — gross distributions of that year when the run publishes them
+  // (a capital call in the exit year is not netted out of the exit proceeds).
+  const exitDist = exitIndex === undefined ? undefined
+    : grossStreams !== undefined
+      ? grossStreams.gpOut[exitIndex] + grossStreams.lpOut[exitIndex]
+      : (wGpFlows![exitIndex] ?? 0) + (wLpFlows![exitIndex] ?? 0);
   // The schedule's copy, computed ONCE for the card's header note and its
   // footnote (review 2026-11-29, sixth and seventh passes). The schedule
   // renders `gpFlows.length` rows — not always Returns' hold (a stale
@@ -1381,6 +1435,8 @@ export default function PartnershipTab() {
                   lpInitialEquity={lpInitialEquity}
                   gpFlows={wGpFlows}
                   lpFlows={wLpFlows}
+                  gross={grossStreams}
+                  netOnlyNote={engineComplete && grossStreams === undefined ? PARTNER_CASH_FLOWS_NET_ONLY_NOTE : undefined}
                   exitIndex={publishedBeyondRows ? undefined : exitIndex}
                   markExitRow={!publishedBeyondRows && exitIndex !== undefined}
                   scheduleEnding={scheduleEnding}
@@ -2247,8 +2303,16 @@ export function partnerExitIndex(
 }
 
 function PartnerCashFlows({
-  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist, emptyMessage,
+  gpEquity, lpEquity, gpInitialEquity, lpInitialEquity, gpFlows, lpFlows, gross, netOnlyNote, exitIndex, markExitRow, scheduleEnding, gpDist, lpDist, totalDist, emptyMessage,
 }: {
+  /** FON-131 — the engine's gross streams (see `partnerGrossStreams`). When
+   *  present the contribution and distribution columns print them, so a year
+   *  with both a distribution and a call shows both. Undefined → the columns
+   *  split the net stream by sign, as before. */
+  gross?: PartnerGrossStreams;
+  /** Printed under the table when the columns are the net figures of a
+   *  complete run that predates the gross streams. */
+  netOnlyNote?: string;
   /** Empty-state copy by engine state — Skipped, queued / running, failed,
    *  envelope loading or unreadable; see `emptyTableCopy` in the parent. */
   emptyMessage?: string;
@@ -2307,8 +2371,28 @@ function PartnerCashFlows({
       // contribution column, never rendered as a negative distribution.
       const gpDraw = gp < 0;
       const lpDraw = lp < 0;
+      const label = isExit ? `Year ${i + 1} / Exit` : `Year ${i + 1}`;
+      if (gross) {
+        // FON-131 — the engine's gross figures: a year with a distribution AND
+        // a call prints both. A year that is only a call keeps the dash in its
+        // distribution column (nothing was distributed), as before.
+        const contribution = (v: number) => (v > 0 ? { text: money(v), color: prov.blue } : dash);
+        const distribution = (out: number, paidIn: number) =>
+          (out === 0 && paidIn > 0 ? dash : { text: money(out), color: prov.gray });
+        return {
+          label,
+          bg: 'transparent',
+          cells: [
+            { text: money(gp + lp), color: prov.gray },
+            contribution(gross.gpIn[i]),
+            contribution(gross.lpIn[i]),
+            distribution(gross.gpOut[i], gross.gpIn[i]),
+            distribution(gross.lpOut[i], gross.lpIn[i]),
+          ],
+        };
+      }
       return {
-        label: isExit ? `Year ${i + 1} / Exit` : `Year ${i + 1}`,
+        label,
         bg: 'transparent',
         cells: [
           { text: money(gp + lp), color: prov.gray },
@@ -2343,7 +2427,7 @@ function PartnerCashFlows({
         bg: r.bg,
         cells: r.cells.map((c) => ({ text: c.text, color: c.color })),
       }))}
-      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${scheduleEnding}`}
+      footnote={`Contributions and distributions are shown separately — a contribution is never a negative distribution. A deficit period is funded as a dated pro-rata GP/LP capital call (the preferred return accrues on it). ${scheduleEnding}${netOnlyNote ? ` ${netOnlyNote}` : ''}`}
     />
   );
 }
